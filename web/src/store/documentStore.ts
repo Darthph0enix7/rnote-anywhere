@@ -17,8 +17,8 @@ export interface DocumentActions {
   setDocument: (doc: Document) => void;
   setCamera: (cam: Camera) => void;
   updateConfig: (partial: Partial<DocumentConfig>) => void;
-  addPage: () => void;
-  removePage: () => void;
+  setRows: (rows: number) => void;
+  setCols: (cols: number) => void;
   reset: () => void;
 }
 
@@ -54,6 +54,34 @@ export const defaultCamera: Camera = {
   size: [800, 600],
   zoom: 1.0,
 };
+
+function computeDocBounds(layout: string, rows: number, cols: number, fw: number, fh: number): Pick<Document, 'x' | 'y' | 'width' | 'height'> {
+  const r = Math.max(1, Math.round(rows));
+  const c = Math.max(1, Math.round(cols));
+
+  if (layout === 'fixed_size' || layout === 'continuous_vertical') {
+    return { x: 0, y: 0, width: fw, height: r * fh };
+  } else if (layout === 'semi_infinite') {
+    return { x: 0, y: 0, width: c * fw, height: r * fh };
+  } else {
+    // infinite: center the grid on the origin
+    const xOffset = -Math.floor(c / 2) * fw;
+    const yOffset = -Math.floor(r / 2) * fh;
+    return { x: xOffset, y: yOffset, width: c * fw, height: r * fh };
+  }
+}
+
+export function rowsFromDoc(doc: Document): number {
+  const fh = doc.config.format.height;
+  if (fh <= 0) return 1;
+  return Math.max(1, Math.round(doc.height / fh));
+}
+
+export function colsFromDoc(doc: Document): number {
+  const fw = doc.config.format.width;
+  if (fw <= 0) return 1;
+  return Math.max(1, Math.round(doc.width / fw));
+}
 
 export function createDocumentStore() {
   return createStore<DocumentState & DocumentActions>((set) => ({
@@ -118,47 +146,67 @@ export function createDocumentStore() {
 
     setDocument: (doc: Document) => set({ document: doc }),
     setCamera: (cam: Camera) => set({ camera: cam }),
+
     updateConfig: (partial: Partial<DocumentConfig>) => {
       const state = documentStore.getState();
       if (!state.document) return;
       const oldConfig = state.document.config;
       const newConfig = { ...oldConfig, ...partial };
-      // If format changed, recompute document width/height from format
-      let newWidth = state.document.width;
-      let newHeight = state.document.height;
-      if (partial.format) {
-        const fmt = partial.format;
-        newWidth = fmt.width ?? newWidth;
-        newHeight = fmt.height ?? newHeight;
+
+      // Recompute doc bounds if layout or format changed
+      let newBounds: Pick<Document, 'x' | 'y' | 'width' | 'height'> | undefined;
+      if (partial.layout || partial.format) {
+        const r = rowsFromDoc(state.document);
+        const c = colsFromDoc(state.document);
+        newBounds = computeDocBounds(
+          newConfig.layout,
+          r,
+          c,
+          newConfig.format.width,
+          newConfig.format.height,
+        );
       }
+
       set({
         document: {
           ...state.document,
           config: newConfig,
-          width: newWidth,
-          height: newHeight,
+          ...(newBounds ?? {}),
         },
       });
     },
-    addPage: () => {
+
+    setRows: (rows: number) => {
       const state = documentStore.getState();
       if (!state.document) return;
-      const fmtHeight = state.document.config.format.height;
-      documentStore.getState().setDocument({
-        ...state.document,
-        height: state.document.height + fmtHeight,
+      const r = Math.max(1, Math.round(rows));
+      const c = colsFromDoc(state.document);
+      const layout = state.document.config.layout;
+      const fw = state.document.config.format.width;
+      const fh = state.document.config.format.height;
+      const bounds = computeDocBounds(layout, r, c, fw, fh);
+      set({
+        document: {
+          ...state.document,
+          ...bounds,
+        },
       });
     },
 
-    removePage: () => {
+    setCols: (cols: number) => {
       const state = documentStore.getState();
       if (!state.document) return;
-      const fmtHeight = state.document.config.format.height;
-      const minHeight = fmtHeight;
-      if (state.document.height <= minHeight) return;
-      documentStore.getState().setDocument({
-        ...state.document,
-        height: Math.max(minHeight, state.document.height - fmtHeight),
+      const r = rowsFromDoc(state.document);
+      const c = Math.max(1, Math.round(cols));
+      const layout = state.document.config.layout;
+      const fw = state.document.config.format.width;
+      const fh = state.document.config.format.height;
+      const bounds = computeDocBounds(layout, r, c, fw, fh);
+      set({
+        document: {
+          ...state.document,
+          ...bounds,
+        },
       });
     },
 

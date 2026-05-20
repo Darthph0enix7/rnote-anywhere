@@ -42,6 +42,11 @@
     canvasEl.width = container.clientWidth;
     canvasEl.height = container.clientHeight;
     cameraStore.getState().resizeTo(canvasEl.width, canvasEl.height);
+    // Re-center fixed/continuous layouts after resize
+    const d = getDoc();
+    if (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical') {
+      cameraStore.getState().centerOnDocument(d);
+    }
     scheduleRedraw();
   }
 
@@ -105,8 +110,13 @@
     window.addEventListener('resize', handleResize);
 
     // Re-render when document config changes (e.g., from ConfigPanel)
-    const unsubDoc = documentStore.subscribe(() => {
+    const unsubDoc = documentStore.subscribe((state) => {
       scheduleRedraw();
+      // Auto-center for fixed_size and continuous_vertical layouts
+      const d = state.document;
+      if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
+        cameraStore.getState().centerOnDocument(d);
+      }
     });
 
     return () => {

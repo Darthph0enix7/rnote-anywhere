@@ -13,6 +13,7 @@ export interface CameraActions {
   panBy: (delta: Vec2, doc: Document) => void;
   zoomTo: (newZoom: number, center: Vec2, doc: Document) => void;
   resizeTo: (width: number, height: number) => void;
+  centerOnDocument: (doc: Document) => void;
   reset: () => void;
 }
 
@@ -68,6 +69,18 @@ export function createCameraStore() {
 
     resizeTo: (width: number, height: number) => {
       set({ size: { x: width, y: height } });
+    },
+
+    centerOnDocument: (doc: Document) => {
+      const state = get();
+      const docCenterX = doc.x + doc.width / 2;
+      const docCenterY = doc.y + doc.height / 2;
+      set({
+        offset: {
+          x: docCenterX * state.zoom - state.size.x / 2,
+          y: docCenterY * state.zoom - state.size.y / 2,
+        },
+      });
     },
 
     reset: () => set(initialState),

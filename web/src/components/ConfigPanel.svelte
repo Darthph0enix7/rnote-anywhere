@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { documentStore } from '@/store/documentStore';
+  import { documentStore, rowsFromDoc, colsFromDoc } from '@/store/documentStore';
   import { cameraStore } from '@/store/cameraStore';
   import { colorToHex } from '@/utils/color';
   import { formatSizePx } from '@/engine/camera';
@@ -44,7 +44,24 @@
   }
 
   function setLayout(layout: Layout) {
+    const cfg = getConfig();
+    if (!cfg) return;
+
+    const oldLayout = cfg.layout;
     updateConfig({ layout });
+
+    // When switching TO fixed_size or continuous_vertical from multi-dim layouts,
+    // reset cols to 1 and recompute doc bounds
+    if ((layout === 'fixed_size' || layout === 'continuous_vertical') && oldLayout !== layout) {
+      const currentRows = doc ? rowsFromDoc(doc) : 1;
+      documentStore.getState().setRows(currentRows);
+    }
+
+    // Auto-center for fixed/continuous layouts
+    if (layout === 'fixed_size' || layout === 'continuous_vertical') {
+      const d = documentStore.getState().document;
+      if (d) cameraStore.getState().centerOnDocument(d);
+    }
   }
 
   function setPattern(pattern: PatternStyle) {
@@ -137,29 +154,43 @@
     });
   }
 
-  function addPage() {
-    documentStore.getState().addPage();
+  function handleRows(delta: number) {
+    const d = doc;
+    if (!d) return;
+    const current = rowsFromDoc(d);
+    documentStore.getState().setRows(current + delta);
   }
 
-  function removePage() {
-    documentStore.getState().removePage();
+  function handleCols(delta: number) {
+    const d = doc;
+    if (!d) return;
+    const current = colsFromDoc(d);
+    documentStore.getState().setCols(current + delta);
+  }
+
+  function centerView() {
+    const d = doc;
+    if (!d) return;
+    cameraStore.getState().centerOnDocument(d);
   }
 
   function resetCamera() {
     cameraStore.getState().reset();
   }
 
-  function pageCount(): number {
-    if (!doc) return 0;
-    const fmtH = doc.config.format.height;
-    if (fmtH <= 0) return 1;
-    return Math.max(1, Math.round(doc.height / fmtH));
+  function canRemoveRow(): boolean {
+    if (!doc) return false;
+    return rowsFromDoc(doc) > 1;
   }
 
-  function canRemovePage(): boolean {
+  function canRemoveCol(): boolean {
     if (!doc) return false;
-    const fmtH = doc.config.format.height;
-    return doc.height > fmtH * 1.5;
+    return colsFromDoc(doc) > 1;
+  }
+
+  function showColsControl(): boolean {
+    const cfg = getConfig();
+    return cfg?.layout === 'semi_infinite' || cfg?.layout === 'infinite';
   }
 </script>
 
@@ -174,6 +205,8 @@
 
       {#if doc?.config}
         {@const cfg = doc.config}
+        {@const rows = rowsFromDoc(doc)}
+        {@const cols = colsFromDoc(doc)}
 
         <div class="field">
           <label for="layout-select">Layout</label>
@@ -300,12 +333,27 @@
         </div>
 
         <div class="field">
-          <span class="field-label">Pages</span>
+          <span class="field-label">Rows</span>
           <div class="page-controls">
-            <button class="page-btn" onclick={removePage} disabled={!canRemovePage()}>−</button>
-            <span class="page-count">{pageCount()}</span>
-            <button class="page-btn" onclick={addPage}>+</button>
+            <button class="page-btn" onclick={() => handleRows(-1)} disabled={!canRemoveRow()}>−</button>
+            <span class="page-count">{rows}</span>
+            <button class="page-btn" onclick={() => handleRows(+1)}>+</button>
           </div>
+        </div>
+
+        {#if showColsControl()}
+          <div class="field">
+            <span class="field-label">Columns</span>
+            <div class="page-controls">
+              <button class="page-btn" onclick={() => handleCols(-1)} disabled={!canRemoveCol()}>−</button>
+              <span class="page-count">{cols}</span>
+              <button class="page-btn" onclick={() => handleCols(+1)}>+</button>
+            </div>
+          </div>
+        {/if}
+
+        <div class="field">
+          <button class="full-btn" onclick={centerView}>Center View</button>
         </div>
 
         <div class="field">
