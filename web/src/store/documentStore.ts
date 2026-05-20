@@ -17,6 +17,8 @@ export interface DocumentActions {
   setDocument: (doc: Document) => void;
   setCamera: (cam: Camera) => void;
   updateConfig: (partial: Partial<DocumentConfig>) => void;
+  addPage: () => void;
+  removePage: () => void;
   reset: () => void;
 }
 
@@ -138,6 +140,28 @@ export function createDocumentStore() {
         },
       });
     },
+    addPage: () => {
+      const state = documentStore.getState();
+      if (!state.document) return;
+      const fmtHeight = state.document.config.format.height;
+      documentStore.getState().setDocument({
+        ...state.document,
+        height: state.document.height + fmtHeight,
+      });
+    },
+
+    removePage: () => {
+      const state = documentStore.getState();
+      if (!state.document) return;
+      const fmtHeight = state.document.config.format.height;
+      const minHeight = fmtHeight;
+      if (state.document.height <= minHeight) return;
+      documentStore.getState().setDocument({
+        ...state.document,
+        height: Math.max(minHeight, state.document.height - fmtHeight),
+      });
+    },
+
     reset: () => set({ document: null, camera: null, loaded: false, error: null }),
   }));
 }

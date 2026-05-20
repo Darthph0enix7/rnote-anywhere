@@ -95,7 +95,6 @@
     updateConfig({
       format: { ...cfg.format, width, height },
     });
-    // Also update document width/height to match format
     if (doc) {
       documentStore.getState().setDocument({ ...doc, width, height });
     }
@@ -111,6 +110,15 @@
     if (doc) {
       documentStore.getState().setDocument({ ...doc, width, height });
     }
+  }
+
+  function setDPI(dpi: number) {
+    const cfg = getConfig();
+    if (!cfg) return;
+    const clampedDpi = Math.max(1, Math.min(5000, dpi));
+    updateConfig({
+      format: { ...cfg.format, dpi: clampedDpi },
+    });
   }
 
   function setShowBorders(show: boolean) {
@@ -129,8 +137,29 @@
     });
   }
 
+  function addPage() {
+    documentStore.getState().addPage();
+  }
+
+  function removePage() {
+    documentStore.getState().removePage();
+  }
+
   function resetCamera() {
     cameraStore.getState().reset();
+  }
+
+  function pageCount(): number {
+    if (!doc) return 0;
+    const fmtH = doc.config.format.height;
+    if (fmtH <= 0) return 1;
+    return Math.max(1, Math.round(doc.height / fmtH));
+  }
+
+  function canRemovePage(): boolean {
+    if (!doc) return false;
+    const fmtH = doc.config.format.height;
+    return doc.height > fmtH * 1.5;
   }
 </script>
 
@@ -174,6 +203,19 @@
         </div>
 
         <div class="field">
+          <label for="dpi-input">DPI</label>
+          <input
+            id="dpi-input"
+            type="number"
+            min="1"
+            max="5000"
+            value={Math.round(cfg.format.dpi)}
+            oninput={(e) => setDPI(Number(e.currentTarget.value))}
+            style="width: 100%;"
+          />
+        </div>
+
+        <div class="field">
           <label for="pattern-select">Pattern</label>
           <select id="pattern-select" value={cfg.background.pattern} onchange={(e) => setPattern(e.currentTarget.value as PatternStyle)}>
             {#each patterns as p}
@@ -183,19 +225,25 @@
         </div>
 
         <div class="field">
-          <label>Pattern Size</label>
+          <label for="pattern-w">Pattern Size</label>
           <div class="row">
             <input
+              id="pattern-w"
               type="number"
+              min="1"
+              max="1000"
               value={cfg.background.pattern_size[0]}
-              onchange={(e) => setPatternSize(Number(e.currentTarget.value), cfg.background.pattern_size[1])}
+              oninput={(e) => setPatternSize(Number(e.currentTarget.value), cfg.background.pattern_size[1])}
               style="width: 60px;"
             />
             <span>×</span>
             <input
+              id="pattern-h"
               type="number"
+              min="1"
+              max="1000"
               value={cfg.background.pattern_size[1]}
-              onchange={(e) => setPatternSize(cfg.background.pattern_size[0], Number(e.currentTarget.value))}
+              oninput={(e) => setPatternSize(cfg.background.pattern_size[0], Number(e.currentTarget.value))}
               style="width: 60px;"
             />
           </div>
@@ -252,11 +300,20 @@
         </div>
 
         <div class="field">
+          <span class="field-label">Pages</span>
+          <div class="page-controls">
+            <button class="page-btn" onclick={removePage} disabled={!canRemovePage()}>−</button>
+            <span class="page-count">{pageCount()}</span>
+            <button class="page-btn" onclick={addPage}>+</button>
+          </div>
+        </div>
+
+        <div class="field">
           <button class="full-btn" onclick={resetCamera}>Reset Camera</button>
         </div>
 
         <div class="field info">
-          <span>Size: {Math.round(doc.width)}×{Math.round(doc.height)} px</span>
+          <span>Size: {Math.round(doc.width)}×{Math.round(doc.height)} px @ {Math.round(cfg.format.dpi)} DPI</span>
         </div>
       {:else}
         <p class="hint">Load or create a document to see settings.</p>
@@ -313,7 +370,8 @@
   .field {
     margin-bottom: 10px;
   }
-  .field label {
+  .field label,
+  .field .field-label {
     display: block;
     font-size: 12px;
     color: #666;
@@ -345,6 +403,39 @@
   .field.row label {
     flex: 1;
     margin-bottom: 0;
+  }
+  .page-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .page-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 16px;
+    font-weight: 600;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    background: white;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .page-btn:hover:not(:disabled) {
+    background: #f0f0f0;
+  }
+  .page-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .page-count {
+    font-size: 13px;
+    font-weight: 600;
+    color: #333;
+    min-width: 24px;
+    text-align: center;
   }
   .full-btn {
     width: 100%;

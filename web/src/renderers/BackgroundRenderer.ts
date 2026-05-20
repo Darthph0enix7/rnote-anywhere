@@ -1,147 +1,197 @@
-import type { Background, PatternStyle, Color } from '@/types/rnote';
+import type { Background, Color } from '@/types/rnote';
 import { colorToRgba } from '@/utils/color';
-import type { Vec2 } from '@/utils/geometry';
-import { SQRT_THREE } from '@/utils/geometry';
 
-const LINE_WIDTH = 0.5;
-const DOTS_WIDTH = 1.5;
-const HEXAGON_HEIGHT = 2.0;
+const DOTS_RADIUS = 1.5;
+const SQRT_THREE = 1.7320508075688772;
 
-function patternTileWidth(pattern: PatternStyle, patternSize: Vec2): number {
-  if (pattern === 'isometric_grid' || pattern === 'isometric_dots') {
-    return patternSize.y * SQRT_THREE;
+function visibleDocArea(
+  cameraOffset: { x: number; y: number },
+  cameraZoom: number,
+  canvasW: number,
+  canvasH: number,
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  return {
+    minX: cameraOffset.x / cameraZoom,
+    minY: cameraOffset.y / cameraZoom,
+    maxX: (cameraOffset.x + canvasW) / cameraZoom,
+    maxY: (cameraOffset.y + canvasH) / cameraZoom,
+  };
+}
+
+function drawLinesPattern(
+  ctx: CanvasRenderingContext2D,
+  docX: number,
+  docY: number,
+  docW: number,
+  docH: number,
+  visMinX: number,
+  visMinY: number,
+  visMaxX: number,
+  visMaxY: number,
+  ps: [number, number],
+  color: string,
+  lineW: number,
+) {
+  if (ps[1] <= 0) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineW;
+  ctx.beginPath();
+  const firstY = docY + Math.ceil((visMinY - docY) / ps[1]) * ps[1];
+  const lastY = Math.min(visMaxY, docY + docH);
+  for (let y = firstY; y <= lastY; y += ps[1]) {
+    ctx.moveTo(Math.max(docX, visMinX), y);
+    ctx.lineTo(Math.min(docX + docW, visMaxX), y);
   }
-  return patternSize.x;
+  ctx.stroke();
 }
 
-function patternTileHeight(pattern: PatternStyle, patternSize: Vec2): number {
-  if (pattern === 'none') return 128;
-  if (pattern === 'lines') return patternSize.y;
-  if (pattern === 'isometric_grid' || pattern === 'isometric_dots') return patternSize.y;
-  return patternSize.y;
-}
-
-export function backgroundTileSize(bg: Background): Vec2 {
-  const ps: Vec2 = { x: bg.pattern_size[0], y: bg.pattern_size[1] };
-  const px = patternTileWidth(bg.pattern, ps);
-  const py = patternTileHeight(bg.pattern, ps);
-
-  const tileMax = 128;
-  const fx = tileMax / px;
-  const fy = tileMax / py;
-  const tw = fx > 1 ? Math.floor(fx) * px : px;
-  const th = fy > 1 ? Math.floor(fy) * py : py;
-  return { x: tw, y: th };
-}
-
-export function createPatternTile(bg: Background): HTMLCanvasElement | null {
-  if (bg.pattern === 'none') return null;
-
-  const ps: Vec2 = { x: bg.pattern_size[0], y: bg.pattern_size[1] };
-  const tile = backgroundTileSize(bg);
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  canvas.width = Math.max(1, Math.ceil(tile.x));
-  canvas.height = Math.max(1, Math.ceil(tile.y));
-
-  ctx.fillStyle = colorToRgba(bg.color);
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  const pColor = colorToRgba(bg.pattern_color);
-
-  switch (bg.pattern) {
-    case 'lines':
-      drawLinesPattern(ctx, canvas.width, ps.y, pColor);
-      break;
-    case 'grid':
-      drawGridPattern(ctx, canvas.width, canvas.height, ps, pColor);
-      break;
-    case 'dots':
-      drawDotsPattern(ctx, ps, pColor);
-      break;
-    case 'isometric_grid':
-      drawIsoGridPattern(ctx, ps.y, pColor);
-      break;
-    case 'isometric_dots':
-      drawIsoDotsPattern(ctx, ps.y, pColor);
-      break;
+function drawGridPattern(
+  ctx: CanvasRenderingContext2D,
+  docX: number,
+  docY: number,
+  docW: number,
+  docH: number,
+  visMinX: number,
+  visMinY: number,
+  visMaxX: number,
+  visMaxY: number,
+  ps: [number, number],
+  color: string,
+  lineW: number,
+) {
+  if (ps[0] <= 0 || ps[1] <= 0) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineW;
+  ctx.beginPath();
+  {
+    const firstY = docY + Math.ceil((visMinY - docY) / ps[1]) * ps[1];
+    const lastY = Math.min(visMaxY, docY + docH);
+    for (let y = firstY; y <= lastY; y += ps[1]) {
+      ctx.moveTo(Math.max(docX, visMinX), y);
+      ctx.lineTo(Math.min(docX + docW, visMaxX), y);
+    }
   }
-
-  return canvas;
-}
-
-function drawLinesPattern(ctx: CanvasRenderingContext2D, _w: number, spacing: number, color: string) {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = LINE_WIDTH;
-  ctx.beginPath();
-  ctx.moveTo(0, spacing / 2);
-  ctx.lineTo(ctx.canvas.width, spacing / 2);
+  {
+    const firstX = docX + Math.ceil((visMinX - docX) / ps[0]) * ps[0];
+    const lastX = Math.min(visMaxX, docX + docW);
+    for (let x = firstX; x <= lastX; x += ps[0]) {
+      ctx.moveTo(x, Math.max(docY, visMinY));
+      ctx.lineTo(x, Math.min(docY + docH, visMaxY));
+    }
+  }
   ctx.stroke();
 }
 
-function drawGridPattern(ctx: CanvasRenderingContext2D, w: number, h: number, ps: Vec2, color: string) {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = LINE_WIDTH;
-
-  ctx.beginPath();
-  ctx.moveTo(0, ps.y / 2);
-  ctx.lineTo(w, ps.y / 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(ps.x / 2, 0);
-  ctx.lineTo(ps.x / 2, h);
-  ctx.stroke();
-}
-
-function drawDotsPattern(ctx: CanvasRenderingContext2D, _ps: Vec2, color: string) {
+function drawDotsPattern(
+  ctx: CanvasRenderingContext2D,
+  docX: number,
+  docY: number,
+  docW: number,
+  docH: number,
+  visMinX: number,
+  visMinY: number,
+  visMaxX: number,
+  visMaxY: number,
+  ps: [number, number],
+  color: string,
+  zoom: number,
+) {
+  if (ps[0] <= 0 || ps[1] <= 0) return;
   ctx.fillStyle = color;
-  const r = DOTS_WIDTH / 2 * 1.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
+  const r = Math.max(DOTS_RADIUS, DOTS_RADIUS / zoom);
+  const firstX = docX + Math.ceil((visMinX - docX) / ps[0]) * ps[0];
+  const lastX = Math.min(visMaxX, docX + docW);
+  const firstY = docY + Math.ceil((visMinY - docY) / ps[1]) * ps[1];
+  const lastY = Math.min(visMaxY, docY + docH);
+  for (let x = firstX; x <= lastX; x += ps[0]) {
+    for (let y = firstY; y <= lastY; y += ps[1]) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
-function drawIsoGridPattern(ctx: CanvasRenderingContext2D, spacing: number, color: string) {
-  const colWidth = spacing * SQRT_THREE;
+function drawIsoGridPattern(
+  ctx: CanvasRenderingContext2D,
+  docX: number,
+  docY: number,
+  docW: number,
+  _docH: number,
+  visMinX: number,
+  visMinY: number,
+  visMaxX: number,
+  visMaxY: number,
+  spacing: number,
+  color: string,
+  lineW: number,
+) {
+  if (spacing <= 0) return;
+  const colW = spacing * SQRT_THREE;
   ctx.strokeStyle = color;
-  ctx.lineWidth = LINE_WIDTH;
-
+  ctx.lineWidth = lineW;
   ctx.beginPath();
-  ctx.moveTo(LINE_WIDTH / 2, 0);
-  ctx.lineTo(LINE_WIDTH / 2 + colWidth, spacing);
-  ctx.stroke();
 
-  ctx.beginPath();
-  ctx.moveTo(LINE_WIDTH / 2 + colWidth, 0);
-  ctx.lineTo(LINE_WIDTH / 2, spacing);
-  ctx.stroke();
+  const firstRow = Math.floor((visMinY - docY) / spacing) - 1;
+  const lastRow = Math.ceil((visMaxY - docY) / spacing) + 1;
 
-  ctx.beginPath();
-  ctx.moveTo(LINE_WIDTH / 2 + colWidth * 0.5, 0);
-  ctx.lineTo(LINE_WIDTH / 2 + colWidth * 0.5, spacing);
-  ctx.stroke();
+  for (let row = firstRow; row <= lastRow; row++) {
+    const y = docY + row * spacing;
+    if (y < visMinY - spacing || y > visMaxY + spacing) continue;
+    const xBase = docX + row * colW * 0.5;
 
-  ctx.beginPath();
-  ctx.moveTo(LINE_WIDTH / 2, 0);
-  ctx.lineTo(LINE_WIDTH / 2, spacing);
+    // Left-leaning diagonal
+    ctx.moveTo(xBase, y + spacing);
+    ctx.lineTo(xBase + colW, y);
+
+    // Right-leaning diagonal
+    ctx.moveTo(xBase - colW * 0.5 + colW, y + spacing);
+    ctx.lineTo(xBase - colW * 0.5 + colW - colW, y);
+
+    // Horizontal line
+    ctx.moveTo(Math.max(docX, visMinX), y);
+    ctx.lineTo(Math.min(docX + docW, visMaxX), y);
+  }
   ctx.stroke();
 }
 
-function drawIsoDotsPattern(ctx: CanvasRenderingContext2D, spacing: number, color: string) {
-  const colWidth = spacing * SQRT_THREE;
-  const hexW = (SQRT_THREE / 4) * HEXAGON_HEIGHT;
-
+function drawIsoDotsPattern(
+  ctx: CanvasRenderingContext2D,
+  docX: number,
+  docY: number,
+  docW: number,
+  docH: number,
+  visMinX: number,
+  visMinY: number,
+  visMaxX: number,
+  visMaxY: number,
+  spacing: number,
+  color: string,
+  zoom: number,
+) {
+  if (spacing <= 0) return;
+  const colW = spacing * SQRT_THREE;
+  const r = Math.max(DOTS_RADIUS, DOTS_RADIUS / zoom);
   ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(colWidth * 0.5, 0, hexW, 0, Math.PI * 2);
-  ctx.fill();
 
-  ctx.beginPath();
-  ctx.arc(0, spacing * 0.5, hexW, 0, Math.PI * 2);
-  ctx.fill();
+  const firstRow = Math.floor((visMinY - docY) / (spacing * 0.5)) - 1;
+  const lastRow = Math.ceil((visMaxY - docY) / (spacing * 0.5)) + 1;
+
+  for (let row = firstRow; row <= lastRow; row++) {
+    const y = docY + row * spacing * 0.5;
+    if (y < visMinY - spacing || y > visMaxY + spacing) continue;
+    const xOff = (row % 2 === 0) ? 0 : colW * 0.5;
+    const firstCol = Math.floor((visMinX - docX - xOff) / colW) - 1;
+    const lastCol = Math.ceil((visMaxX - docX - xOff) / colW) + 1;
+    for (let col = firstCol; col <= lastCol; col++) {
+      const x = docX + xOff + col * colW;
+      if (x < visMinX - colW || x > visMaxX + colW) continue;
+      if (x < docX || x > docX + docW || y < docY || y > docY + docH) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 export function drawBackground(
@@ -151,22 +201,49 @@ export function drawBackground(
   docY: number,
   docW: number,
   docH: number,
-  cameraOffset: Vec2,
+  cameraOffset: { x: number; y: number },
   cameraZoom: number,
+  canvasW: number,
+  canvasH: number,
 ) {
+  // Minimum zoom to render patterns (avoid sub-pixel artifacts)
+  const minPatternZoom = 0.15;
+
   ctx.save();
   ctx.setTransform(cameraZoom, 0, 0, cameraZoom, -cameraOffset.x, -cameraOffset.y);
 
+  // Solid fill
   ctx.fillStyle = colorToRgba(bg.color);
   ctx.fillRect(docX, docY, docW, docH);
 
-  if (bg.pattern !== 'none') {
-    const tileCanvas = createPatternTile(bg);
-    if (tileCanvas) {
-      const pattern = ctx.createPattern(tileCanvas, 'repeat');
-      if (pattern) {
-        ctx.fillStyle = pattern;
-        ctx.fillRect(docX, docY, docW, docH);
+  if (bg.pattern !== 'none' && cameraZoom >= minPatternZoom) {
+    const vis = visibleDocArea(cameraOffset, cameraZoom, canvasW, canvasH);
+    const clipMinX = Math.max(docX, vis.minX);
+    const clipMinY = Math.max(docY, vis.minY);
+    const clipMaxX = Math.min(docX + docW, vis.maxX);
+    const clipMaxY = Math.min(docY + docH, vis.maxY);
+
+    if (clipMinX < clipMaxX && clipMinY < clipMaxY) {
+      const ps = bg.pattern_size;
+      const pColor = colorToRgba(bg.pattern_color);
+      const lineW = 1 / cameraZoom;
+
+      switch (bg.pattern) {
+        case 'lines':
+          drawLinesPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, lineW);
+          break;
+        case 'grid':
+          drawGridPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, lineW);
+          break;
+        case 'dots':
+          drawDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, cameraZoom);
+          break;
+        case 'isometric_grid':
+          drawIsoGridPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, lineW);
+          break;
+        case 'isometric_dots':
+          drawIsoDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, cameraZoom);
+          break;
       }
     }
   }
@@ -185,29 +262,53 @@ export function drawDocumentBorders(
   docH: number,
   formatWidth: number,
   formatHeight: number,
-  layout: string,
-  cameraOffset: Vec2,
+  _layout: string,
+  cameraOffset: { x: number; y: number },
   cameraZoom: number,
+  canvasW: number,
+  canvasH: number,
 ) {
   ctx.save();
   ctx.setTransform(cameraZoom, 0, 0, cameraZoom, -cameraOffset.x, -cameraOffset.y);
 
+  const vis = visibleDocArea(cameraOffset, cameraZoom, canvasW, canvasH);
+  const lineW = 1 / cameraZoom;
+
   if (showBorders) {
     ctx.strokeStyle = colorToRgba(borderColor);
-    ctx.lineWidth = 1 / cameraZoom;
+    ctx.lineWidth = lineW;
+
+    // Outer document rectangle
     ctx.strokeRect(docX, docY, docW, docH);
 
-    if (layout === 'fixed_size' || layout === 'continuous_vertical') {
-      const pageW = Math.min(formatWidth, docW);
-      const numPages = Math.max(1, Math.ceil(docH / formatHeight));
-      for (let i = 1; i < numPages; i++) {
+    // Horizontal page separators
+    if (formatHeight > 0) {
+      const firstRow = Math.max(1, Math.ceil((vis.minY - docY) / formatHeight));
+      const lastRow = Math.floor((vis.maxY - docY) / formatHeight);
+      ctx.beginPath();
+      for (let i = firstRow; i <= lastRow; i++) {
         const y = docY + i * formatHeight;
-        if (y < docY + docH) {
-          ctx.beginPath();
-          ctx.moveTo(docX, y);
-          ctx.lineTo(docX + pageW, y);
-          ctx.stroke();
+        if (y >= docY + docH - 0.01) continue;
+        ctx.moveTo(Math.max(docX, vis.minX), y);
+        ctx.lineTo(Math.min(docX + docW, vis.maxX), y);
+      }
+      ctx.stroke();
+    }
+
+    // Vertical page separators
+    if (formatWidth > 0) {
+      const firstCol = Math.max(1, Math.ceil((vis.minX - docX) / formatWidth));
+      const lastCol = Math.floor((vis.maxX - docX) / formatWidth);
+      // Only draw interior vertical lines if document is wider than one page
+      if (docW > formatWidth * 1.01) {
+        ctx.beginPath();
+        for (let i = firstCol; i <= lastCol; i++) {
+          const x = docX + i * formatWidth;
+          if (x >= docX + docW - 0.01) continue;
+          ctx.moveTo(x, Math.max(docY, vis.minY));
+          ctx.lineTo(x, Math.min(docY + docH, vis.maxY));
         }
+        ctx.stroke();
       }
     }
   }

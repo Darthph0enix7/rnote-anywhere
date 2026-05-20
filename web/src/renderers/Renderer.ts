@@ -24,6 +24,8 @@ export function renderDocument(
     doc.height,
     cameraOffset,
     cameraZoom,
+    canvasW,
+    canvasH,
   );
 
   drawDocumentBorders(
@@ -40,5 +42,7 @@ export function renderDocument(
     doc.config.layout,
     cameraOffset,
     cameraZoom,
+    canvasW,
+    canvasH,
   );
 }

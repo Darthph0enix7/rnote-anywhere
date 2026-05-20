@@ -78,10 +78,13 @@ export const FORMAT_SIZES_MM: Record<string, [number, number]> = {
   UsLegal: [215.9, 355.6],
 };
 
-export function formatSizePx(name: string, orientation: 'portrait' | 'landscape'): [number, number] {
+export function formatSizePx(
+  name: string,
+  orientation: 'portrait' | 'landscape',
+  dpi: number = 96,
+): [number, number] {
   const mm = FORMAT_SIZES_MM[name];
-  if (!mm) return [1123, 1587];
-  const dpi = 96;
+  if (!mm) return [(1123 / 96) * dpi, (1587 / 96) * dpi];
   const px: [number, number] = [(mm[0] / 25.4) * dpi, (mm[1] / 25.4) * dpi];
   if (orientation === 'landscape') return [px[1], px[0]];
   return px;
