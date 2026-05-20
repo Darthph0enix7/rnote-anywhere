@@ -1,0 +1,77 @@
+import { createStore } from 'zustand/vanilla';
+import type { Document } from '@/types/engine';
+import { clampOffset, clampZoom, ZOOM_DEFAULT, OVERSHOOT } from '@/engine/camera';
+import type { Vec2 } from '@/utils/geometry';
+
+export interface CameraState {
+  offset: Vec2;
+  size: Vec2;
+  zoom: number;
+}
+
+export interface CameraActions {
+  panBy: (delta: Vec2, doc: Document) => void;
+  zoomTo: (newZoom: number, center: Vec2, doc: Document) => void;
+  resizeTo: (width: number, height: number) => void;
+  reset: () => void;
+}
+
+export type CameraStore = ReturnType<typeof createCameraStore>;
+
+const initialState: CameraState = {
+  offset: { x: -OVERSHOOT, y: -OVERSHOOT },
+  size: { x: 800, y: 600 },
+  zoom: ZOOM_DEFAULT,
+};
+
+export function createCameraStore() {
+  return createStore<CameraState & CameraActions>((set, get) => ({
+    ...initialState,
+
+    panBy: (delta: Vec2, doc: Document) => {
+      const state = get();
+      const camera = {
+        offset: [state.offset.x, state.offset.y] as [number, number],
+        size: [state.size.x, state.size.y] as [number, number],
+        zoom: state.zoom,
+      };
+      const newOffset = clampOffset(
+        { x: state.offset.x + delta.x, y: state.offset.y + delta.y },
+        camera,
+        doc,
+      );
+      set({ offset: newOffset });
+    },
+
+    zoomTo: (newZoom: number, center: Vec2, doc: Document) => {
+      const state = get();
+      const clamped = clampZoom(newZoom);
+      const oldZoom = state.zoom;
+      const scale = clamped / oldZoom;
+
+      const camera = {
+        offset: [state.offset.x, state.offset.y] as [number, number],
+        size: [state.size.x, state.size.y] as [number, number],
+        zoom: state.zoom,
+      };
+
+      const newOffset = clampOffset(
+        {
+          x: state.offset.x + (center.x * (1 - scale)),
+          y: state.offset.y + (center.y * (1 - scale)),
+        },
+        { ...camera, zoom: clamped },
+        doc,
+      );
+      set({ zoom: clamped, offset: newOffset });
+    },
+
+    resizeTo: (width: number, height: number) => {
+      set({ size: { x: width, y: height } });
+    },
+
+    reset: () => set(initialState),
+  }));
+}
+
+export const cameraStore = createCameraStore();
