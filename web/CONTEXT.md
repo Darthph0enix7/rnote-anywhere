@@ -19,19 +19,28 @@ all strokes/backgrounds on an HTML5 canvas using Konva.
 
 ## What's The Current Status?
 
-**Phase 1 (Viewer)** - Scaffolding complete, no implementation yet.
-The file structure, config, dependencies, type definitions, and documentation
-are all in place. Next step is implementing the renderers.
+**Phase 0 ✅ COMPLETE** — Core infrastructure done.
+- Canvas stage with mouse/touch pan and scroll zoom
+- Camera math (doc↔screen transforms, per-layout clamping)
+- Geometry and color utilities
+- Background renderer (all 6 patterns: none/lines/grid/dots/isometric_grid/isometric_dots)
+- Document borders, page separations, origin indicator
+- Hardcoded default document (infinite A3 with dots)
+- Config panel (layout, format, orientation, pattern, colors, sizes, border toggles)
+- Zustand vanilla stores (no React peer dep)
+
+**Phase 1 IN PROGRESS** — Stroke rendering.
+Next: load real `.rnote` files (pako decompress + JSON parse), then implement
+BrushStroke, ShapeStroke, TextStroke, VectorImage, BitmapImage renderers.
 
 ## Tech Stack
 
 | Layer | Technology | Why |
 |---|---|---|
 | Build | Vite + TypeScript | Fast HMR, strict types |
-| Canvas | Konva | Hit-testing, layering, transforms for future editing |
-| State | Zustand | Minimal boilerplate, scales to editor |
-| Rendering | Konva Canvas2D | Strokes, shapes, text |
-| Rough | rough.js | Identical output to Rust `roughr` crate |
+| Canvas | Native Canvas2D | Phase 0 renderer; Konva reserved for Phase 2 editing |
+| State | Zustand (vanilla) | Minimal boilerplate, no React peer dep |
+| Rendering | Canvas2D + rough.js | Background patterns now; strokes next |
 | Decompression | pako | 1-line gzip inflate |
 | UI | Svelte | Lightweight, compiles to vanilla JS |
 
@@ -42,6 +51,7 @@ are all in place. Next step is implementing the renderers.
 3. `ARCHITECTURE.md` - Why each technology choice was made
 4. `../docs/schema-reference.md` - The exact JSON format of .rnote files
 5. `src/types/rnote.ts` - TypeScript types mirroring the JSON schema
+6. `src/components/ConfigPanel.svelte` - Live document settings UI
 
 ## Key Architectural Decisions
 
@@ -92,6 +102,10 @@ npm test             # Run vitest
 npm run build        # Production build
 npx svelte-check     # Type-check Svelte + TypeScript
 ```
+
+**Access URLs:**
+- Local: `http://localhost:5173/`
+- Tailscale: `http://serverlocal:5173/` or `http://100.122.163.25:5173/`
 
 ## Upstream Reference
 

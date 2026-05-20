@@ -57,8 +57,8 @@ export function createCameraStore() {
 
       const newOffset = clampOffset(
         {
-          x: state.offset.x + (center.x * (1 - scale)),
-          y: state.offset.y + (center.y * (1 - scale)),
+          x: state.offset.x * scale + center.x * (scale - 1),
+          y: state.offset.y * scale + center.y * (scale - 1),
         },
         { ...camera, zoom: clamped },
         doc,

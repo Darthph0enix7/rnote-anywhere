@@ -1,5 +1,6 @@
 <script lang="ts">
   import CanvasStage from './CanvasStage.svelte';
+  import ConfigPanel from './ConfigPanel.svelte';
   import { documentStore, defaultDocument } from '@/store/documentStore';
 
   async function handleFileOpen() {
@@ -33,8 +34,11 @@
       <button onclick={handleReset}>Reset</button>
     </div>
   </div>
-  <div class="canvas-wrapper">
-    <CanvasStage />
+  <div class="main-area">
+    <div class="canvas-wrapper">
+      <CanvasStage />
+    </div>
+    <ConfigPanel />
   </div>
 </div>
 
@@ -75,6 +79,11 @@
   }
   .toolbar-actions button:hover {
     background: #f0f0f0;
+  }
+  .main-area {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
   }
   .canvas-wrapper {
     flex: 1;

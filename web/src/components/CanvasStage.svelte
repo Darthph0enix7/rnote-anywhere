@@ -104,9 +104,15 @@
     handleResize();
     window.addEventListener('resize', handleResize);
 
+    // Re-render when document config changes (e.g., from ConfigPanel)
+    const unsubDoc = documentStore.subscribe(() => {
+      scheduleRedraw();
+    });
+
     return () => {
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animFrameId);
+      unsubDoc();
     };
   });
 

@@ -1,5 +1,5 @@
 import { createStore } from 'zustand/vanilla';
-import type { Document, Camera } from '@/types/engine';
+import type { Document, Camera, DocumentConfig } from '@/types/engine';
 import { decompress } from '@/formats/rnote/decompress';
 import { parse } from '@/formats/rnote/parse';
 
@@ -16,6 +16,7 @@ export interface DocumentActions {
   loadFromBytes: (bytes: Uint8Array) => void;
   setDocument: (doc: Document) => void;
   setCamera: (cam: Camera) => void;
+  updateConfig: (partial: Partial<DocumentConfig>) => void;
   reset: () => void;
 }
 
@@ -115,6 +116,28 @@ export function createDocumentStore() {
 
     setDocument: (doc: Document) => set({ document: doc }),
     setCamera: (cam: Camera) => set({ camera: cam }),
+    updateConfig: (partial: Partial<DocumentConfig>) => {
+      const state = documentStore.getState();
+      if (!state.document) return;
+      const oldConfig = state.document.config;
+      const newConfig = { ...oldConfig, ...partial };
+      // If format changed, recompute document width/height from format
+      let newWidth = state.document.width;
+      let newHeight = state.document.height;
+      if (partial.format) {
+        const fmt = partial.format;
+        newWidth = fmt.width ?? newWidth;
+        newHeight = fmt.height ?? newHeight;
+      }
+      set({
+        document: {
+          ...state.document,
+          config: newConfig,
+          width: newWidth,
+          height: newHeight,
+        },
+      });
+    },
     reset: () => set({ document: null, camera: null, loaded: false, error: null }),
   }));
 }

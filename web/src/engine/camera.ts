@@ -27,47 +27,40 @@ export function screenToDoc(p: Vec2, camera: Camera): Vec2 {
   return { x: (p.x + camera.offset[0]) / z, y: (p.y + camera.offset[1]) / z };
 }
 
-export function surfaceMinMaxs(camera: Camera, doc: Document): { mins: Vec2; maxs: Vec2 } {
+export function clampOffset(offset: Vec2, camera: Camera, doc: Document): Vec2 {
   const z = camera.zoom;
   const layout = doc.config.layout;
   const dx = doc.x;
   const dy = doc.y;
   const dw = doc.width;
   const dh = doc.height;
+  const cw = camera.size[0];
+  const ch = camera.size[1];
 
-  let hLower: number, hUpper: number;
-  let vLower: number, vUpper: number;
+  let minX: number, maxX: number;
+  let minY: number, maxY: number;
 
   if (layout === 'fixed_size' || layout === 'continuous_vertical') {
-    hLower = dx * z - OVERSHOOT;
-    hUpper = (dx + dw) * z + OVERSHOOT;
-    vLower = dy * z - OVERSHOOT;
-    vUpper = (dy + dh) * z + OVERSHOOT;
+    minX = dx * z - OVERSHOOT;
+    maxX = (dx + dw) * z - cw + OVERSHOOT;
+    minY = dy * z - OVERSHOOT;
+    maxY = (dy + dh) * z - ch + OVERSHOOT;
   } else if (layout === 'semi_infinite') {
-    hLower = dx * z - OVERSHOOT;
-    hUpper = (dx + dw) * z;
-    vLower = dy * z - OVERSHOOT;
-    vUpper = (dy + dh) * z;
+    minX = dx * z - OVERSHOOT;
+    maxX = (dx + dw) * z - cw;
+    minY = dy * z - OVERSHOOT;
+    maxY = (dy + dh) * z - ch;
   } else {
-    hLower = dx * z;
-    hUpper = (dx + dw) * z;
-    vLower = dy * z;
-    vUpper = (dy + dh) * z;
+    // infinite: unbounded panning
+    minX = -Infinity;
+    maxX = Infinity;
+    minY = -Infinity;
+    maxY = Infinity;
   }
 
   return {
-    mins: { x: hLower, y: vLower },
-    maxs: { x: hUpper, y: vUpper },
-  };
-}
-
-export function clampOffset(offset: Vec2, camera: Camera, doc: Document): Vec2 {
-  const bounds = surfaceMinMaxs(camera, doc);
-  const maxX = Math.max(bounds.mins.x, bounds.maxs.x - camera.size[0]);
-  const maxY = Math.max(bounds.mins.y, bounds.maxs.y - camera.size[1]);
-  return {
-    x: Math.max(bounds.mins.x, Math.min(offset.x, maxX)),
-    y: Math.max(bounds.mins.y, Math.min(offset.y, maxY)),
+    x: Math.max(minX, Math.min(offset.x, maxX)),
+    y: Math.max(minY, Math.min(offset.y, maxY)),
   };
 }
 
