@@ -1,8 +1,6 @@
 <script lang="ts">
   import CanvasStage from './CanvasStage.svelte';
-  import { useDocumentStore, defaultDocument } from '@/store/documentStore';
-
-  const docStore = useDocumentStore();
+  import { documentStore, defaultDocument } from '@/store/documentStore';
 
   async function handleFileOpen() {
     const input = document.createElement('input');
@@ -11,19 +9,18 @@
     input.onchange = async () => {
       const file = input.files?.[0];
       if (file) {
-        await docStore.loadFromFile(file);
+        await documentStore.getState().loadFromFile(file);
       }
     };
     input.click();
   }
 
   function handleReset() {
-    docStore.reset();
+    documentStore.getState().reset();
   }
 
   function handleUseDefault() {
-    docStore.setDocument(defaultDocument);
-    docStore.setDocument(defaultDocument);
+    documentStore.getState().setDocument(defaultDocument);
   }
 </script>
 

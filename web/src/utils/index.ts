@@ -9,5 +9,5 @@ export {
   ZOOM_MIN, ZOOM_MAX, ZOOM_DEFAULT, OVERSHOOT,
   viewport, docToScreen, screenToDoc, clampOffset, clampZoom, formatSizePx,
 } from '@/engine/camera';
-export { defaultDocument, defaultCamera } from '@/store/documentStore';
-export { useCameraStore } from '@/store/cameraStore';
+export { defaultDocument, defaultCamera, documentStore } from '@/store/documentStore';
+export { cameraStore } from '@/store/cameraStore';

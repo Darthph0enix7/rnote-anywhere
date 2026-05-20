@@ -15,6 +15,12 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    open: true,
+    host: '0.0.0.0',
+    open: false,
+    allowedHosts: [
+      'serverlocal',
+      '100.122.163.25',
+      '192.168.188.95',
+    ],
   },
 });

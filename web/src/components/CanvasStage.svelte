@@ -57,7 +57,7 @@
     const dx = e.clientX - lastMousePos.x;
     const dy = e.clientY - lastMousePos.y;
     lastMousePos = { x: e.clientX, y: e.clientY };
-    useCameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
+    cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
     scheduleRedraw();
   }
 
@@ -71,9 +71,9 @@
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
-    const cam = useCameraStore.getState();
+    const cam = cameraStore.getState();
     const newZoom = cam.zoom * factor;
-    useCameraStore.getState().zoomTo(newZoom, { x: mouseX, y: mouseY }, getDoc());
+    cameraStore.getState().zoomTo(newZoom, { x: mouseX, y: mouseY }, getDoc());
     scheduleRedraw();
   }
 
@@ -90,7 +90,7 @@
     const dx = e.touches[0].clientX - lastMousePos.x;
     const dy = e.touches[0].clientY - lastMousePos.y;
     lastMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    useCameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
+    cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
     scheduleRedraw();
   }
 
