@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import type { Document } from '@/types/engine';
-import { clampOffset, clampZoom, ZOOM_DEFAULT, OVERSHOOT } from '@/engine/camera';
+import { clampOffset, clampZoom, zoomCenter, ZOOM_DEFAULT, OVERSHOOT } from '@/engine/camera';
 import type { Vec2 } from '@/utils/geometry';
 
 export interface CameraState {
@@ -44,11 +44,13 @@ export function createCameraStore() {
       set({ offset: newOffset });
     },
 
-    zoomTo: (newZoom: number, center: Vec2, doc: Document) => {
+    zoomTo: (newZoom: number, cursor: Vec2, doc: Document) => {
       const state = get();
       const clamped = clampZoom(newZoom);
       const oldZoom = state.zoom;
       const scale = clamped / oldZoom;
+
+      const center = zoomCenter(cursor, { offset: [state.offset.x, state.offset.y], size: [state.size.x, state.size.y], zoom: state.zoom }, doc);
 
       const camera = {
         offset: [state.offset.x, state.offset.y] as [number, number],

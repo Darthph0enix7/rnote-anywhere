@@ -47,17 +47,14 @@
     const cfg = getConfig();
     if (!cfg) return;
 
-    const oldLayout = cfg.layout;
     updateConfig({ layout });
 
-    // When switching TO fixed_size or continuous_vertical from multi-dim layouts,
-    // reset cols to 1 and recompute doc bounds
-    if ((layout === 'fixed_size' || layout === 'continuous_vertical') && oldLayout !== layout) {
-      const currentRows = doc ? rowsFromDoc(doc) : 1;
-      documentStore.getState().setRows(currentRows);
+    // fixed_size is always exactly 1 page
+    if (layout === 'fixed_size') {
+      documentStore.getState().setRows(1);
     }
 
-    // Auto-center for fixed/continuous layouts
+    // Auto-center for fixed_size and continuous_vertical layouts
     if (layout === 'fixed_size' || layout === 'continuous_vertical') {
       const d = documentStore.getState().document;
       if (d) cameraStore.getState().centerOnDocument(d);
@@ -171,7 +168,9 @@
   function centerView() {
     const d = doc;
     if (!d) return;
-    cameraStore.getState().centerOnDocument(d);
+    if (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical') {
+      cameraStore.getState().centerOnDocument(d);
+    }
   }
 
   function resetCamera() {
@@ -352,9 +351,11 @@
           </div>
         {/if}
 
-        <div class="field">
-          <button class="full-btn" onclick={centerView}>Center View</button>
-        </div>
+        {#if cfg.layout === 'fixed_size' || cfg.layout === 'continuous_vertical'}
+          <div class="field">
+            <button class="full-btn" onclick={centerView}>Center View</button>
+          </div>
+        {/if}
 
         <div class="field">
           <button class="full-btn" onclick={resetCamera}>Reset Camera</button>

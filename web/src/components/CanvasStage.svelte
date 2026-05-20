@@ -119,10 +119,16 @@
       }
     });
 
+    // Re-render when camera changes (e.g., center view, reset, zoom)
+    const unsubCam = cameraStore.subscribe(() => {
+      scheduleRedraw();
+    });
+
     return () => {
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animFrameId);
       unsubDoc();
+      unsubCam();
     };
   });
 
