@@ -61,11 +61,14 @@ export interface SlotMapEntry<T> {
   version: number;
 }
 
-// -- Stroke types (opaque for Phase 0, typed for Phase 1) --
+// -- Stroke types (tagged union, each tag is an optional property) --
 
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface StrokeData {
-  // tagged union: { brushstroke: BrushStroke } | { shapestroke: ShapeStroke } | ...
+  brushstroke?: Record<string, unknown>;
+  shapestroke?: Record<string, unknown>;
+  textstroke?: Record<string, unknown>;
+  vectorimage?: Record<string, unknown>;
+  bitmapimage?: Record<string, unknown>;
   [tag: string]: unknown;
 }
 

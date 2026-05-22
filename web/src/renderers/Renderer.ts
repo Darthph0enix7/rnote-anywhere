@@ -1,5 +1,6 @@
 import type { Document } from '@/types/engine';
 import { drawBackground, drawDocumentBorders } from './BackgroundRenderer';
+import { renderStrokes } from './StrokeRenderer';
 import type { Vec2 } from '@/utils/geometry';
 
 export function renderDocument(
@@ -45,4 +46,6 @@ export function renderDocument(
     canvasW,
     canvasH,
   );
+
+  renderStrokes(ctx, doc, cameraOffset, cameraZoom, canvasW, canvasH);
 }

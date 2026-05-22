@@ -1,14 +1,19 @@
 import { createStore } from 'zustand/vanilla';
-import type { Document, Camera, DocumentConfig } from '@/types/engine';
+import type { Document, Camera, DocumentConfig, SlotMapEntry, StrokeData, ChronoComponent } from '@/types/engine';
 import { decompress } from '@/formats/rnote/decompress';
 import { parse } from '@/formats/rnote/parse';
 import { cameraStore } from './cameraStore';
+import { mergeAndSortStrokes } from '@/engine/strokes';
+import type { MergedStroke } from '@/engine/strokes';
 
 export interface DocumentState {
   document: Document | null;
   camera: Camera | null;
   loaded: boolean;
   error: string | null;
+  stroke_components: SlotMapEntry<StrokeData>[];
+  chrono_components: SlotMapEntry<ChronoComponent>[];
+  chrono_counter: number;
 }
 
 export interface DocumentActions {
@@ -91,12 +96,35 @@ export function colsFromDoc(doc: Document): number {
   return Math.max(1, Math.round(doc.width / fw));
 }
 
+function loadSnapshot(set: (partial: Partial<DocumentState>) => void, jsonString: string) {
+  const snapshot = parse(jsonString);
+  set({
+    document: snapshot.document,
+    camera: snapshot.camera,
+    loaded: true,
+    error: null,
+    stroke_components: snapshot.stroke_components ?? [],
+    chrono_components: snapshot.chrono_components ?? [],
+    chrono_counter: snapshot.chrono_counter ?? 0,
+  });
+  applyCamera(snapshot.camera);
+}
+
+export function getMergedStrokes(): MergedStroke[] {
+  const state = documentStore.getState();
+  if (!state.stroke_components || state.stroke_components.length === 0) return [];
+  return mergeAndSortStrokes(state.stroke_components, state.chrono_components);
+}
+
 export function createDocumentStore() {
   return createStore<DocumentState & DocumentActions>((set) => ({
     document: null,
     camera: null,
     loaded: false,
     error: null,
+    stroke_components: [],
+    chrono_components: [],
+    chrono_counter: 0,
 
     loadFromUrl: async (url: string) => {
       try {
@@ -106,14 +134,7 @@ export function createDocumentStore() {
         const buffer = await response.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         const jsonString = decompress(bytes);
-        const snapshot = parse(jsonString);
-        set({
-          document: snapshot.document,
-          camera: snapshot.camera,
-          loaded: true,
-          error: null,
-        });
-        applyCamera(snapshot.camera);
+        loadSnapshot(set, jsonString);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
@@ -125,14 +146,7 @@ export function createDocumentStore() {
         const buffer = await file.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         const jsonString = decompress(bytes);
-        const snapshot = parse(jsonString);
-        set({
-          document: snapshot.document,
-          camera: snapshot.camera,
-          loaded: true,
-          error: null,
-        });
-        applyCamera(snapshot.camera);
+        loadSnapshot(set, jsonString);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
@@ -141,14 +155,7 @@ export function createDocumentStore() {
     loadFromBytes: (bytes: Uint8Array) => {
       try {
         const jsonString = decompress(bytes);
-        const snapshot = parse(jsonString);
-        set({
-          document: snapshot.document,
-          camera: snapshot.camera,
-          loaded: true,
-          error: null,
-        });
-        applyCamera(snapshot.camera);
+        loadSnapshot(set, jsonString);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
@@ -220,7 +227,7 @@ export function createDocumentStore() {
       });
     },
 
-    reset: () => set({ document: null, camera: null, loaded: false, error: null }),
+    reset: () => set({ document: null, camera: null, loaded: false, error: null, stroke_components: [], chrono_components: [], chrono_counter: 0 }),
   }));
 }
 

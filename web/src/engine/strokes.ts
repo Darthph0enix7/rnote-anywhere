@@ -199,36 +199,52 @@ function shapeBounds(shape: Shape): Aabb {
 }
 
 function computeStrokeBounds(data: StrokeData): Aabb {
+  // All stroke sub-objects come from JSON deserialization, so we use
+  // careful property access patterns with type assertions.
   if (data.brushstroke) {
-    const path = data.brushstroke.path;
+    const bs = data.brushstroke as Record<string, unknown>;
+    const path = bs.path as PenPath | undefined;
     if (path) return penPathBounds(path);
     return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
   }
   if (data.shapestroke) {
-    return shapeBounds(data.shapestroke.shape);
+    const ss = data.shapestroke as Record<string, unknown>;
+    const shape = ss.shape as Shape | undefined;
+    if (shape) return shapeBounds(shape);
+    return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
   }
   if (data.textstroke) {
-    // TextStroke: use transform translation as a rough position
-    const ts = data.textstroke;
-    const x = ts.transform?.affine?.[6] ?? 0;
-    const y = ts.transform?.affine?.[7] ?? 0;
-    // Rough estimate — text bounds depend on actual font metrics
+    const ts = data.textstroke as Record<string, unknown>;
+    const trans = ts.transform as Record<string, unknown> | undefined;
+    const aff = trans?.affine as number[] | undefined;
+    const x: number = (aff?.[6] as number | undefined) ?? 0;
+    const y: number = (aff?.[7] as number | undefined) ?? 0;
     return ensureBounds({ mins: { x, y }, maxs: { x: x + 200, y: y + 40 } });
   }
   if (data.bitmapimage) {
-    const bi = data.bitmapimage;
-    const cx = bi.rectangle.transform?.affine?.[6] ?? 0;
-    const cy = bi.rectangle.transform?.affine?.[7] ?? 0;
-    const hx = bi.rectangle.cuboid?.half_extents?.[0] ?? 0;
-    const hy = bi.rectangle.cuboid?.half_extents?.[1] ?? 0;
+    const bi = data.bitmapimage as Record<string, unknown>;
+    const rect = bi.rectangle as Record<string, unknown> | undefined;
+    const trans = rect?.transform as Record<string, unknown> | undefined;
+    const aff = trans?.affine as number[] | undefined;
+    const cub = rect?.cuboid as Record<string, unknown> | undefined;
+    const he = cub?.half_extents as number[] | undefined;
+    const cx: number = (aff?.[6] as number | undefined) ?? 0;
+    const cy: number = (aff?.[7] as number | undefined) ?? 0;
+    const hx: number = (he?.[0] as number | undefined) ?? 0;
+    const hy: number = (he?.[1] as number | undefined) ?? 0;
     return { mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } };
   }
   if (data.vectorimage) {
-    const vi = data.vectorimage;
-    const cx = vi.rectangle.transform?.affine?.[6] ?? 0;
-    const cy = vi.rectangle.transform?.affine?.[7] ?? 0;
-    const hx = vi.rectangle.cuboid?.half_extents?.[0] ?? 0;
-    const hy = vi.rectangle.cuboid?.half_extents?.[1] ?? 0;
+    const vi = data.vectorimage as Record<string, unknown>;
+    const rect = vi.rectangle as Record<string, unknown> | undefined;
+    const trans = rect?.transform as Record<string, unknown> | undefined;
+    const aff = trans?.affine as number[] | undefined;
+    const cub = rect?.cuboid as Record<string, unknown> | undefined;
+    const he = cub?.half_extents as number[] | undefined;
+    const cx: number = (aff?.[6] as number | undefined) ?? 0;
+    const cy: number = (aff?.[7] as number | undefined) ?? 0;
+    const hx: number = (he?.[0] as number | undefined) ?? 0;
+    const hy: number = (he?.[1] as number | undefined) ?? 0;
     return { mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } };
   }
   return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
