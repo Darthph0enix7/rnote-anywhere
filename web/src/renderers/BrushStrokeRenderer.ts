@@ -380,11 +380,7 @@ export function renderBrushStroke(
 
     drawVariableWidthPath(ctx, samples);
 
-    const fill = smoothOpts.fill_color && isVisibleColor(smoothOpts.fill_color)
-      ? `rgba(${Math.round(smoothOpts.fill_color.r * 255)},${Math.round(smoothOpts.fill_color.g * 255)},${Math.round(smoothOpts.fill_color.b * 255)},${smoothOpts.fill_color.a})`
-      : `rgba(${Math.round(strokeColor.r * 255)},${Math.round(strokeColor.g * 255)},${Math.round(strokeColor.b * 255)},${strokeColor.a})`;
-
-    ctx.fillStyle = fill;
+    ctx.fillStyle = `rgba(${Math.round(strokeColor.r * 255)},${Math.round(strokeColor.g * 255)},${Math.round(strokeColor.b * 255)},${strokeColor.a})`;
     ctx.fill();
     return;
   }
