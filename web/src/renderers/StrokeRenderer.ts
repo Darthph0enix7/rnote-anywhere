@@ -9,6 +9,7 @@ import { renderBrushStroke } from './BrushStrokeRenderer';
 import { renderShapeStroke } from './ShapeStrokeRenderer';
 import { renderTextStroke } from './TextStrokeRenderer';
 import { renderBitmapImage } from './BitmapImageRenderer';
+import { renderVectorImage } from './VectorImageRenderer';
 
 export function renderStrokes(
   ctx: CanvasRenderingContext2D,
@@ -44,6 +45,8 @@ export function renderStrokes(
         renderTextStroke(ctx, data.textstroke as unknown as Parameters<typeof renderTextStroke>[1]);
       } else if (data.bitmapimage) {
         renderBitmapImage(ctx, stroke.index, data.bitmapimage as unknown as Parameters<typeof renderBitmapImage>[2]);
+      } else if (data.vectorimage) {
+        renderVectorImage(ctx, stroke.index, data.vectorimage as unknown as Parameters<typeof renderVectorImage>[2]);
       }
     } catch {
       // Silently skip malformed strokes

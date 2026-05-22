@@ -210,7 +210,8 @@ export function drawBackground(
   const minPatternZoom = 0.15;
 
   ctx.save();
-  ctx.setTransform(cameraZoom, 0, 0, cameraZoom, -cameraOffset.x, -cameraOffset.y);
+  ctx.translate(-cameraOffset.x, -cameraOffset.y);
+  ctx.scale(cameraZoom, cameraZoom);
 
   // Solid fill
   ctx.fillStyle = colorToRgba(bg.color);
@@ -269,7 +270,8 @@ export function drawDocumentBorders(
   canvasH: number,
 ) {
   ctx.save();
-  ctx.setTransform(cameraZoom, 0, 0, cameraZoom, -cameraOffset.x, -cameraOffset.y);
+  ctx.translate(-cameraOffset.x, -cameraOffset.y);
+  ctx.scale(cameraZoom, cameraZoom);
 
   const vis = visibleDocArea(cameraOffset, cameraZoom, canvasW, canvasH);
   const lineW = 1 / cameraZoom;

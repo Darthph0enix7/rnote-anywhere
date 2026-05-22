@@ -232,7 +232,7 @@ function computeStrokeBounds(data: StrokeData): Aabb {
     const cy: number = (aff?.[7] as number | undefined) ?? 0;
     const hx: number = (he?.[0] as number | undefined) ?? 0;
     const hy: number = (he?.[1] as number | undefined) ?? 0;
-    return { mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } };
+    return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
   }
   if (data.vectorimage) {
     const vi = data.vectorimage as Record<string, unknown>;
@@ -245,7 +245,7 @@ function computeStrokeBounds(data: StrokeData): Aabb {
     const cy: number = (aff?.[7] as number | undefined) ?? 0;
     const hx: number = (he?.[0] as number | undefined) ?? 0;
     const hy: number = (he?.[1] as number | undefined) ?? 0;
-    return { mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } };
+    return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
   }
   return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
 }

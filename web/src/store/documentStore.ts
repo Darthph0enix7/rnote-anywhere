@@ -5,6 +5,8 @@ import { parse } from '@/formats/rnote/parse';
 import { cameraStore } from './cameraStore';
 import { mergeAndSortStrokes } from '@/engine/strokes';
 import type { MergedStroke } from '@/engine/strokes';
+import { clearBitmapImageCache } from '@/renderers/BitmapImageRenderer';
+import { clearVectorImageCache } from '@/renderers/VectorImageRenderer';
 
 export interface DocumentState {
   document: Document | null;
@@ -108,6 +110,8 @@ function loadSnapshot(set: (partial: Partial<DocumentState>) => void, jsonString
     chrono_counter: snapshot.chrono_counter ?? 0,
   });
   applyCamera(snapshot.camera);
+  clearBitmapImageCache();
+  clearVectorImageCache();
 }
 
 export function getMergedStrokes(): MergedStroke[] {
@@ -227,7 +231,11 @@ export function createDocumentStore() {
       });
     },
 
-    reset: () => set({ document: null, camera: null, loaded: false, error: null, stroke_components: [], chrono_components: [], chrono_counter: 0 }),
+    reset: () => {
+      clearBitmapImageCache();
+      clearVectorImageCache();
+      set({ document: null, camera: null, loaded: false, error: null, stroke_components: [], chrono_components: [], chrono_counter: 0 });
+    },
   }));
 }
 

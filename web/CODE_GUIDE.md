@@ -1,147 +1,114 @@
-# Code Guide - Rnote Web Client
+# Code Guide — Rnote Web Client v1.0
 
 ## Quick Start
 
 ```bash
 export PATH="$HOME/.nvm/versions/node/v22.22.3/bin:$PATH"
 cd /home/adam/rnote/web
-npm install
-npm run dev
-# Open http://serverlocal:5173/
+npm install && npm run dev
+# http://serverlocal:5173/?file=/examples/example.rnote
 ```
 
 ## Codebase Map
 
-### Entry point: `src/main.ts`
-Mounts the Svelte `App` component to the DOM.
+### Entry: `src/main.ts`
+Mounts Svelte `App` to the DOM.
 
-### Type system: `src/types/`
-All deserialized types mirror the field names exactly as in `../docs/schema-reference.md`.
+### Types: `src/types/`
+All field names mirror `../docs/schema-reference.md` exactly.
 
-- `rnote.ts` — Color, Transform, PenPath, Element, Segment, Shape variants, Style enums, Layout, PatternStyle
+- `rnote.ts` — Color, Transform, PenPath, Shape, Style, Layout, PatternStyle enums
 - `engine.ts` — Document, DocumentConfig, Format, Camera, EngineSnapshot, SlotMapEntry, RnoteFile
 
 ### File format: `src/formats/rnote/`
-- `decompress.ts` — pako.ungzip → string
-- `parse.ts` — JSON.parse + detect new (≥0.14) / legacy (≤0.13) format + extract EngineSnapshot
-
-Flow: `fetch(url) → Uint8Array → decompress() → parse() → EngineSnapshot`
+- `decompress.ts` — `pako.ungzip(bytes) → string`
+- `parse.ts` — Detect new (≥0.14) / legacy (≤0.13) format → extract EngineSnapshot
 
 ### State: `src/store/`
-- `documentStore.ts` — Holds `document`, `camera`, `stroke_components`, `chrono_components`, `chrono_counter`. Exposes `getMergedStrokes()`, `loadFromFile/Url/Bytes`, `updateConfig`, `setRows/Cols`.
+- `documentStore.ts` — Holds document, camera, stroke_components, chrono_components. `loadFromFile/Url/Bytes`, `getMergedStrokes()`, `updateConfig`, `setRows/Cols`. Clears image caches on load/reset.
 - `cameraStore.ts` — `panBy`, `zoomTo`, `centerOnDocument`, `resizeTo`, `reset`.
 
 ### Engine math: `src/engine/`
-- `camera.ts` — `clampOffset` (per-layout, matches Rust `surface_mins_maxs + set_offset`), `zoomCenter` (per-layout pivot), `viewport`, `docToScreen`, `screenToDoc`, `formatSizePx`.
-- `strokes.ts` — `mergeAndSortStrokes` (merge stroke+chrono, sort by layer+t), bounds computation per stroke type, `filterVisibleStrokes` (AABB vs viewport intersection).
+- `camera.ts` — `clampOffset` (per-layout, matches Rust), `zoomCenter` (per-layout pivot), `viewport`, `docToScreen`, `screenToDoc`, `formatSizePx`.
+- `strokes.ts` — `mergeAndSortStrokes()` (merge stroke+chrono, sort by layer+t), bounds per type, `filterVisibleStrokes()` (AABB vs viewport).
 
-### Rendering: `src/renderers/`
+### Renderers: `src/renderers/`
 ```
-Renderer.renderDocument(ctx, doc, offset, zoom, canvasW, canvasH)
-  → Clear canvas + fill chrome (#f6f5f4)
-  → BackgroundRenderer.drawBackground() — solid fill + direct pattern drawing
-  → BackgroundRenderer.drawDocumentBorders() — borders + page separators + origin
-  → StrokeRenderer.renderStrokes()
-      → getMergedStrokes() — merge, sort, compute bounds
-      → filterVisibleStrokes() — skip off-screen
-      → ctx.translate(-offset) + ctx.scale(zoom)
-      → For each visible stroke:
-          BrushStrokeRenderer  → flatten beziers → left/right offsets → round caps → fill
-          ShapeStrokeRenderer  → Canvas2D shape path → fill + stroke
-          TextStrokeRenderer   → ctx.font + fillText + word wrap + decorations
-          BitmapImageRenderer  → cached ImageBitmap → ctx.drawImage
+Renderer.ts            Orchestrator: chrome → background → borders → strokes
+├── BackgroundRenderer.ts   6 patterns + solid fill + borders + page separators + origin indicator
+├── StrokeRenderer.ts       Dispatch: getMergedStrokes → filterVisible → translate+scale(camera) → per-type
+├── BrushStrokeRenderer.ts  Smooth (variable-width, 6 pressure curves, round caps via ctx.arc)
+│                           Textured (Mulberry32 PRNG dots, 4 distributions: Uniform/Normal/Exponential/ReverseExp)
+│                           Rough (rough.js gen.curve(samplePoints))
+├── ShapeStrokeRenderer.ts  8 shapes (line, arrow, rect, ellipse, quadbez, cubbez, polyline, polygon)
+│                           Smooth (Canvas2D paths)  ·  Rough (rough.js)
+├── TextStrokeRenderer.ts   ctx.font + fillText + word wrap + underline/strikethrough ranged attributes
+├── BitmapImageRenderer.ts  base64 → Uint8Array → ImageData → createImageBitmap (async cached, affine draw)
+└── VectorImageRenderer.ts  SVG data → Blob URL → Image element (async cached, affine draw)
 ```
-
-- `BackgroundRenderer.ts` — Direct pattern drawing (6 patterns), document borders, origin indicator, visible-area culling.
-- `BrushStrokeRenderer.ts` — Smooth (variable-width contour + round caps), Textured (seeded Mulberry32 PRNG dots, 4 distributions), Rough (smooth fallback).
-- `ShapeStrokeRenderer.ts` — All 8 shapes rendered via Canvas2D paths with fill/stroke/lineStyle/lineCap.
-- `TextStrokeRenderer.ts` — Canvas fillText, word wrap, textAlign, ranged underline/strikethrough.
-- `BitmapImageRenderer.ts` — Base64 RGBA decode → ImageData → createImageBitmap (cached), affine transform draw.
 
 ### Components: `src/components/`
-- `App.svelte` — Toolbar (Open .rnote, Default Doc, Reset) + error banner. `onMount` reads `?file=` URL param and auto-loads.
-- `CanvasStage.svelte` — HTML5 canvas with mouse/touch pan + scroll zoom. Subscribes to documentStore and cameraStore for redraws.
-- `ConfigPanel.svelte` — Collapsible sidebar: layout, format, orientation, DPI, pattern, colors, size, borders, rows/cols, center/reset.
+- `App.svelte` — Toolbar (Open .rnote, Default Doc, Reset) + error banner. `onMount` reads `?file=`.
+- `CanvasStage.svelte` — High-DPI canvas (`canvas.width/height = cssW/H × dpr`). `ctx.scale(dpr,dpr)` outermost. Mouse/touch pan, scroll zoom. Subscribes documentStore + cameraStore.
+- `ConfigPanel.svelte` — Collapsible sidebar: layout, format, orientation, DPI, pattern, colors, rows/cols, center/reset.
 
-### Utilities: `src/utils/`
-- `color.ts` — Color → CSS rgba string / hex conversion
-- `geometry.ts` — Vec2 math, Aabb helpers (intersection, merge, extend)
+### Utils: `src/utils/`
+- `color.ts` — `{r,g,b,a}` 0–1 → `rgba(r*255,...)` / hex
+- `geometry.ts` — Vec2, Aabb helpers (intersection, merge, extend)
 
 ## Common Patterns
 
 ### Adding a new stroke type
-1. Add TypeScript type to `src/types/rnote.ts` (match JSON from schema ref)
-2. Add `optional?: ...` to `StrokeData` in `engine.ts`
-3. Add bounds computation in `strokes.ts::computeStrokeBounds()`
-4. Create renderer in `src/renderers/NewTypeRenderer.ts`
-5. Add dispatch case in `StrokeRenderer.ts`
+1. TS types → `src/types/rnote.ts` (match JSON from schema-ref)
+2. Optional field → `StrokeData` in `engine.ts`
+3. Bounds → `strokes.ts::computeStrokeBounds()`
+4. Renderer → `src/renderers/NewTypeRenderer.ts`
+5. Dispatch → `StrokeRenderer.ts`
 
-### Store subscription pattern
+### Store subscriptions
 ```ts
-import { onMount } from 'svelte';
-import { documentStore } from '@/store/documentStore';
-
 onMount(() => {
-  const unsub = documentStore.subscribe((state) => {
-    // react to state changes
-  });
+  const unsub = store.subscribe(() => { /* react */ });
   return () => unsub();
 });
 ```
 
 ### Coordinate spaces
-1. **Document space**: Raw coords in `.rnote` file. Origin at top-left.
-2. **Surface/screen space**: What the user sees. `screen = doc × zoom − offset`.
-3. **Camera offset**: Surface-space vector. `offset > 0` shifts doc left on screen.
+1. **Document space** — raw coords in `.rnote`. Origin top-left.
+2. **Screen (CSS) space** — `screen = doc × zoom − offset`. Camera math uses this.
+3. **Physical space** — `physical = screen × dpr`. Only canvas internals use this.
 
-### How a new layout is added
-1. `types/rnote.ts` → add to `Layout` union
-2. `camera.ts::surfaceMinsMaxs()` → add clamping case
-3. `camera.ts::clampOffset()` → handle if needed
-4. `camera.ts::zoomCenter()` → add zoom pivot case
-5. `documentStore.ts::computeDocBounds()` → add bounds case
-6. `ConfigPanel.svelte` → add to dropdown
+### Transform patterns
+- **Background**: `ctx.translate(-offset) + ctx.scale(zoom)` (composes with outer DPR scale)
+- **Strokes**: `ctx.translate(-offset) + ctx.scale(zoom)` inside `save/restore`
+- **Don't use `setTransform`** — it replaces the DPR scale. Use `translate+scale` instead.
 
 ## Key Invariants
 
-- Type field names in `src/types/` **must** match JSON keys in `docs/schema-reference.md`
-- All renderers receive document-space coordinates; camera transform applied centrally in `StrokeRenderer`
-- Document background always drawn first, then borders, then strokes
-- `clampOffset` must match Rust `Camera::surface_mins_maxs()` + `set_offset()`
-- Auto-centering fires only on layout/format/orientation/resize changes — NOT on page add/remove
-- DPI is metadata only, does not affect visual pixel dimensions
-- Stroke widths are in document space (zoom-invariant)
+- Type field names **must** match JSON keys in `docs/schema-reference.md`
+- Camera math uses CSS pixels (offset, zoom, size)
+- Canvas internal resolution = `css × dpr` physical pixels
+- `clampOffset` matches Rust `Camera::surface_mins_maxs()` + `set_offset()`
+- DPI does not affect visual pixel dimensions (metadata only)
+- Stroke widths in document space (zoom-invariant)
+- Image caches cleared on document load/reset
 
-## Future: Phase 2 Editor
+## v2.0 Editor Architecture (planned)
 
-When adding editing capabilities:
-
-| Area | What to add |
+| Area | What |
 |---|---|
-| Store | `toolStore.ts` — current tool (pen, eraser, selector), active style |
+| Store | `toolStore.ts` — current pen + style |
 | Store | `selectionStore.ts` — selected stroke keys |
 | Store | `historyStore.ts` — undo/redo snapshots |
-| Canvas | Konva layer on top of Canvas2D for editable elements |
-| Canvas | Pointer event → PenEvent translation (match Rust `penevent.rs`) |
-| Pens | `Pen.ts` — Brush, Shaper, Typewriter, Eraser, Selector |
-| Save | `serialize.ts` — reverse of parse: EngineSnapshot → JSON → gzip |
-| UI | Toolbar with pen picker, style picker, color picker |
-
-## Future: Phase 3 Android App
-
-| Area | Approach |
-|---|---|
-| Packaging | Capacitor + WebView |
-| File access | Capacitor Filesystem plugin for open/save |
-| Pen input | Android MotionEvent → pointer events |
-| Offline | Service worker + Cache API |
-| Integration | Share intent filter for .rnote files |
+| Canvas | Konva layer for hit-testing + transform handles |
+| Input | Pointer events → PenEvent (match Rust `penevent.rs`) |
+| Pens | Brush, Shaper, Typewriter, Eraser, Selector |
+| Save | Serialize EngineSnapshot → JSON → pako.gzip |
 
 ## Testing
 
 ```bash
 npm test           # vitest
-npm run test:watch # Watch mode
 npx svelte-check   # Type-check Svelte + TypeScript
 npm run build      # Production build
 ```

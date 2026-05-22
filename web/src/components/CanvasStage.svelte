@@ -8,6 +8,9 @@
   let canvasEl: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
   let animFrameId: number = 0;
+  let cssW = 800;
+  let cssH = 600;
+  let dpr = 1;
 
   let isDragging = false;
   let lastMousePos = { x: 0, y: 0 };
@@ -20,14 +23,18 @@
     if (!ctx) return;
     const doc = getDoc();
     const cam = cameraStore.getState();
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
     renderDocument(
       ctx,
       doc,
       { x: cam.offset.x, y: cam.offset.y },
       cam.zoom,
-      canvasEl.width,
-      canvasEl.height,
+      cssW,
+      cssH,
     );
+    ctx.restore();
   }
 
   function scheduleRedraw() {
@@ -39,9 +46,16 @@
     if (!canvasEl) return;
     const container = canvasEl.parentElement;
     if (!container) return;
-    canvasEl.width = container.clientWidth;
-    canvasEl.height = container.clientHeight;
-    cameraStore.getState().resizeTo(canvasEl.width, canvasEl.height);
+
+    dpr = window.devicePixelRatio || 1;
+    cssW = container.clientWidth;
+    cssH = container.clientHeight;
+
+    canvasEl.width = Math.round(cssW * dpr);
+    canvasEl.height = Math.round(cssH * dpr);
+
+    cameraStore.getState().resizeTo(cssW, cssH);
+
     const d = getDoc();
     if (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical') {
       cameraStore.getState().centerOnDocument(d);
@@ -108,13 +122,8 @@
     handleResize();
     window.addEventListener('resize', handleResize);
 
-    const unsubDoc = documentStore.subscribe(() => {
-      scheduleRedraw();
-    });
-
-    const unsubCam = cameraStore.subscribe(() => {
-      scheduleRedraw();
-    });
+    const unsubDoc = documentStore.subscribe(() => scheduleRedraw());
+    const unsubCam = cameraStore.subscribe(() => scheduleRedraw());
 
     return () => {
       window.removeEventListener('resize', handleResize);
@@ -123,15 +132,11 @@
       unsubCam();
     };
   });
-
-  let { width = 800, height = 600 }: { width?: number; height?: number } = $props();
 </script>
 
 <div class="canvas-container" style="width: 100%; height: 100%; position: relative; overflow: hidden;">
   <canvas
     bind:this={canvasEl}
-    {width}
-    {height}
     style="width: 100%; height: 100%; display: block; cursor: grab;"
     onmousedown={onMouseDown}
     onmousemove={onMouseMove}

@@ -9,6 +9,7 @@
 
 import type { PenPath, Segment, Element, PressureCurve } from '@/types/rnote';
 import type { Vec2 } from '@/utils/geometry';
+import rough from 'roughjs';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -385,17 +386,29 @@ export function renderBrushStroke(
     return;
   }
 
-  // ── Rough style (smooth fallback) ────────────────────────────────────
+  // ── Rough style ──────────────────────────────────────────────────────
   const roughOpts = data.style.rough;
   if (roughOpts) {
     const c = roughOpts.stroke_color;
     if (!isVisibleColor(c)) return;
     const w = roughOpts.stroke_width ?? 2.4;
+
     const samples = flattenPenPath(data.path, w, 'linear');
     if (samples.length < 2) return;
-    drawVariableWidthPath(ctx, samples);
-    ctx.fillStyle = `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})`;
-    ctx.fill();
+
+    const points: [number, number][] = samples.map((s) => [s.pos.x, s.pos.y]);
+    const gen = rough.generator({ options: { roughness: 1, bowing: 1, strokeWidth: w, seed: roughOpts.seed } });
+    const drawable = gen.curve(points, { stroke: `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})` });
+    const svgPaths = gen.toPaths(drawable) as Array<{ d: string; stroke?: string; strokeWidth?: number }>;
+
+    for (const p of svgPaths) {
+      const path2d = new Path2D(p.d);
+      if (p.stroke) {
+        ctx.strokeStyle = p.stroke;
+        ctx.lineWidth = p.strokeWidth ?? 1;
+        ctx.stroke(path2d);
+      }
+    }
     return;
   }
 
