@@ -85,3 +85,39 @@ export function drawSelection(
     y: (My + my) / 2,
   }, rotateRadius);
 }
+
+/**
+ * Draw a lasso / rectangle selection preview (while user is dragging to select).
+ * Drawn in document space inside the camera transform.
+ */
+export function drawLassoPreview(
+  ctx: CanvasRenderingContext2D,
+  points: Vec2[],
+  mode: string,
+  _zoom: number,
+) {
+  if (points.length < 2) return;
+
+  ctx.save();
+  ctx.setLineDash([6, 3]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(41, 98, 255, 0.6)';
+
+  if (mode === 'rectangle') {
+    const a = points[0], b = points[points.length - 1];
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+    ctx.fillStyle = 'rgba(41, 98, 255, 0.05)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+    if (mode === 'polygon') { ctx.closePath(); ctx.fillStyle = 'rgba(41, 98, 255, 0.05)'; ctx.fill(); }
+    ctx.stroke();
+  }
+
+  ctx.setLineDash([]);
+  ctx.restore();
+}

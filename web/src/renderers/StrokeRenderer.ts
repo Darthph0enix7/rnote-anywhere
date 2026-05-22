@@ -11,7 +11,7 @@ import { renderTextStroke } from './TextStrokeRenderer';
 import { renderBitmapImage } from './BitmapImageRenderer';
 import { renderVectorImage } from './VectorImageRenderer';
 import { selectionStore } from '@/store/selectionStore';
-import { drawSelection } from './SelectionRenderer';
+import { drawSelection, drawLassoPreview } from './SelectionRenderer';
 
 export function renderStrokes(
   ctx: CanvasRenderingContext2D,
@@ -56,6 +56,13 @@ export function renderStrokes(
   }
 
   const selBounds = selectionStore.getState().bounds;
+  const previewPts = selectionStore.getState().previewPoints;
+  const previewMode = selectionStore.getState().previewMode;
+
+  if (previewPts && previewPts.length >= 2 && previewMode) {
+    drawLassoPreview(ctx, previewPts, previewMode, cameraZoom);
+  }
+
   if (selBounds) {
     drawSelection(ctx, selBounds, cameraZoom);
   }

@@ -15,16 +15,27 @@
   let cssH = 600;
   let dpr = 1;
 
-  // ── Drag state ───────────────────────────────────────────────────────────
   let isDragging = false;
   let dragButton = 0;
   let lastMousePos = { x: 0, y: 0 };
   let dragged = false;
+  let cursorStyle = 'crosshair';
   const CLICK_THRESHOLD = 3;
 
-  // ── Selection state: points for lasso modes ───────────────────────────────
-  let selStart: Vec2 | null = null;
+  // ── Manipulation state ────────────────────────────────────────────────────
+  let manip: {
+    type: 'translate' | 'resize' | 'rotate';
+    handle: string;
+    startDocPos: Vec2;
+    startBounds: Aabb;
+    startExtents: Vec2;
+    lastAngle: number;  // for rotate: previous total angle
+  } | null = null;
+
+  // ── Selection preview (drawn inside renderDocument, under camera transform) ─
   let selPoints: Vec2[] = [];
+
+  const HANDLE_HIT_DIST = 14;
 
   function getDoc(): Document {
     return documentStore.getState().document ?? defaultDocument;
@@ -46,15 +57,6 @@
       cssH,
     );
     ctx.restore();
-
-    // Draw lasso/rectangle preview on top (in screen space, dpr-scaled)
-    const mode = selectionStore.getState().selectionMode;
-    if (mode && mode !== 'none' && mode !== 'single' && selPoints.length >= 2) {
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      drawLassoPreview(ctx, selPoints, mode, cam);
-      ctx.restore();
-    }
   }
 
   function scheduleRedraw() {
@@ -66,16 +68,14 @@
     if (!canvasEl) return;
     const container = canvasEl.parentElement;
     if (!container) return;
-
     dpr = window.devicePixelRatio || 1;
     cssW = container.clientWidth;
     cssH = container.clientHeight;
-
     canvasEl.width = Math.round(cssW * dpr);
     canvasEl.height = Math.round(cssH * dpr);
-
+    canvasEl.style.width = cssW + 'px';
+    canvasEl.style.height = cssH + 'px';
     cameraStore.getState().resizeTo(cssW, cssH);
-
     const d = getDoc();
     if (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical') {
       cameraStore.getState().centerOnDocument(d);
@@ -88,47 +88,75 @@
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
-  // ── Selection math for rectangle / polygon / intersecting-path ────────────
+  function screenToDoc(screen: Vec2): Vec2 {
+    const cam = cameraStore.getState();
+    return { x: (screen.x + cam.offset.x) / cam.zoom, y: (screen.y + cam.offset.y) / cam.zoom };
+  }
+
+  function v2dist(a: Vec2, b: Vec2): number {
+    return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+  }
+
+  // ── Handle hit testing ────────────────────────────────────────────────────
+
+  function hitTestHandle(docPos: Vec2, bounds: Aabb, zoom: number): string | null {
+    const invZoom = 1 / zoom;
+    const halfH = 5 * invZoom;
+    const hitDist = HANDLE_HIT_DIST * invZoom;
+    const handles: [string, Vec2][] = [
+      ['tl', { x: bounds.mins.x - halfH, y: bounds.mins.y - halfH }],
+      ['tr', { x: bounds.maxs.x + halfH, y: bounds.mins.y - halfH }],
+      ['bl', { x: bounds.mins.x - halfH, y: bounds.maxs.y + halfH }],
+      ['br', { x: bounds.maxs.x + halfH, y: bounds.maxs.y + halfH }],
+      ['rotate', { x: bounds.maxs.x + halfH, y: (bounds.maxs.y + bounds.mins.y) / 2 }],
+    ];
+    for (const [name, pos] of handles) {
+      if (v2dist(docPos, pos) < hitDist) return name;
+    }
+    return null;
+  }
+
+  function resizePivot(handle: string, bounds: Aabb): Vec2 {
+    switch (handle) {
+      case 'tl': return { x: bounds.maxs.x, y: bounds.maxs.y };
+      case 'tr': return { x: bounds.mins.x, y: bounds.maxs.y };
+      case 'bl': return { x: bounds.maxs.x, y: bounds.mins.y };
+      case 'br': return { x: bounds.mins.x, y: bounds.mins.y };
+      default: return { x: (bounds.mins.x + bounds.maxs.x) / 2, y: (bounds.mins.y + bounds.maxs.y) / 2 };
+    }
+  }
+
+  // ── Selection math ────────────────────────────────────────────────────────
 
   function pointInPolygon(p: Vec2, polygon: Vec2[]): boolean {
     let inside = false;
     for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
       const xi = polygon[i].x, yi = polygon[i].y;
       const xj = polygon[j].x, yj = polygon[j].y;
-      if ((yi > p.y) !== (yj > p.y) && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) {
-        inside = !inside;
-      }
+      if ((yi > p.y) !== (yj > p.y) && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) inside = !inside;
     }
     return inside;
   }
 
   function aabbInPolygon(bounds: Aabb, polygon: Vec2[]): boolean {
-    // All 4 corners must be inside the polygon
     const corners: Vec2[] = [
-      { x: bounds.mins.x, y: bounds.mins.y },
-      { x: bounds.maxs.x, y: bounds.mins.y },
-      { x: bounds.maxs.x, y: bounds.maxs.y },
-      { x: bounds.mins.x, y: bounds.maxs.y },
+      { x: bounds.mins.x, y: bounds.mins.y }, { x: bounds.maxs.x, y: bounds.mins.y },
+      { x: bounds.maxs.x, y: bounds.maxs.y }, { x: bounds.mins.x, y: bounds.maxs.y },
     ];
     return corners.every((c) => pointInPolygon(c, polygon));
   }
 
-  function segmentIntersectsAabb(
-    a: Vec2, b: Vec2, mins: Vec2, maxs: Vec2,
-  ): boolean {
-    // Cohen-Sutherland line clipping against axis-aligned rectangle
+  function segmentIntersectsAabb(a: Vec2, b: Vec2, mins: Vec2, maxs: Vec2): boolean {
     const INSIDE = 0, LEFT = 1, RIGHT = 2, BOTTOM = 4, TOP = 8;
     function code(p: Vec2): number {
       let c = INSIDE;
-      if (p.x < mins.x) c |= LEFT;
-      else if (p.x > maxs.x) c |= RIGHT;
-      if (p.y < mins.y) c |= TOP;
-      else if (p.y > maxs.y) c |= BOTTOM;
+      if (p.x < mins.x) c |= LEFT; else if (p.x > maxs.x) c |= RIGHT;
+      if (p.y < mins.y) c |= TOP; else if (p.y > maxs.y) c |= BOTTOM;
       return c;
     }
     let p1 = a, p2 = b;
     let c1 = code(p1), c2 = code(p2);
-    while (true) {
+    for (let iter = 0; iter < 10; iter++) {
       if ((c1 | c2) === 0) return true;
       if ((c1 & c2) !== 0) return false;
       const c = c1 !== 0 ? c1 : c2;
@@ -136,128 +164,73 @@
       if (c & TOP) { x = p1.x + (p2.x - p1.x) * (mins.y - p1.y) / (p2.y - p1.y); y = mins.y; }
       else if (c & BOTTOM) { x = p1.x + (p2.x - p1.x) * (maxs.y - p1.y) / (p2.y - p1.y); y = maxs.y; }
       else if (c & RIGHT) { y = p1.y + (p2.y - p1.y) * (maxs.x - p1.x) / (p2.x - p1.x); x = maxs.x; }
-      else if (c & LEFT) { y = p1.y + (p2.y - p1.y) * (mins.x - p1.x) / (p2.x - p1.x); x = mins.x; }
+      else { y = p1.y + (p2.y - p1.y) * (mins.x - p1.x) / (p2.x - p1.x); x = mins.x; }
       if (c === c1) { p1 = { x, y }; c1 = code(p1); }
       else { p2 = { x, y }; c2 = code(p2); }
-    }
-  }
-
-  function pathIntersectsAabb(path: Vec2[], bounds: Aabb): boolean {
-    for (let i = 0; i < path.length - 1; i++) {
-      if (segmentIntersectsAabb(path[i], path[i + 1], bounds.mins, bounds.maxs)) {
-        return true;
-      }
     }
     return false;
   }
 
-  // ── Lasso / rectangle preview drawing (screen-space, dpr applied) ─────────
-
-  function docToScreen(doc: Vec2): Vec2 {
-    const cam = cameraStore.getState();
-    return { x: doc.x * cam.zoom - cam.offset.x, y: doc.y * cam.zoom - cam.offset.y };
-  }
-
-  function drawLassoPreview(
-    ctx2d: CanvasRenderingContext2D,
-    points: Vec2[],
-    mode: string,
-    _cam: { offset: Vec2; zoom: number },
-  ) {
-    if (points.length < 2) return;
-
-    ctx2d.setLineDash([6, 3]);
-    ctx2d.lineWidth = 1.5;
-    ctx2d.strokeStyle = 'rgba(41, 98, 255, 0.6)';
-
-    if (mode === 'rectangle') {
-      const screenA = docToScreen(points[0]);
-      const screenB = docToScreen(points[points.length - 1]);
-      const x = Math.min(screenA.x, screenB.x);
-      const y = Math.min(screenA.y, screenB.y);
-      const w = Math.abs(screenB.x - screenA.x);
-      const h = Math.abs(screenB.y - screenA.y);
-      ctx2d.fillStyle = 'rgba(41, 98, 255, 0.05)';
-      ctx2d.fillRect(x, y, w, h);
-      ctx2d.strokeRect(x, y, w, h);
-    } else {
-      const screenPts = points.map(docToScreen);
-      ctx2d.beginPath();
-      ctx2d.moveTo(screenPts[0].x, screenPts[0].y);
-      for (let i = 1; i < screenPts.length; i++) {
-        ctx2d.lineTo(screenPts[i].x, screenPts[i].y);
-      }
-      if (mode === 'polygon') {
-        ctx2d.closePath();
-        ctx2d.fillStyle = 'rgba(41, 98, 255, 0.05)';
-        ctx2d.fill();
-      }
-      ctx2d.stroke();
+  function pathIntersectsAabb(path: Vec2[], bounds: Aabb): boolean {
+    for (let i = 0; i < path.length - 1; i++) {
+      if (segmentIntersectsAabb(path[i], path[i + 1], bounds.mins, bounds.maxs)) return true;
     }
-
-    ctx2d.setLineDash([]);
+    return false;
   }
 
-  // ── Apply selection after lasso/rectangle ─────────────────────────────────
-
-  function applySelectionFromRect(selMins: Vec2, selMaxs: Vec2, merge: boolean) {
+  function applySelectionFromRect(mins: Vec2, maxs: Vec2, merge: boolean) {
     const strokes = getMergedStrokes();
-    const selectionRect: Aabb = {
-      mins: { x: Math.min(selMins.x, selMaxs.x), y: Math.min(selMins.y, selMaxs.y) },
-      maxs: { x: Math.max(selMins.x, selMaxs.x), y: Math.max(selMins.y, selMaxs.y) },
+    const r: Aabb = {
+      mins: { x: Math.min(mins.x, maxs.x), y: Math.min(mins.y, maxs.y) },
+      maxs: { x: Math.max(mins.x, maxs.x), y: Math.max(mins.y, maxs.y) },
     };
-
     const contained: number[] = [];
     for (const s of strokes) {
-      const b = s.bounds;
-      if (
-        b.mins.x >= selectionRect.mins.x && b.maxs.x <= selectionRect.maxs.x &&
-        b.mins.y >= selectionRect.mins.y && b.maxs.y <= selectionRect.maxs.y
-      ) {
-        contained.push(s.index);
-      }
+      if (s.bounds.mins.x >= r.mins.x && s.bounds.maxs.x <= r.maxs.x &&
+          s.bounds.mins.y >= r.mins.y && s.bounds.maxs.y <= r.maxs.y) contained.push(s.index);
     }
-
     if (merge) {
       const existing = new Set(selectionStore.getState().selectedKeys);
       for (const k of contained) existing.add(k);
       selectionStore.getState().selectMultiple([...existing]);
     } else if (contained.length > 0) {
       selectionStore.getState().selectMultiple(contained);
-    } else {
-      selectionStore.getState().clear();
-    }
+    } else { selectionStore.getState().clear(); }
   }
 
   function applySelectionFromLasso(points: Vec2[], intersect: boolean, merge: boolean) {
-    if (points.length < 3) {
-      if (!merge) selectionStore.getState().clear();
-      return;
-    }
-
+    if (points.length < 3) { if (!merge) selectionStore.getState().clear(); return; }
     const strokes = getMergedStrokes();
     const selected: number[] = [];
-
     for (const s of strokes) {
-      if (intersect) {
-        if (pathIntersectsAabb(points, s.bounds)) {
-          selected.push(s.index);
-        }
-      } else {
-        if (aabbInPolygon(s.bounds, points)) {
-          selected.push(s.index);
-        }
-      }
+      if (intersect) { if (pathIntersectsAabb(points, s.bounds)) selected.push(s.index); }
+      else { if (aabbInPolygon(s.bounds, points)) selected.push(s.index); }
     }
-
     if (merge) {
       const existing = new Set(selectionStore.getState().selectedKeys);
       for (const k of selected) existing.add(k);
       selectionStore.getState().selectMultiple([...existing]);
     } else if (selected.length > 0) {
       selectionStore.getState().selectMultiple(selected);
-    } else {
+    } else { selectionStore.getState().clear(); }
+  }
+
+  // ── Keyboard ──────────────────────────────────────────────────────────────
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
       selectionStore.getState().clear();
+      selPoints = [];
+      selectionStore.getState().setPreview(null, null);
+      manip = null;
+      scheduleRedraw();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      const keys = [...selectionStore.getState().selectedKeys];
+      if (keys.length > 0) {
+        documentStore.getState().removeStrokes(keys);
+        selectionStore.getState().clear();
+        scheduleRedraw();
+      }
     }
   }
 
@@ -265,59 +238,157 @@
 
   function onMouseDown(e: MouseEvent) {
     const screenPos = canvasScreenPos(e);
-    const state = selectionStore.getState();
-    const docPos = docFromScreen(screenPos);
+    const docPos = screenToDoc(screenPos);
 
     if (e.button === 0) {
-      // Left click — depends on selection mode
-      if (state.selectionMode !== 'none' && state.selectionMode !== undefined) {
-        isDragging = true;
-        dragButton = 0;
-        dragged = false;
+      const state = selectionStore.getState();
+      const selMode = state.selectionMode;
+
+      // Manipulation: handles or bounds interior when selection exists (ALL modes)
+      const bounds = state.bounds;
+      if (bounds) {
+        const handle = hitTestHandle(docPos, bounds, cameraStore.getState().zoom);
+        if (handle) {
+          manip = {
+            type: handle === 'rotate' ? 'rotate' : 'resize',
+            handle,
+            startDocPos: docPos,
+            startBounds: bounds,
+            startExtents: { x: bounds.maxs.x - bounds.mins.x, y: bounds.maxs.y - bounds.mins.y },
+            lastAngle: 0,
+          };
+          isDragging = true;
+          dragButton = 0;
+          return;
+        }
+        if (docPos.x >= bounds.mins.x && docPos.x <= bounds.maxs.x &&
+            docPos.y >= bounds.mins.y && docPos.y <= bounds.maxs.y) {
+          manip = {
+            type: 'translate',
+            handle: '',
+            startDocPos: docPos,
+            startBounds: bounds,
+            startExtents: { x: 0, y: 0 },
+            lastAngle: 0,
+          };
+          isDragging = true;
+          dragButton = 0;
+          return;
+        }
+      }
+
+      // Selection-mode or viewer-mode
+      if (selMode !== 'none') {
+        isDragging = true; dragButton = 0; dragged = false;
         lastMousePos = { x: e.clientX, y: e.clientY };
-        selStart = docPos;
         selPoints = [docPos];
+        selectionStore.getState().setPreview([docPos], selMode);
       } else {
-        isDragging = true;
-        dragButton = 0;
-        dragged = false;
+        isDragging = true; dragButton = 0; dragged = false;
         lastMousePos = { x: e.clientX, y: e.clientY };
       }
     } else if (e.button === 1) {
-      // Middle click → always pan
-      isDragging = true;
-      dragButton = 1;
-      dragged = false;
+      isDragging = true; dragButton = 1; dragged = false;
       lastMousePos = { x: e.clientX, y: e.clientY };
     }
   }
 
   function onMouseMove(e: MouseEvent) {
-    if (!isDragging) return;
+    const screenPos = canvasScreenPos(e);
+
+    if (!isDragging) {
+      const state = selectionStore.getState();
+      const bounds = state.bounds;
+      let newCursor = 'crosshair';
+      if (bounds) {
+        const cam = cameraStore.getState();
+        const halfH = 5 / cam.zoom;
+        const hitDist = HANDLE_HIT_DIST; // screen pixels
+        // Compute handle screen positions directly (same transform chain as rendering)
+        const docToScr = (d: Vec2) => ({ x: d.x * cam.zoom - cam.offset.x, y: d.y * cam.zoom - cam.offset.y });
+        const tl = docToScr({ x: bounds.mins.x - halfH, y: bounds.mins.y - halfH });
+        const tr = docToScr({ x: bounds.maxs.x + halfH, y: bounds.mins.y - halfH });
+        const bl = docToScr({ x: bounds.mins.x - halfH, y: bounds.maxs.y + halfH });
+        const br = docToScr({ x: bounds.maxs.x + halfH, y: bounds.maxs.y + halfH });
+        const ro = docToScr({ x: bounds.maxs.x + halfH, y: (bounds.maxs.y + bounds.mins.y) / 2 });
+        if (v2dist(screenPos, ro) < hitDist) newCursor = 'grab';
+        else if (v2dist(screenPos, tl) < hitDist || v2dist(screenPos, tr) < hitDist ||
+                 v2dist(screenPos, bl) < hitDist || v2dist(screenPos, br) < hitDist) newCursor = 'nwse-resize';
+        else {
+          const selTL = docToScr({ x: bounds.mins.x, y: bounds.mins.y });
+          const selBR = docToScr({ x: bounds.maxs.x, y: bounds.maxs.y });
+          if (screenPos.x >= selTL.x && screenPos.x <= selBR.x &&
+              screenPos.y >= selTL.y && screenPos.y <= selBR.y) newCursor = 'move';
+        }
+      }
+      if (newCursor !== cursorStyle) {
+        cursorStyle = newCursor;
+        canvasEl.style.cursor = newCursor;
+      }
+      return;
+    }
 
     const dx = e.clientX - lastMousePos.x;
     const dy = e.clientY - lastMousePos.y;
     lastMousePos = { x: e.clientX, y: e.clientY };
+    if (Math.abs(dx) >= CLICK_THRESHOLD || Math.abs(dy) >= CLICK_THRESHOLD) dragged = true;
 
-    if (Math.abs(dx) >= CLICK_THRESHOLD || Math.abs(dy) >= CLICK_THRESHOLD) {
-      dragged = true;
-    }
+    if (manip) {
+      const selKeys = [...selectionStore.getState().selectedKeys];
+      if (selKeys.length === 0) { manip = null; return; }
+      const docPos = screenToDoc(canvasScreenPos(e));
 
-    if (dragButton === 1 || (dragButton === 0 && selectionStore.getState().selectionMode === 'none')) {
-      // Pan
-      if (dragged) {
-        cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
-        scheduleRedraw();
+      if (manip.type === 'translate') {
+        const ddx = docPos.x - manip.startDocPos.x;
+        const ddy = docPos.y - manip.startDocPos.y;
+        if (Math.abs(ddx) > 0.1 || Math.abs(ddy) > 0.1) {
+          documentStore.getState().translateStrokes(selKeys, ddx, ddy);
+          selectionStore.getState().recomputeBounds();
+          manip.startDocPos = docPos;
+        }
+      } else if (manip.type === 'resize') {
+        const curBounds = selectionStore.getState().bounds;
+        if (!curBounds) { manip = null; return; }
+        const pivot = resizePivot(manip.handle, manip.startBounds);
+        const delta = { x: docPos.x - manip.startDocPos.x, y: docPos.y - manip.startDocPos.y };
+        let offX = delta.x, offY = delta.y;
+        switch (manip.handle) {
+          case 'tl': offX = -delta.x; offY = -delta.y; break;
+          case 'tr': offX = delta.x; offY = -delta.y; break;
+          case 'bl': offX = -delta.x; offY = delta.y; break;
+        }
+        const curExt = { x: curBounds.maxs.x - curBounds.mins.x, y: curBounds.maxs.y - curBounds.mins.y };
+        const targetW = Math.max(2, manip.startExtents.x + offX);
+        const targetH = Math.max(2, manip.startExtents.y + offY);
+        let relSx = curExt.x > 0.01 ? targetW / curExt.x : 1;
+        let relSy = curExt.y > 0.01 ? targetH / curExt.y : 1;
+        if (e.shiftKey) { const s = Math.max(relSx, relSy); relSx = relSy = s; }
+        if (Math.abs(relSx - 1) > 0.001 || Math.abs(relSy - 1) > 0.001) {
+          documentStore.getState().scaleStrokes(selKeys, relSx, relSy, pivot.x, pivot.y);
+          selectionStore.getState().recomputeBounds();
+        }
+      } else if (manip.type === 'rotate') {
+        const cx = (manip.startBounds.mins.x + manip.startBounds.maxs.x) / 2;
+        const cy = (manip.startBounds.mins.y + manip.startBounds.maxs.y) / 2;
+        const curAngle = Math.atan2(docPos.y - cy, docPos.x - cx);
+        const startAngle = Math.atan2(manip.startDocPos.y - cy, manip.startDocPos.x - cx);
+        const totalAngle = curAngle - startAngle;
+        const deltaAngle = totalAngle - manip.lastAngle;
+        if (Math.abs(deltaAngle) > 0.0005) {
+          documentStore.getState().rotateStrokes(selKeys, deltaAngle, cx, cy);
+          selectionStore.getState().recomputeBounds();
+          manip.lastAngle = totalAngle;
+        }
       }
+      scheduleRedraw();
+    } else if (dragButton === 1 || (dragButton === 0 && selectionStore.getState().selectionMode === 'none')) {
+      if (dragged) { cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc()); scheduleRedraw(); }
     } else if (dragButton === 0) {
-      // Selection mode active — track path points
-      const docPos = docFromScreen(canvasScreenPos(e));
+      const docPos = screenToDoc(canvasScreenPos(e));
       const mode = selectionStore.getState().selectionMode;
-      if (mode === 'rectangle') {
-        selPoints = [selStart!, docPos];
-      } else {
-        selPoints.push(docPos);
-      }
+      if (mode === 'rectangle') { selPoints = [selPoints[0], docPos]; }
+      else { selPoints.push(docPos); }
+      selectionStore.getState().setPreview(selPoints, mode);
       scheduleRedraw();
     }
   }
@@ -326,26 +397,24 @@
     if (!isDragging) return;
     isDragging = false;
 
+    if (manip) {
+      selectionStore.getState().recomputeBounds();
+      manip = null;
+      scheduleRedraw();
+      return;
+    }
+
     if (dragButton === 1 || selectionStore.getState().selectionMode === 'none') {
       if (!dragged && dragButton === 0) {
-        // Click in viewer mode → hit test
         const pos = canvasScreenPos(e);
         const cam = cameraStore.getState();
         const strokes = getMergedStrokes();
         const hit = hitTest(pos, strokes, { x: cam.offset.x, y: cam.offset.y }, cam.zoom);
-        if (hit !== null) {
-          if (e.shiftKey) {
-            selectionStore.getState().toggle(hit);
-          } else {
-            selectionStore.getState().select(hit);
-          }
-        } else {
-          selectionStore.getState().clear();
-        }
+        if (hit !== null) { e.shiftKey ? selectionStore.getState().toggle(hit) : selectionStore.getState().select(hit); }
+        else { selectionStore.getState().clear(); }
         scheduleRedraw();
       }
     } else {
-      // Selection mode — apply
       const mode = selectionStore.getState().selectionMode;
       if (mode === 'rectangle' && selPoints.length >= 2) {
         applySelectionFromRect(selPoints[0], selPoints[selPoints.length - 1], e.shiftKey);
@@ -354,41 +423,20 @@
       } else if (mode === 'intersectingpath') {
         applySelectionFromLasso(selPoints, true, e.shiftKey);
       } else if (mode === 'single') {
-        // Single mode: click to pick (even if dragged a little)
         const pos = canvasScreenPos(e);
         const cam = cameraStore.getState();
         const strokes = getMergedStrokes();
         const hit = hitTest(pos, strokes, { x: cam.offset.x, y: cam.offset.y }, cam.zoom);
-        if (hit !== null) {
-          if (e.shiftKey) selectionStore.getState().toggle(hit);
-          else selectionStore.getState().select(hit);
-        } else {
-          selectionStore.getState().clear();
-        }
+        if (hit !== null) { e.shiftKey ? selectionStore.getState().toggle(hit) : selectionStore.getState().select(hit); }
+        else { selectionStore.getState().clear(); }
       }
-      selStart = null;
       selPoints = [];
+      selectionStore.getState().setPreview(null, null);
       scheduleRedraw();
     }
   }
 
-  function onContextMenu(e: MouseEvent) {
-    e.preventDefault();
-  }
-
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      selectionStore.getState().clear();
-      selStart = null;
-      selPoints = [];
-      scheduleRedraw();
-    }
-  }
-
-  function docFromScreen(screen: Vec2): Vec2 {
-    const cam = cameraStore.getState();
-    return { x: (screen.x + cam.offset.x) / cam.zoom, y: (screen.y + cam.offset.y) / cam.zoom };
-  }
+  function onContextMenu(e: MouseEvent) { e.preventDefault(); }
 
   function onWheel(e: WheelEvent) {
     if (e.ctrlKey) {
@@ -396,25 +444,17 @@
       const pos = canvasScreenPos(e as unknown as MouseEvent);
       const factor = e.deltaY > 0 ? 0.9 : 1.1;
       const cam = cameraStore.getState();
-      const newZoom = cam.zoom * factor;
-      cameraStore.getState().zoomTo(newZoom, pos, getDoc());
+      cameraStore.getState().zoomTo(cam.zoom * factor, pos, getDoc());
       scheduleRedraw();
     } else {
       e.preventDefault();
-      const dx = e.deltaX;
-      const dy = e.deltaY;
-      cameraStore.getState().panBy({ x: dx, y: dy }, getDoc());
+      cameraStore.getState().panBy({ x: e.deltaX, y: e.deltaY }, getDoc());
       scheduleRedraw();
     }
   }
 
   function onTouchStart(e: TouchEvent) {
-    if (e.touches.length === 1) {
-      isDragging = true;
-      dragButton = 0;
-      dragged = false;
-      lastMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }
+    if (e.touches.length === 1) { isDragging = true; dragButton = 0; dragged = false; lastMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }
   }
 
   function onTouchMove(e: TouchEvent) {
@@ -423,41 +463,21 @@
     const dx = e.touches[0].clientX - lastMousePos.x;
     const dy = e.touches[0].clientY - lastMousePos.y;
     lastMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-
-    if (Math.abs(dx) >= CLICK_THRESHOLD || Math.abs(dy) >= CLICK_THRESHOLD) {
-      dragged = true;
-    }
-    if (dragged) {
-      cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
-      scheduleRedraw();
-    }
+    if (Math.abs(dx) >= CLICK_THRESHOLD || Math.abs(dy) >= CLICK_THRESHOLD) dragged = true;
+    if (dragged) { cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc()); scheduleRedraw(); }
   }
 
-  function onTouchEnd() {
-    isDragging = false;
-    if (!dragged) {
-      selectionStore.getState().clear();
-      scheduleRedraw();
-    }
-  }
+  function onTouchEnd() { isDragging = false; if (!dragged) { selectionStore.getState().clear(); scheduleRedraw(); } }
 
   onMount(() => {
     if (!canvasEl) return;
     ctx = canvasEl.getContext('2d');
     handleResize();
     window.addEventListener('resize', handleResize);
-
     const unsubDoc = documentStore.subscribe(() => scheduleRedraw());
     const unsubCam = cameraStore.subscribe(() => scheduleRedraw());
     const unsubSel = selectionStore.subscribe(() => scheduleRedraw());
-
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      cancelAnimationFrame(animFrameId);
-      unsubDoc();
-      unsubCam();
-      unsubSel();
-    };
+    return () => { window.removeEventListener('resize', handleResize); cancelAnimationFrame(animFrameId); unsubDoc(); unsubCam(); unsubSel(); };
   });
 </script>
 
@@ -465,7 +485,7 @@
   <canvas
     bind:this={canvasEl}
     tabindex="0"
-    style="width: 100%; height: 100%; display: block; cursor: grab; outline: none;"
+    style="display: block; cursor: crosshair; outline: none;"
     onmousedown={onMouseDown}
     onmousemove={onMouseMove}
     onmouseup={onMouseUp}

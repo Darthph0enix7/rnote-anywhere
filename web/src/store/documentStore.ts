@@ -7,6 +7,7 @@ import { mergeAndSortStrokes } from '@/engine/strokes';
 import type { MergedStroke } from '@/engine/strokes';
 import { clearBitmapImageCache } from '@/renderers/BitmapImageRenderer';
 import { clearVectorImageCache } from '@/renderers/VectorImageRenderer';
+import { translateStroke, scaleStroke, rotateStroke } from '@/engine/transform';
 
 export interface DocumentState {
   document: Document | null;
@@ -27,6 +28,10 @@ export interface DocumentActions {
   updateConfig: (partial: Partial<DocumentConfig>) => void;
   setRows: (rows: number) => void;
   setCols: (cols: number) => void;
+  translateStrokes: (keys: number[], dx: number, dy: number) => void;
+  scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => void;
+  rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => void;
+  removeStrokes: (keys: number[]) => void;
   reset: () => void;
 }
 
@@ -229,6 +234,54 @@ export function createDocumentStore() {
           ...bounds,
         },
       });
+    },
+
+    translateStrokes: (keys: number[], dx: number, dy: number) => {
+      const state = documentStore.getState();
+      const comps = state.stroke_components ? [...state.stroke_components] : [];
+      const keySet = new Set(keys);
+      for (let i = 0; i < comps.length; i++) {
+        if (keySet.has(i) && comps[i].value) {
+          translateStroke(comps[i].value!, dx, dy);
+        }
+      }
+      set({ stroke_components: comps });
+    },
+
+    scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => {
+      const state = documentStore.getState();
+      const comps = state.stroke_components ? [...state.stroke_components] : [];
+      const keySet = new Set(keys);
+      for (let i = 0; i < comps.length; i++) {
+        if (keySet.has(i) && comps[i].value) {
+          scaleStroke(comps[i].value!, sx, sy, pivotX, pivotY);
+        }
+      }
+      set({ stroke_components: comps });
+    },
+
+    rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => {
+      const state = documentStore.getState();
+      const comps = state.stroke_components ? [...state.stroke_components] : [];
+      const keySet = new Set(keys);
+      for (let i = 0; i < comps.length; i++) {
+        if (keySet.has(i) && comps[i].value) {
+          rotateStroke(comps[i].value!, angle, cx, cy);
+        }
+      }
+      set({ stroke_components: comps });
+    },
+
+    removeStrokes: (keys: number[]) => {
+      const state = documentStore.getState();
+      const comps = state.stroke_components ? [...state.stroke_components] : [];
+      const keySet = new Set(keys);
+      for (let i = 0; i < comps.length; i++) {
+        if (keySet.has(i) && comps[i].value) {
+          comps[i] = { ...comps[i], value: null };
+        }
+      }
+      set({ stroke_components: comps });
     },
 
     reset: () => {

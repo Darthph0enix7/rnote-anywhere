@@ -3,7 +3,7 @@
 
 import { createStore } from 'zustand/vanilla';
 import { getMergedStrokes } from '@/store/documentStore';
-import type { Aabb } from '@/utils/geometry';
+import type { Aabb, Vec2 } from '@/utils/geometry';
 
 export type SelectionMode = 'none' | 'single' | 'rectangle' | 'polygon' | 'intersectingpath';
 
@@ -11,6 +11,8 @@ export interface SelectionState {
   selectedKeys: Set<number>;
   bounds: Aabb | null;
   selectionMode: SelectionMode;
+  previewPoints: Vec2[] | null;
+  previewMode: string | null;
 }
 
 export interface SelectionActions {
@@ -20,6 +22,8 @@ export interface SelectionActions {
   selectMultiple: (keys: number[]) => void;
   clear: () => void;
   setMode: (mode: SelectionMode) => void;
+  recomputeBounds: () => void;
+  setPreview: (points: Vec2[] | null, mode: string | null) => void;
 }
 
 export type SelectionStore = ReturnType<typeof createSelectionStore>;
@@ -50,6 +54,8 @@ function createSelectionStore() {
     selectedKeys: new Set(),
     bounds: null,
     selectionMode: 'single',
+    previewPoints: null,
+    previewMode: null,
 
     select: (key: number) => {
       const newSet = new Set<number>([key]);
@@ -81,6 +87,15 @@ function createSelectionStore() {
 
     setMode: (mode: SelectionMode) => {
       set({ selectionMode: mode });
+    },
+
+    recomputeBounds: () => {
+      const keys = get().selectedKeys;
+      set({ bounds: computeBounds(keys) });
+    },
+
+    setPreview: (points: Vec2[] | null, mode: string | null) => {
+      set({ previewPoints: points, previewMode: mode });
     },
 
     clear: () => {
