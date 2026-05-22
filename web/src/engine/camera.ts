@@ -28,96 +28,78 @@ export function screenToDoc(p: Vec2, camera: Camera): Vec2 {
 }
 
 /**
- * Clamp camera offset so the viewport always overlaps the document with
- * OVERSHOOT padding.  Per-layout behaviour:
- *
- *   fixed_size / continuous_vertical
- *     – When the document fits on an axis it is centred (no panning).
- *     – When it overflows the pan on that axis is clamped to the document
- *       bounds ±OVERSHOOT.
- *
- *   semi_infinite
- *     – The document is anchored at the top-left (origin) with a small
- *       margin.  The camera can never pan left of x=doc.x or above
- *       y=doc.y (hard walls).
- *     – Right / bottom panning is clamped to the document bounds.
- *
- *   infinite
- *     – Completely free, no clamping.
+ * Returns the allowed surface-coordinate range for the camera offset.
+ * Matches Rnote's `Camera::surface_mins_maxs()`.
  */
-export function clampOffset(offset: Vec2, camera: Camera, doc: Document): Vec2 {
+function surfaceMinsMaxs(camera: Camera, doc: Document): {
+  minsX: number; maxsX: number;
+  minsY: number; maxsY: number;
+} {
   const z = camera.zoom;
-  const layout = doc.config.layout;
   const dx = doc.x;
   const dy = doc.y;
   const dw = doc.width;
   const dh = doc.height;
-  const cw = camera.size[0];
-  const ch = camera.size[1];
+  const layout = doc.config.layout;
 
-  if (layout === 'infinite') {
+  let minsX: number, maxsX: number;
+  let minsY: number, maxsY: number;
+
+  if (layout === 'fixed_size' || layout === 'continuous_vertical') {
+    minsX = dx * z - OVERSHOOT;
+    maxsX = (dx + dw) * z + OVERSHOOT;
+    minsY = dy * z - OVERSHOOT;
+    maxsY = (dy + dh) * z + OVERSHOOT;
+  } else if (layout === 'semi_infinite') {
+    minsX = dx * z - OVERSHOOT;
+    maxsX = (dx + dw) * z;           // no overshoot on right
+    minsY = dy * z - OVERSHOOT;
+    maxsY = (dy + dh) * z;           // no overshoot on bottom
+  } else {
+    // infinite: no bounds at all (handled before calling us)
+    minsX = -Infinity;
+    maxsX = Infinity;
+    minsY = -Infinity;
+    maxsY = Infinity;
+  }
+
+  return { minsX, maxsX, minsY, maxsY };
+}
+
+/** Matches Rnote's `Camera::set_offset()`. */
+export function clampOffset(offset: Vec2, camera: Camera, doc: Document): Vec2 {
+  if (doc.config.layout === 'infinite') {
     return offset;
   }
 
-  // --- horizontal ---
-  let clampedX = offset.x;
-  const fitsX = dw * z <= cw;
+  const { minsX, maxsX, minsY, maxsY } = surfaceMinsMaxs(camera, doc);
 
-  if (layout === 'fixed_size' || layout === 'continuous_vertical') {
-    if (fitsX) {
-      clampedX = (dx + dw / 2) * z - cw / 2; // centre
-    } else {
-      const minX = dx * z - cw - OVERSHOOT;
-      const maxX = (dx + dw) * z + OVERSHOOT;
-      clampedX = Math.max(minX, Math.min(offset.x, maxX));
+  const offsetMaxsX = Math.max(maxsX - camera.size[0], minsX);
+  const offsetMaxsY = Math.max(maxsY - camera.size[1], minsY);
+
+  let x = Math.max(minsX, Math.min(offset.x, offsetMaxsX));
+  let y = Math.max(minsY, Math.min(offset.y, offsetMaxsY));
+
+  // Viewer-specific: centre the document when it fits on screen
+  if (doc.config.layout === 'fixed_size' || doc.config.layout === 'continuous_vertical') {
+    const z = camera.zoom;
+    if (doc.width * z <= camera.size[0]) {
+      x = (doc.x + doc.width / 2) * z - camera.size[0] / 2;
     }
-  } else if (layout === 'semi_infinite') {
-    // origin must stay within OVERSHOOT of the left edge (wall)
-    const maxX = dx * z + OVERSHOOT;
-    if (fitsX) {
-      // anchor top-left with margin
-      clampedX = dx * z - OVERSHOOT;
-    } else {
-      // overflow: can pan right, but still blocked by left wall
-      const minX = (dx + dw) * z - cw - OVERSHOOT;
-      clampedX = Math.max(minX, Math.min(offset.x, maxX));
+    if (doc.height * z <= camera.size[1]) {
+      y = (doc.y + doc.height / 2) * z - camera.size[1] / 2;
     }
   }
 
-  // --- vertical ---
-  let clampedY = offset.y;
-  const fitsY = dh * z <= ch;
-
-  if (layout === 'fixed_size' || layout === 'continuous_vertical') {
-    if (fitsY) {
-      clampedY = (dy + dh / 2) * z - ch / 2; // centre
-    } else {
-      const minY = dy * z - ch - OVERSHOOT;
-      const maxY = (dy + dh) * z + OVERSHOOT;
-      clampedY = Math.max(minY, Math.min(offset.y, maxY));
-    }
-  } else if (layout === 'semi_infinite') {
-    // origin must stay within OVERSHOOT of the top edge (wall)
-    const maxY = dy * z + OVERSHOOT;
-    if (fitsY) {
-      // anchor top-left with margin
-      clampedY = dy * z - OVERSHOOT;
-    } else {
-      // overflow: can pan down, but still blocked by top wall
-      const minY = (dy + dh) * z - ch - OVERSHOOT;
-      clampedY = Math.max(minY, Math.min(offset.y, maxY));
-    }
-  }
-
-  return { x: clampedX, y: clampedY };
+  return { x, y };
 }
 
 /**
  * Return the screen point that should stay fixed while zooming.
  *
  *   fixed_size / continuous_vertical (fits)  → viewport centre
- *   semi_infinite              (fits)  → top-left corner (OVERSHOOT,OVERSHOOT)
- *   anything else / overflow            → mouse cursor
+ *   semi_infinite              (fits)  → (OVERSHOOT, OVERSHOOT) top-left corner
+ *   otherwise                           → mouse cursor
  */
 export function zoomCenter(
   cursor: Vec2,

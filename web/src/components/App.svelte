@@ -2,6 +2,7 @@
   import CanvasStage from './CanvasStage.svelte';
   import ConfigPanel from './ConfigPanel.svelte';
   import { documentStore, defaultDocument } from '@/store/documentStore';
+  import { cameraStore } from '@/store/cameraStore';
 
   async function handleFileOpen() {
     const input = document.createElement('input');
@@ -22,6 +23,10 @@
 
   function handleUseDefault() {
     documentStore.getState().setDocument(defaultDocument);
+    const d = documentStore.getState().document;
+    if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
+      cameraStore.getState().centerOnDocument(d);
+    }
   }
 </script>
 

@@ -112,6 +112,11 @@
     if (doc) {
       documentStore.getState().setDocument({ ...doc, width, height });
     }
+    // Re-centre after format change for fixed/continuous layouts
+    const d = documentStore.getState().document;
+    if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
+      cameraStore.getState().centerOnDocument(d);
+    }
   }
 
   function setOrientation(orientation: Orientation) {
@@ -123,6 +128,10 @@
     });
     if (doc) {
       documentStore.getState().setDocument({ ...doc, width, height });
+    }
+    const d = documentStore.getState().document;
+    if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
+      cameraStore.getState().centerOnDocument(d);
     }
   }
 

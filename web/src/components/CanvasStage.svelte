@@ -109,14 +109,9 @@
     handleResize();
     window.addEventListener('resize', handleResize);
 
-    // Re-render when document config changes (e.g., from ConfigPanel)
-    const unsubDoc = documentStore.subscribe((state) => {
+    // Re-render when document config changes
+    const unsubDoc = documentStore.subscribe(() => {
       scheduleRedraw();
-      // Auto-center for fixed_size and continuous_vertical layouts
-      const d = state.document;
-      if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
-        cameraStore.getState().centerOnDocument(d);
-      }
     });
 
     // Re-render when camera changes (e.g., center view, reset, zoom)
