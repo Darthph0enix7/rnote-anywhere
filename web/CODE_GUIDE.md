@@ -93,6 +93,50 @@ onMount(() => {
 - Stroke widths in document space (zoom-invariant)
 - Image caches cleared on document load/reset
 
+## Selection System (v1.1)
+
+### Architecture
+- `src/store/selectionStore.ts` — Zustand store: `selectedKeys: Set<number>`, union `bounds: Aabb | null`, `selectionMode`.
+- `src/engine/hitTest.ts` — Screen→doc transform, top→bottom AABB point test.
+- `src/renderers/SelectionRenderer.ts` — Dashed rect + 4 corner handles + 1 rotate handle, zoom-invariant.
+
+### Selection Modes
+| Mode | Gesture | Algorithm | Shift behavior |
+|---|---|---|---|
+| `single` | Click | Topmost stroke at point (hitTest) | Toggles clicked stroke |
+| `rectangle` | Drag | Stroke bounds fully inside selection rect | Merges with existing |
+| `polygon` | Freehand drag | Stroke bounds fully inside lasso polygon (ray-casting) | Merges with existing |
+| `intersectingpath` | Freehand drag | Any stroke AABB intersected by lasso path (Cohen-Sutherland) | Merges with existing |
+| `none` (viewer) | Click/Drag | Click=hitTest, Drag=pan | Toggles clicked stroke |
+
+### Keybinds (matching Rust Rnote)
+| Input | Action |
+|---|---|
+| Left click | Pen action (select, draw — depends on mode) |
+| Left drag (empty space) | Pan viewport |
+| Middle click drag | Always pan |
+| Ctrl + scroll | Zoom at cursor |
+| Plain scroll | Pan vertically/horizontally |
+| Right click | Prevented (future shortcut) |
+| Escape | Clear selection |
+
+### How hit-testing works
+1. Mouse up (no drag) → `canvasScreenPos` → `screenToDoc` → iterate strokes reverse z-order
+2. Check `aabbContainsPoint(stroke.bounds, docPoint)`
+3. Return index of first (topmost) hit
+
+### How rectangle selection works
+1. Mouse down → record start doc position
+2. Mouse move → track current doc position (only 2 points kept)
+3. Mouse up → compute selection AABB from start and end points
+4. For each stroke: check if `bounds` fully inside selection AABB
+5. If merge (Shift): add to existing selection; else replace
+
+### How lasso selection works
+1. Mouse down → start path
+2. Each mousemove → add doc point to path
+3. Mouse up: if ≥3 points → polygon mode: ray-casting point-in-polygon on all 4 AABB corners. Intersecting mode: Cohen-Sutherland segment clipping against each stroke AABB.
+
 ## v2.0 Editor Architecture (planned)
 
 | Area | What |

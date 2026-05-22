@@ -10,6 +10,8 @@ import { renderShapeStroke } from './ShapeStrokeRenderer';
 import { renderTextStroke } from './TextStrokeRenderer';
 import { renderBitmapImage } from './BitmapImageRenderer';
 import { renderVectorImage } from './VectorImageRenderer';
+import { selectionStore } from '@/store/selectionStore';
+import { drawSelection } from './SelectionRenderer';
 
 export function renderStrokes(
   ctx: CanvasRenderingContext2D,
@@ -51,6 +53,11 @@ export function renderStrokes(
     } catch {
       // Silently skip malformed strokes
     }
+  }
+
+  const selBounds = selectionStore.getState().bounds;
+  if (selBounds) {
+    drawSelection(ctx, selBounds, cameraZoom);
   }
 
   ctx.restore();

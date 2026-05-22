@@ -4,8 +4,19 @@
   import ConfigPanel from './ConfigPanel.svelte';
   import { documentStore, defaultDocument } from '@/store/documentStore';
   import { cameraStore } from '@/store/cameraStore';
+  import { selectionStore } from '@/store/selectionStore';
+  import type { SelectionMode } from '@/store/selectionStore';
 
   let error = $state<string | null>(null);
+  let selMode = $state<SelectionMode>(selectionStore.getState().selectionMode);
+
+  const modes: { key: SelectionMode; label: string }[] = [
+    { key: 'none', label: 'View' },
+    { key: 'single', label: 'Single' },
+    { key: 'rectangle', label: 'Rect' },
+    { key: 'polygon', label: 'Lasso' },
+    { key: 'intersectingpath', label: 'Intersect' },
+  ];
 
   onMount(async () => {
     const params = new URLSearchParams(window.location.search);
@@ -17,6 +28,8 @@
         error = err instanceof Error ? err.message : String(err);
       }
     }
+
+    selectionStore.subscribe((s) => { selMode = s.selectionMode; });
   });
 
   function setLoaded() {
@@ -61,6 +74,18 @@
       <button onclick={handleUseDefault}>Default Doc</button>
       <button onclick={handleReset}>Reset</button>
     </div>
+  </div>
+
+  <div class="selector-bar">
+    {#each modes as m}
+        <button
+          class="mode-btn"
+          class:active={selMode === m.key}
+          onclick={() => selectionStore.getState().setMode(m.key)}
+        >
+          {m.label}
+        </button>
+      {/each}
   </div>
   {#if error}
     <div class="error-banner">{error}</div>
@@ -126,5 +151,31 @@
     font-size: 13px;
     padding: 6px 12px;
     border-bottom: 1px solid #ef9a9a;
+  }
+  .selector-bar {
+    display: flex;
+    gap: 4px;
+    padding: 2px 8px;
+    background: #f5f5f5;
+    border-bottom: 1px solid #ddd;
+    min-height: 28px;
+    align-items: center;
+  }
+  .mode-btn {
+    padding: 2px 10px;
+    font-size: 11px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    background: white;
+    cursor: pointer;
+    color: #555;
+  }
+  .mode-btn:hover {
+    background: #e8e8e8;
+  }
+  .mode-btn.active {
+    background: #2962ff;
+    color: white;
+    border-color: #2962ff;
   }
 </style>

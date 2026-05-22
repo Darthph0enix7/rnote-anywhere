@@ -1,0 +1,87 @@
+// Selection visual rendering: dashed rect + corner handles + rotate node.
+// Drawn after all strokes, on top of everything.
+// Handle sizes are zoom-invariant (~10px screen), matching Rust's RESIZE_NODE_SIZE / total_zoom.
+
+import type { Aabb, Vec2 } from '@/utils/geometry';
+
+const SELECTION_COLOR = 'rgba(41, 98, 255, 0.8)';
+const HANDLE_SIZE = 10; // screen pixels
+const ROTATE_SIZE = 12; // screen pixels (diameter)
+
+function drawDashedRect(
+  ctx: CanvasRenderingContext2D,
+  bounds: Aabb,
+) {
+  const w = bounds.maxs.x - bounds.mins.x;
+  const h = bounds.maxs.y - bounds.mins.y;
+
+  ctx.save();
+  ctx.strokeStyle = SELECTION_COLOR;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([8, 4]);
+  ctx.strokeRect(bounds.mins.x, bounds.mins.y, w, h);
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawHandle(
+  ctx: CanvasRenderingContext2D,
+  center: Vec2,
+  size: number,
+) {
+  const half = size / 2;
+  ctx.fillStyle = 'white';
+  ctx.fillRect(center.x - half, center.y - half, size, size);
+  ctx.strokeStyle = SELECTION_COLOR;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(center.x - half, center.y - half, size, size);
+}
+
+function drawRotateHandle(
+  ctx: CanvasRenderingContext2D,
+  center: Vec2,
+  radius: number,
+) {
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'white';
+  ctx.fill();
+  ctx.strokeStyle = SELECTION_COLOR;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+/**
+ * Draw selection indicators: dashed bounding rect, 4 corner resize handles,
+ * and 1 rotate handle on the right midpoint.
+ * All handle sizes are divided by zoom to stay fixed on screen.
+ */
+export function drawSelection(
+  ctx: CanvasRenderingContext2D,
+  bounds: Aabb,
+  zoom: number,
+) {
+  const invZoom = 1 / zoom;
+
+  // Dashed selection rect
+  drawDashedRect(ctx, bounds);
+
+  const halfHandle = (HANDLE_SIZE / 2) * invZoom;
+  const mx = bounds.mins.x;
+  const my = bounds.mins.y;
+  const Mx = bounds.maxs.x;
+  const My = bounds.maxs.y;
+
+  // Four corner handles (drawn slightly outside the bounds)
+  drawHandle(ctx, { x: mx - halfHandle, y: my - halfHandle }, HANDLE_SIZE * invZoom);
+  drawHandle(ctx, { x: Mx + halfHandle, y: my - halfHandle }, HANDLE_SIZE * invZoom);
+  drawHandle(ctx, { x: mx - halfHandle, y: My + halfHandle }, HANDLE_SIZE * invZoom);
+  drawHandle(ctx, { x: Mx + halfHandle, y: My + halfHandle }, HANDLE_SIZE * invZoom);
+
+  // Rotate handle: right midpoint, slightly to the right of the top-right handle
+  const rotateRadius = (ROTATE_SIZE / 2) * invZoom;
+  drawRotateHandle(ctx, {
+    x: Mx + halfHandle,
+    y: (My + my) / 2,
+  }, rotateRadius);
+}
