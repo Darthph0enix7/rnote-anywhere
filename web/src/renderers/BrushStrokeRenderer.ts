@@ -4,7 +4,7 @@
 // Algorithm (for Smooth style — the primary style in example.rnote):
 //   1. Flatten bezier segments into line sub-segments (2-5 per bezier)
 //   2. Compute pressure-curved width at each sample point
-//   3. Build a closed Path2D contour (left edge → caps → right edge reversed)
+//   3. Build a closed contour (left edge → caps → right edge reversed)
 //   4. Fill with stroke_color
 
 import type { PenPath, Segment, Element, PressureCurve } from '@/types/rnote';
@@ -50,9 +50,7 @@ function lerp(a: number, b: number, t: number): number {
 
 // ── Bezier evaluation ──────────────────────────────────────────────────────
 
-function evalQuadBez(
-  p0: Vec2, p1: Vec2, p2: Vec2, t: number,
-): Vec2 {
+function evalQuadBez(p0: Vec2, p1: Vec2, p2: Vec2, t: number): Vec2 {
   const u = 1 - t;
   return {
     x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
@@ -60,9 +58,7 @@ function evalQuadBez(
   };
 }
 
-function evalCubicBez(
-  p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number,
-): Vec2 {
+function evalCubicBez(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
   const u = 1 - t;
   const u2 = u * u;
   const t2 = t * t;
@@ -75,15 +71,12 @@ function evalCubicBez(
 // ── Bezier arc length (approximate) ────────────────────────────────────────
 
 function quadBezLength(p0: Vec2, p1: Vec2, p2: Vec2): number {
-  // Approximate using chord length + control deviation
   const chord = v2dist(p0, p2);
   const d1 = v2dist(p0, p1) + v2dist(p1, p2);
   return (2 * chord + d1) / 3;
 }
 
-function cubicBezLength(
-  p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2,
-): number {
+function cubicBezLength(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2): number {
   const chord = v2dist(p0, p3);
   const d1 = v2dist(p0, p1) + v2dist(p1, p2) + v2dist(p2, p3);
   return (2 * chord + d1) / 3;
@@ -103,11 +96,7 @@ function subsegmentCount(arcLen: number): number {
 
 // ── Pressure curve ─────────────────────────────────────────────────────────
 
-function pressureCurveApply(
-  baseWidth: number,
-  pressure: number,
-  curve: PressureCurve,
-): number {
+function pressureCurveApply(baseWidth: number, pressure: number, curve: PressureCurve): number {
   switch (curve) {
     case 'const': return baseWidth;
     case 'linear': return baseWidth * pressure;
@@ -134,18 +123,15 @@ function flattenPenPath(
   pressureCurve: PressureCurve,
 ): SamplePoint[] {
   const samples: SamplePoint[] = [];
-
   if (!path || !path.segments) return samples;
 
   let prevElem: Element = path.start;
   let prevWidth = pressureCurveApply(baseWidth, prevElem.pressure, pressureCurve);
-
   samples.push({ pos: pos(prevElem.pos), width: prevWidth });
 
   for (const seg of path.segments) {
     const tag = Object.keys(seg)[0];
     const segData = seg[tag as keyof Segment] as Record<string, unknown>;
-
     if (!segData || !segData.end) continue;
 
     const endElem = segData.end as Element;
@@ -158,7 +144,6 @@ function flattenPenPath(
       const cp = pos((segData as unknown as { cp: [number, number] }).cp);
       const arcLen = quadBezLength(pos(prevElem.pos), cp, endPos);
       const n = Math.max(2, subsegmentCount(arcLen));
-
       for (let i = 1; i <= n; i++) {
         const t = i / n;
         const pt = evalQuadBez(pos(prevElem.pos), cp, endPos, t);
@@ -166,14 +151,11 @@ function flattenPenPath(
         samples.push({ pos: pt, width: w });
       }
     } else if (tag === 'cubbezto') {
-      const d = segData as unknown as {
-        cp1: [number, number]; cp2: [number, number];
-      };
+      const d = segData as unknown as { cp1: [number, number]; cp2: [number, number] };
       const cp1 = pos(d.cp1);
       const cp2 = pos(d.cp2);
       const arcLen = cubicBezLength(pos(prevElem.pos), cp1, cp2, endPos);
       const n = Math.max(2, subsegmentCount(arcLen));
-
       for (let i = 1; i <= n; i++) {
         const t = i / n;
         const pt = evalCubicBez(pos(prevElem.pos), cp1, cp2, endPos, t);
@@ -181,15 +163,13 @@ function flattenPenPath(
         samples.push({ pos: pt, width: w });
       }
     }
-
     prevElem = endElem;
     prevWidth = endWidth;
   }
-
   return samples;
 }
 
-// ── Build + draw contour ───────────────────────────────────────────────────
+// ── Build contour + fill ───────────────────────────────────────────────────
 
 function drawVariableWidthPath(
   ctx: CanvasRenderingContext2D,
@@ -203,41 +183,147 @@ function drawVariableWidthPath(
 
   for (let i = 0; i < n; i++) {
     let dir: Vec2;
-
-    if (n === 1) {
-      dir = { x: 1, y: 0 };
-    } else if (i === 0) {
+    if (i === 0) {
       dir = v2normalize(v2sub(samples[1].pos, samples[0].pos));
     } else if (i === n - 1) {
       dir = v2normalize(v2sub(samples[n - 1].pos, samples[n - 2].pos));
     } else {
-      // Central difference for smooth directional change
       const prev = v2sub(samples[i].pos, samples[i - 1].pos);
       const next = v2sub(samples[i + 1].pos, samples[i].pos);
       dir = v2normalize(v2add(prev, next));
-      // Guard against backtracking (zero-length direction)
-      if (v2dist(dir, { x: 0, y: 0 }) < 1e-6) {
-        dir = v2normalize(next);
-      }
+      if (v2dist(dir, { x: 0, y: 0 }) < 1e-6) dir = v2normalize(next);
     }
-
     const perp = v2perpendicular(dir);
     const halfW = Math.max(0.1, samples[i].width / 2);
-
     left.push(v2add(samples[i].pos, v2scale(perp, halfW)));
     right.push(v2sub(samples[i].pos, v2scale(perp, halfW)));
   }
 
-  // Build path contour: left edge forward, right edge backward
   ctx.beginPath();
-  ctx.moveTo(left[0].x, left[0].y);
-  for (let i = 1; i < n; i++) {
-    ctx.lineTo(left[i].x, left[i].y);
-  }
-  for (let i = n - 1; i >= 0; i--) {
-    ctx.lineTo(right[i].x, right[i].y);
-  }
+
+  ctx.moveTo(right[0].x, right[0].y);
+  const startDirAngle = Math.atan2(samples[1].pos.y - samples[0].pos.y, samples[1].pos.x - samples[0].pos.x);
+  ctx.arc(samples[0].pos.x, samples[0].pos.y, Math.max(0.1, samples[0].width / 2), startDirAngle - Math.PI / 2, startDirAngle + Math.PI / 2, false);
+
+  for (let i = 1; i < n; i++) ctx.lineTo(left[i].x, left[i].y);
+
+  const endDirAngle = Math.atan2(samples[n - 1].pos.y - samples[n - 2].pos.y, samples[n - 1].pos.x - samples[n - 2].pos.x);
+  ctx.arc(samples[n - 1].pos.x, samples[n - 1].pos.y, Math.max(0.1, samples[n - 1].width / 2), endDirAngle + Math.PI / 2, endDirAngle - Math.PI / 2, false);
+
+  for (let i = n - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
   ctx.closePath();
+}
+
+// ── Textured brush rendering ───────────────────────────────────────────────
+
+/** Mulberry32: fast 32-bit seeded PRNG. */
+function mulberry32(seed: number): () => number {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Advance a seed deterministically (matching Rust's seed_advance). */
+function seedAdvance(seed: number): number {
+  const rng = mulberry32(seed);
+  return (rng() * 4294967296) >>> 0;
+}
+
+function drawTexturedPath(
+  ctx: CanvasRenderingContext2D,
+  path: PenPath,
+  opts: {
+    stroke_width: number;
+    stroke_color: { r: number; g: number; b: number; a: number };
+    seed?: number;
+    density?: number;
+    distribution?: string;
+    pressure_curve?: PressureCurve;
+  },
+) {
+  if (!path || !path.segments) return;
+
+  const density = opts.density ?? 5;
+  const distr = opts.distribution ?? 'Uniform';
+  const pcurve = opts.pressure_curve ?? 'linear';
+  let seed = opts.seed ?? Math.floor(Math.random() * 4294967296);
+  const rng = mulberry32(seed);
+
+  const samples = flattenPenPath(path, opts.stroke_width, pcurve);
+  if (samples.length < 2) return;
+
+  const colorStr = `rgba(${Math.round(opts.stroke_color.r * 255)},${Math.round(opts.stroke_color.g * 255)},${Math.round(opts.stroke_color.b * 255)},${opts.stroke_color.a})`;
+  ctx.fillStyle = colorStr;
+
+  const baseRx = 1.2 * (1 + opts.stroke_width * 0.1);
+  const baseRy = 0.3 * (1 + opts.stroke_width * 0.1);
+
+  for (let i = 0; i < samples.length - 1; i++) {
+    const a = samples[i];
+    const b = samples[i + 1];
+    const dx = b.pos.x - a.pos.x;
+    const dy = b.pos.y - a.pos.y;
+    const segLen = Math.sqrt(dx * dx + dy * dy);
+    if (segLen < 0.01) continue;
+
+    const segDir = { x: dx / segLen, y: dy / segLen };
+    const perp = { x: -segDir.y, y: segDir.x };
+    const segAngle = Math.atan2(segDir.y, segDir.x);
+    const avgW = (a.width + b.width) / 2;
+
+    const area = avgW * segLen;
+    const nDots = Math.max(1, Math.round(area * 0.1 * density));
+
+    const halfW = avgW / 2;
+
+    for (let d = 0; d < nDots; d++) {
+      const xOffset = (rng() * 2 - 1) * halfW;
+      let yFrac: number;
+      switch (distr) {
+        case 'Normal': {
+          const u1 = Math.max(0.0001, rng());
+          const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * rng());
+          yFrac = 0.5 + z / 6;
+          break;
+        }
+        case 'Exponential': {
+          const sign = rng() > 0.5 ? 1 : -1;
+          yFrac = 0.5 + sign * 0.5 * (-Math.log(Math.max(0.0001, rng())));
+          break;
+        }
+        case 'ReverseExponential': {
+          const sign = rng() > 0.5 ? 1 : -1;
+          yFrac = 0.5 + sign * 0.5 * (1 + Math.log(Math.max(0.0001, rng())));
+          break;
+        }
+        default:
+          yFrac = rng();
+      }
+      yFrac = Math.max(0, Math.min(1, yFrac));
+
+      const dotPos = {
+        x: a.pos.x + segDir.x * yFrac * segLen + perp.x * xOffset,
+        y: a.pos.y + segDir.y * yFrac * segLen + perp.y * xOffset,
+      };
+      const rx = baseRx * (0.8 + rng() * 0.45);
+      const ry = baseRy * (0.8 + rng() * 0.45);
+      const rot = segAngle + (rng() * 2 - 1) * Math.PI / 8;
+
+      ctx.save();
+      ctx.translate(dotPos.x, dotPos.y);
+      ctx.rotate(rot);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      seed = seedAdvance(seed);
+    }
+  }
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────
@@ -273,13 +359,6 @@ export interface BrushStrokeData {
   [key: string]: unknown;
 }
 
-interface SmoothOpts {
-  stroke_width: number;
-  stroke_color: { r: number; g: number; b: number; a: number };
-  fill_color?: { r: number; g: number; b: number; a: number };
-  pressure_curve?: PressureCurve;
-}
-
 function isVisibleColor(c: { r: number; g: number; b: number; a: number }): boolean {
   return c.a > 0.001;
 }
@@ -293,62 +372,49 @@ export function renderBrushStroke(
   // ── Smooth style ─────────────────────────────────────────────────────
   const smoothOpts = data.style.smooth;
   if (smoothOpts) {
-    const opts: SmoothOpts = {
-      stroke_width: smoothOpts.stroke_width ?? 2,
-      stroke_color: smoothOpts.stroke_color,
-      fill_color: smoothOpts.fill_color,
-      pressure_curve: smoothOpts.pressure_curve ?? 'linear',
-    };
+    const strokeColor = smoothOpts.stroke_color;
+    if (!isVisibleColor(strokeColor)) return;
 
-    if (!isVisibleColor(opts.stroke_color) && !(opts.fill_color && isVisibleColor(opts.fill_color))) {
-      return;
-    }
-
-    const samples = flattenPenPath(data.path, opts.stroke_width, opts.pressure_curve ?? 'linear');
+    const samples = flattenPenPath(data.path, smoothOpts.stroke_width ?? 2, smoothOpts.pressure_curve ?? 'linear');
     if (samples.length < 2) return;
 
     drawVariableWidthPath(ctx, samples);
 
-    // For brush strokes, fill_color is always set (even if a = 1.0, r=g=b=0).
-    // The meaningful visible color is stroke_color. Also use the fill if it has visible content.
-    const fill = opts.fill_color && isVisibleColor(opts.fill_color)
-      ? `rgba(${Math.round(opts.fill_color.r * 255)},${Math.round(opts.fill_color.g * 255)},${Math.round(opts.fill_color.b * 255)},${opts.fill_color.a})`
-      : `rgba(${Math.round(opts.stroke_color.r * 255)},${Math.round(opts.stroke_color.g * 255)},${Math.round(opts.stroke_color.b * 255)},${opts.stroke_color.a})`;
+    const fill = smoothOpts.fill_color && isVisibleColor(smoothOpts.fill_color)
+      ? `rgba(${Math.round(smoothOpts.fill_color.r * 255)},${Math.round(smoothOpts.fill_color.g * 255)},${Math.round(smoothOpts.fill_color.b * 255)},${smoothOpts.fill_color.a})`
+      : `rgba(${Math.round(strokeColor.r * 255)},${Math.round(strokeColor.g * 255)},${Math.round(strokeColor.b * 255)},${strokeColor.a})`;
 
     ctx.fillStyle = fill;
     ctx.fill();
     return;
   }
 
-  // ── Rough style (deferred — currently renders as thin smooth outline) ──
+  // ── Rough style (smooth fallback) ────────────────────────────────────
   const roughOpts = data.style.rough;
   if (roughOpts) {
-    const w = roughOpts.stroke_width ?? 2;
     const c = roughOpts.stroke_color;
-    if (!c || !isVisibleColor(c)) return;
-
+    if (!isVisibleColor(c)) return;
+    const w = roughOpts.stroke_width ?? 2.4;
     const samples = flattenPenPath(data.path, w, 'linear');
     if (samples.length < 2) return;
-
     drawVariableWidthPath(ctx, samples);
     ctx.fillStyle = `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})`;
     ctx.fill();
     return;
   }
 
-  // ── Textured style (deferred) ──
+  // ── Textured style ───────────────────────────────────────────────────
   const texturedOpts = data.style.textured;
   if (texturedOpts) {
-    const w = texturedOpts.stroke_width ?? 6;
-    const c = texturedOpts.stroke_color;
-    if (!c || !isVisibleColor(c)) return;
-
-    const samples = flattenPenPath(data.path, w, texturedOpts.pressure_curve ?? 'linear');
-    if (samples.length < 2) return;
-
-    drawVariableWidthPath(ctx, samples);
-    ctx.fillStyle = `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})`;
-    ctx.fill();
+    if (!texturedOpts.stroke_color || !isVisibleColor(texturedOpts.stroke_color)) return;
+    drawTexturedPath(ctx, data.path, {
+      stroke_width: texturedOpts.stroke_width ?? 6,
+      stroke_color: texturedOpts.stroke_color,
+      seed: texturedOpts.seed,
+      density: texturedOpts.density,
+      distribution: texturedOpts.distribution,
+      pressure_curve: texturedOpts.pressure_curve,
+    });
     return;
   }
 }
