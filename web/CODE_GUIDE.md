@@ -3,16 +3,17 @@
 ## Quick Start
 
 ```bash
-cd web/
+cd /home/adam/rnote/web
+export PATH="$HOME/.nvm/versions/node/v22.22.3/bin:$PATH"
 npm install
 npm run dev
-# Open http://localhost:5173?file=static/examples/basics.rnote
+# Open http://serverlocal:5173/
 ```
 
 ## Codebase Map
 
 ### Entry point: `src/main.ts`
-Mounts the Svelte `App` component to the DOM. Initializes Konva stage.
+Mounts the Svelte `App` component to the DOM. Initializes the app shell.
 
 ### Type system: `src/types/`
 All deserialized types mirror the field names exactly as documented in
@@ -20,81 +21,102 @@ All deserialized types mirror the field names exactly as documented in
 
 - `rnote.ts` - Core primitives: Color, Transform, Element, Segment, Shape variants, all enums
 - `engine.ts` - Top-level wrappers: RnoteFileWrapper, EngineSnapshot, Document, Camera, Background, Format
-- `strokes.ts` - Stroke variants, Style variants, TextStyle, Image types
 
 ### File format: `src/formats/rnote/`
 - `decompress.ts` - gzip inflate via pako (1 function)
 - `parse.ts` - JSON.parse + version validation + EngineSnapshot extraction
-- `migrate.ts` - Future: version-to-version migration chains
 
 Flow: `fetch(url) → Uint8Array → decompress() → jsonString → parse() → EngineSnapshot`
 
 ### State: `src/store/`
-- `documentStore.ts` - Zustand store holding the loaded EngineSnapshot, strokes map, document config
-- `cameraStore.ts` - Pan/zoom viewport state with coordinate conversion methods
-- `toolStore.ts` - Empty for Phase 1, will hold tool state for Phase 2 editor
+- `documentStore.ts` - Document + config CRUD, `computeDocBounds` (per-layout), `setRows`/`setCols`
+- `cameraStore.ts` - `panBy`, `zoomTo`, `centerOnDocument`, `resizeTo`, `reset`
 
 ### Rendering: `src/renderers/`
 ```
-Renderer.render(viewport)
-  → BackgroundRenderer.fill(background, viewport)
-  → strokes.sort(by layer + chrono)
-  → for each stroke: StrokeRenderer.draw(stroke, viewport)
-      → BrushStrokeRenderer (PenPath + Style)
-      → ShapeStrokeRenderer (Shape + Style, rough.js for Rough)
-      → TextStrokeRenderer (text + TextStyle + Transform)
-      → VectorImageRenderer (SVG data injection)
-      → BitmapImageRenderer (RGBA pixel drawing)
+Renderer.renderDocument(ctx, doc, offset, zoom, canvasW, canvasH)
+  → Clear canvas + fill chrome colour
+  → BackgroundRenderer.drawBackground(ctx, bg, docX, docY, docW, docH, offset, zoom, canvasW, canvasH)
+      → Solid fill (bg.color)
+      → Direct pattern drawing (aligned to document corner, visible-area culled)
+  → BackgroundRenderer.drawDocumentBorders(ctx, borderColor, showBorders, ...)
+      → Outer document rectangle + page separators + origin indicator
+  [ Phase 1: Stroke rendering — see SPEC.md ]
 ```
 
+- `BackgroundRenderer.ts` — Direct pattern drawing (6 patterns), document borders, origin indicator
+- `Renderer.ts` — Orchestrator: clears canvas → fills background → draws borders
+- `index.ts` — Public exports
+
 ### Engine math: `src/engine/`
-- `camera.ts` - viewport(), toScreen(), toDoc() - mirrors Rust Camera logic
-- `sort.ts` - z-order sorting by layer then chronological counter
-- `bounds.ts` - Aabb intersection/culling calculations
+- `camera.ts` — `clampOffset` (matches Rust `surface_mins_maxs` + `set_offset`), `zoomCenter` (per-layout pivot), `viewport`, `docToScreen`, `screenToDoc`
+- `sort.ts` — z-order sorting by layer then chronological counter (unused, ready for strokes)
+- `bounds.ts` — Aabb intersection/culling calculations (unused, ready for strokes)
 
 ### Components: `src/components/`
-- `App.svelte` - Root layout (toolbar + canvas)
-- `CanvasStage.svelte` - Konva stage wrapper, pan/zoom event handling
-- `Toolbar.svelte` - Phase 2: tool buttons
-- `Sidebar.svelte` - Phase 2: layer/stroke inspector
+- `App.svelte` — Root layout: toolbar (top) + canvas (left) + config panel (right)
+- `CanvasStage.svelte` — Canvas element with mouse/touch pan + scroll zoom, documentStore + cameraStore subscriptions
+- `ConfigPanel.svelte` — Collapsible side panel: layout, format, orientation, DPI, pattern, colors, size, borders, rows/cols, center/reset buttons
 
 ### Utilities: `src/utils/`
-- `color.ts` - Rnote Color ↔ CSS rgba string conversion
-- `geometry.ts` - Vector2 math, Aabb helpers
-- `rough.ts` - rough.js factory wrappers matching Rnote's RoughOptions parameters
+- `color.ts` — Rnote Color ↔ CSS rgba string / hex conversion
+- `geometry.ts` — Vector2 math, Aabb helpers
 
 ## Common Patterns
 
-### Adding a new stroke type
-1. Add the type to `src/types/strokes.ts` (match field names from `../docs/schema-reference.md`)
-2. Add a case to `StrokeRenderer.draw()` dispatcher
-3. Create `src/renderers/NewTypeRenderer.ts` implementing the draw logic
-4. Add a test in `tests/renderers/`
-
-### Adding a new style
-1. Add the style type to `src/types/strokes.ts`
-2. Add rendering logic in `BrushStrokeRenderer.ts` or `ShapeStrokeRenderer.ts`
-3. Map the style parameters to the canvas/rough.js API calls
+### Adding a new config field
+1. Add the field to `src/types/engine.ts` (Format or DocumentConfig)
+2. Update `defaultDocument` in `documentStore.ts`
+3. Add the control in `ConfigPanel.svelte`
+4. If it affects rendering, update `BackgroundRenderer.ts`
 
 ### Camera math
-All camera math lives in `src/engine/camera.ts`. The camera stores `offset`, `size`, and `zoom`.
+All camera math lives in `src/engine/camera.ts` and `src/store/cameraStore.ts`.
 ```
-viewport (in document coords) = (offset / zoom) to ((offset + size) / zoom)
-screen_point = (doc_point * zoom) - offset
-doc_point = (screen_point + offset) / zoom
+viewport (in doc coords) = (offset / zoom) to ((offset + canvasW) / zoom)
+screen_point = doc_point × zoom − offset
+doc_point    = (screen_point + offset) ÷ zoom
+```
+
+### Adding a new layout
+1. Add it to the `Layout` type in `src/types/rnote.ts`
+2. Add the clamping case in `camera.ts::surfaceMinsMaxs()` and `clampOffset()`
+3. Add the zoom pivot case in `camera.ts::zoomCenter()`
+4. Add the bounds computation case in `documentStore.ts::computeDocBounds()`
+5. Add it to the layout dropdown in `ConfigPanel.svelte`
+
+### Store subscription pattern
+Both stores use Zustand vanilla (`createStore`). Components subscribe via `store.subscribe(callback)` in `onMount`:
+```ts
+onMount(() => {
+  const unsub = store.subscribe(() => {
+    // react to state changes
+  });
+  return () => unsub();
+});
 ```
 
 ### Coordinate spaces
 1. **Document space**: Raw coordinates as stored in the `.rnote` file. Origin at top-left.
-2. **Screen/surface space**: What the user sees. `screen = doc * zoom - offset`.
+2. **Surface/screen space**: What the user sees. `screen = doc × zoom − offset`.
+3. **Camera offset**: Surface-space vector. Positive = doc shifted left on screen.
+
+### Pattern rendering
+Patterns are drawn directly on the canvas (NOT via `createPattern`). This avoids:
+- Tiling artifacts at different zoom levels
+- Misalignment from document origin
+- Incorrect spacing
+
+Only elements within the visible document area are drawn (visible-area culling).
 
 ## Key Invariants
 
 - All type field names in `src/types/` MUST exactly match the JSON keys in `../docs/schema-reference.md`
-- All renderers receive document-space coordinates and must apply the camera transform themselves
+- All renderers receive document-space coordinates and must apply the camera transform
 - The document background is always rendered first, before any strokes
-- Stroke rendering order: sort by (layer priority, chronological counter)
-- `f64_dp3` serialized floats are rounded to 3 decimal places (already handled by JSON.parse)
+- `clampOffset` must match Rnote's `Camera::surface_mins_maxs()` + `set_offset()` semantics
+- Auto-centering must NOT fire on page add/remove — only on layout/format/orientation changes and window resize
+- DPI does NOT affect visual pixel dimensions — it's export metadata only
 
 ## Testing
 

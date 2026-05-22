@@ -12,13 +12,12 @@ export interface Color {
 }
 
 // -- Transform --
+// Serialized as flat 3x3 affine matrix in row-major order:
+// [m11, m12, m13, m21, m22, m23, m31, m32, m33]
+// Translation: [1, 0, 0, 0, 1, 0, tx, ty, 1]
 
 export interface Transform {
-  affine: {
-    matrix: {
-      data: [[number, number, number], [number, number, number], [number, number, number]];
-    };
-  };
+  affine: [number, number, number, number, number, number, number, number, number];
 }
 
 // -- Element (pen input point) --

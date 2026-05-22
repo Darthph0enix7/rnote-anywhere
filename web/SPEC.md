@@ -6,17 +6,30 @@ A **zero-server, client-side web application** that fetches `.rnote` files from 
 CORS-accessible URL and renders them faithfully in the browser. Think "PDF viewer,
 but for Rnote note-taking files."
 
-**Phase 1** (current): Read-only viewer with pan/zoom.
+**Phase 0 ✅ COMPLETE** (Core infrastructure): Canvas, camera, background rendering, config panel.
+**Phase 1** (current): Stroke rendering — load real `.rnote` files and render all stroke types.  
 **Phase 2** (future): Full editor with stroke creation, selection, and save-back.
 
 ## 2. User Stories
 
-### Phase 1 - Viewer (MVP)
+### Phase 0 - Core Infrastructure (COMPLETE ✅)
+- [x] Canvas stage with mouse/touch pan and scroll zoom
+- [x] Camera math (doc↔screen transforms, per-layout clamping)
+- [x] Background renders correctly (color + all 6 patterns: none, lines, grid, dots, isometric_grid, isometric_dots)
+- [x] Document borders, page separations, origin indicator
+- [x] All 4 document layouts: fixed_size, continuous_vertical, semi_infinite, infinite
+- [x] Per-layout navigation (centering, wall clamping, free pan) matching Rnote's Camera model
+- [x] Multi-page support with rows/columns controls
+- [x] Zoom-to-cursor with per-layout pivot (corner/center/cursor)
+- [x] DPI metadata (no visual change)
+- [x] Config panel with all document settings
+- [x] Reactive Zustand vanilla stores (no React peer dep)
+
+### Phase 1 - Stroke Rendering
 - [ ] User opens `index.html?file=https://example.com/notes.rnote` and sees the document rendered
-- [ ] User can pan by click-dragging the canvas
-- [ ] User can zoom with scroll wheel (pinch-zoom on touch devices)
+- [ ] User can pan by click-dragging the canvas ✅ (implemented)
+- [ ] User can zoom with scroll wheel (pinch-zoom on touch devices) ✅ (implemented)
 - [ ] All 5 stroke types render correctly: BrushStroke, ShapeStroke, TextStroke, VectorImage, BitmapImage
-- [ ] Background renders correctly (color + pattern: dots, lines, grid, isometric)
 - [ ] Strokes render in correct z-order (layer + chronological)
 - [ ] Rough-style shapes render using rough.js
 
@@ -43,8 +56,8 @@ but for Rnote note-taking files."
 - Decompress `.rnote` gzip JSON
 - Parse all stroke types from the EngineSnapshot
 - Render all strokes at correct z-order
-- Pan + zoom camera
-- Background patterns (all 6 variants)
+- Pan + zoom camera ✅ (implemented)
+- Background patterns (all 6 variants) ✅ (implemented)
 - Smooth, Rough, and Textured styles for shapes
 - Smooth and Textured styles for brush strokes
 - Text rendering (base attributes, ranged attributes in polish pass)

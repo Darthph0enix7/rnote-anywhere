@@ -1,8 +1,28 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import CanvasStage from './CanvasStage.svelte';
   import ConfigPanel from './ConfigPanel.svelte';
   import { documentStore, defaultDocument } from '@/store/documentStore';
   import { cameraStore } from '@/store/cameraStore';
+
+  let error = $state<string | null>(null);
+
+  onMount(async () => {
+    const params = new URLSearchParams(window.location.search);
+    const fileUrl = params.get('file');
+    if (fileUrl) {
+      try {
+        await documentStore.getState().loadFromUrl(fileUrl);
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+      }
+    }
+  });
+
+  function setLoaded() {
+    const state = documentStore.getState();
+    error = state.error;
+  }
 
   async function handleFileOpen() {
     const input = document.createElement('input');
@@ -12,6 +32,7 @@
       const file = input.files?.[0];
       if (file) {
         await documentStore.getState().loadFromFile(file);
+        setLoaded();
       }
     };
     input.click();
@@ -19,11 +40,13 @@
 
   function handleReset() {
     documentStore.getState().reset();
+    error = null;
   }
 
   function handleUseDefault() {
     documentStore.getState().setDocument(defaultDocument);
     const d = documentStore.getState().document;
+    error = null;
     if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
       cameraStore.getState().centerOnDocument(d);
     }
@@ -39,6 +62,9 @@
       <button onclick={handleReset}>Reset</button>
     </div>
   </div>
+  {#if error}
+    <div class="error-banner">{error}</div>
+  {/if}
   <div class="main-area">
     <div class="canvas-wrapper">
       <CanvasStage />
@@ -93,5 +119,12 @@
   .canvas-wrapper {
     flex: 1;
     overflow: hidden;
+  }
+  .error-banner {
+    background: #ffebee;
+    color: #c62828;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #ef9a9a;
   }
 </style>

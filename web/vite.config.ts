@@ -23,4 +23,5 @@ export default defineConfig({
       '192.168.188.95',
     ],
   },
+  publicDir: 'static',
 });

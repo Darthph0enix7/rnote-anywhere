@@ -2,6 +2,7 @@ import { createStore } from 'zustand/vanilla';
 import type { Document, Camera, DocumentConfig } from '@/types/engine';
 import { decompress } from '@/formats/rnote/decompress';
 import { parse } from '@/formats/rnote/parse';
+import { cameraStore } from './cameraStore';
 
 export interface DocumentState {
   document: Document | null;
@@ -55,6 +56,13 @@ export const defaultCamera: Camera = {
   zoom: 1.0,
 };
 
+function applyCamera(cam: Camera) {
+  cameraStore.setState({
+    offset: { x: cam.offset[0], y: cam.offset[1] },
+    zoom: cam.zoom,
+  });
+}
+
 function computeDocBounds(layout: string, rows: number, cols: number, fw: number, fh: number): Pick<Document, 'x' | 'y' | 'width' | 'height'> {
   const r = Math.max(1, Math.round(rows));
   const c = Math.max(1, Math.round(cols));
@@ -97,7 +105,6 @@ export function createDocumentStore() {
         if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         const buffer = await response.arrayBuffer();
         const bytes = new Uint8Array(buffer);
-        set({ error: null });
         const jsonString = decompress(bytes);
         const snapshot = parse(jsonString);
         set({
@@ -106,6 +113,7 @@ export function createDocumentStore() {
           loaded: true,
           error: null,
         });
+        applyCamera(snapshot.camera);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
@@ -124,6 +132,7 @@ export function createDocumentStore() {
           loaded: true,
           error: null,
         });
+        applyCamera(snapshot.camera);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
@@ -139,6 +148,7 @@ export function createDocumentStore() {
           loaded: true,
           error: null,
         });
+        applyCamera(snapshot.camera);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }

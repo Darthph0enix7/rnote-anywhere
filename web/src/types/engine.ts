@@ -52,29 +52,40 @@ export interface ChronoComponent {
   layer: StrokeLayer;
 }
 
-// -- SlotMap key (opaque) --
-// SlotMap serializes keys as version+index pairs. The exact format
-// depends on the slotmap crate version. We type it generically for now.
+// -- SlotMap entry --
+// SlotMap serializes as an array of { value: T | null, version: number }.
+// The index in the array is the key index. Empty slots have value: null.
 
-export interface StrokeKey {
-  [key: string]: unknown;
+export interface SlotMapEntry<T> {
+  value: T | null;
+  version: number;
 }
 
-// -- EngineSnapshot (top-level) --
+// -- Stroke types (opaque for Phase 0, typed for Phase 1) --
+
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface StrokeData {
+  // tagged union: { brushstroke: BrushStroke } | { shapestroke: ShapeStroke } | ...
+  [tag: string]: unknown;
+}
+
+// -- EngineSnapshot --
 
 export interface EngineSnapshot {
   document: Document;
   camera: Camera;
-  stroke_components: unknown;
-  chrono_components: unknown;
+  stroke_components: SlotMapEntry<StrokeData>[];
+  chrono_components: SlotMapEntry<ChronoComponent>[];
   chrono_counter: number;
 }
 
-// -- RnoteFileWrapper (outermost container) --
+// -- RnoteFile (top-level container, format version 0.14+) --
+// Newer Rnote versions use: { version, data: { engine_snapshot } }
+// Older versions used:    { rnotefile_wrapper: { version, data } }
 
-export interface RnoteFileWrapper {
-  rnotefile_wrapper: {
-    version: string;
-    data: EngineSnapshot;
+export interface RnoteFile {
+  version: string;
+  data: {
+    engine_snapshot: EngineSnapshot;
   };
 }
