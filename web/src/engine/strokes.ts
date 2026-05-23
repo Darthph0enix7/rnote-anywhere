@@ -81,7 +81,7 @@ export function mergeAndSortStrokes(
 // ── Bounds computation ─────────────────────────────────────────────────────
 
 /** Minimum bounding box width/height to avoid zero-sized boxes. */
-const MIN_BOUNDS_SIZE = 1.0;
+const MIN_BOUNDS_SIZE = 8.0;
 
 function ensureBounds(bounds: Aabb): Aabb {
   const w = bounds.maxs.x - bounds.mins.x;
@@ -199,19 +199,17 @@ function shapeBounds(shape: Shape): Aabb {
 }
 
 function computeStrokeBounds(data: StrokeData): Aabb {
-  // All stroke sub-objects come from JSON deserialization, so we use
-  // careful property access patterns with type assertions.
   if (data.brushstroke) {
     const bs = data.brushstroke as Record<string, unknown>;
     const path = bs.path as PenPath | undefined;
-    if (path) return penPathBounds(path);
-    return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
+    if (!path) return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
+    return penPathBounds(path);
   }
   if (data.shapestroke) {
     const ss = data.shapestroke as Record<string, unknown>;
     const shape = ss.shape as Shape | undefined;
-    if (shape) return shapeBounds(shape);
-    return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
+    if (!shape) return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
+    return shapeBounds(shape);
   }
   if (data.textstroke) {
     const ts = data.textstroke as Record<string, unknown>;
@@ -230,8 +228,11 @@ function computeStrokeBounds(data: StrokeData): Aabb {
     const he = cub?.half_extents as number[] | undefined;
     const cx: number = (aff?.[6] as number | undefined) ?? 0;
     const cy: number = (aff?.[7] as number | undefined) ?? 0;
-    const hx: number = (he?.[0] as number | undefined) ?? 0;
-    const hy: number = (he?.[1] as number | undefined) ?? 0;
+    let hx: number = (he?.[0] as number | undefined) ?? 0;
+    let hy: number = (he?.[1] as number | undefined) ?? 0;
+    // Fallback to pixel dimensions if half_extents is 0
+    if (hx < 0.5) { const img = bi.image as Record<string, unknown> | undefined; hx = ((img?.pixel_width as number) ?? 0) / 2; }
+    if (hy < 0.5) { const img = bi.image as Record<string, unknown> | undefined; hy = ((img?.pixel_height as number) ?? 0) / 2; }
     return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
   }
   if (data.vectorimage) {
@@ -243,8 +244,11 @@ function computeStrokeBounds(data: StrokeData): Aabb {
     const he = cub?.half_extents as number[] | undefined;
     const cx: number = (aff?.[6] as number | undefined) ?? 0;
     const cy: number = (aff?.[7] as number | undefined) ?? 0;
-    const hx: number = (he?.[0] as number | undefined) ?? 0;
-    const hy: number = (he?.[1] as number | undefined) ?? 0;
+    let hx: number = (he?.[0] as number | undefined) ?? 0;
+    let hy: number = (he?.[1] as number | undefined) ?? 0;
+    // Fallback to intrinsic_size if half_extents is 0
+    if (hx < 0.5) { const isz = vi.intrinsic_size as number[] | undefined; hx = (isz?.[0] ?? 0) / 2; }
+    if (hy < 0.5) { const isz = vi.intrinsic_size as number[] | undefined; hy = (isz?.[1] ?? 0) / 2; }
     return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
   }
   return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
@@ -263,10 +267,16 @@ export function filterVisibleStrokes(
   viewportMins: Vec2,
   viewportMaxs: Vec2,
 ): MergedStroke[] {
+  // Expand viewport by generous margin to include stroke edges outside geometric bounds
+  const margin = 50;
+  const vmx = viewportMins.x - margin;
+  const vmy = viewportMins.y - margin;
+  const vMx = viewportMaxs.x + margin;
+  const vMy = viewportMaxs.y + margin;
   return strokes.filter((s) =>
-    s.bounds.maxs.x >= viewportMins.x &&
-    s.bounds.mins.x <= viewportMaxs.x &&
-    s.bounds.maxs.y >= viewportMins.y &&
-    s.bounds.mins.y <= viewportMaxs.y,
+    s.bounds.maxs.x >= vmx &&
+    s.bounds.mins.x <= vMx &&
+    s.bounds.maxs.y >= vmy &&
+    s.bounds.mins.y <= vMy,
   );
 }

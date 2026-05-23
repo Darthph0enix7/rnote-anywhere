@@ -194,7 +194,17 @@ function scaleImageStroke(s: Record<string, unknown>, sx: number, sy: number, pi
     aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
     aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
   }
-  const he = (rect as any)?.cuboid?.half_extents as number[] | undefined;
+  let he = (rect as any)?.cuboid?.half_extents as number[] | undefined;
+  // Fallback to intrinsic_size / pixel_dimensions if half_extents is 0/missing
+  if (!he || (he[0] < 0.5 && he[1] < 0.5)) {
+    he = ((s as any).intrinsic_size as number[] | undefined)
+      ?? ((s as any).image ? ((s as any).image.pixel_width as number | undefined) : undefined) as any;
+    if (he && Array.isArray(he) && he.length >= 2) {
+      he = [he[0] / 2, he[1] / 2];
+    } else {
+      he = undefined;
+    }
+  }
   if (he) { he[0] *= sx; he[1] *= sy; }
 }
 

@@ -46,8 +46,11 @@ export function renderVectorImage(
   const rect = data.rectangle;
   if (!rect) return;
 
-  const hx = rect.cuboid.half_extents[0];
-  const hy = rect.cuboid.half_extents[1];
+  let hx = rect.cuboid.half_extents[0];
+  let hy = rect.cuboid.half_extents[1];
+  // Fallback to intrinsic_size if half_extents is 0/missing
+  if (hx < 0.5) hx = (data.intrinsic_size?.[0] ?? 0) / 2;
+  if (hy < 0.5) hy = (data.intrinsic_size?.[1] ?? 0) / 2;
 
   const img = imageCache.get(index);
 

@@ -62,15 +62,28 @@ export function drawSelection(
   zoom: number,
 ) {
   const invZoom = 1 / zoom;
+  const hitMargin = 8 * invZoom; // visual indicator of clickable area
 
-  // Dashed selection rect
-  drawDashedRect(ctx, bounds);
-
-  const halfHandle = (HANDLE_SIZE / 2) * invZoom;
   const mx = bounds.mins.x;
   const my = bounds.mins.y;
   const Mx = bounds.maxs.x;
   const My = bounds.maxs.y;
+
+  // Light expanded rect showing clickable hit-test area
+  if ((Mx - mx) < hitMargin * 4 || (My - my) < hitMargin * 4) {
+    ctx.save();
+    ctx.setLineDash([2, 6]);
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = 'rgba(41, 98, 255, 0.25)';
+    ctx.strokeRect(mx - hitMargin, my - hitMargin, (Mx - mx) + hitMargin * 2, (My - my) + hitMargin * 2);
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Dashed selection rect (geometric bounds)
+  drawDashedRect(ctx, bounds);
+
+  const halfHandle = (HANDLE_SIZE / 2) * invZoom;
 
   // Four corner handles (drawn slightly outside the bounds)
   drawHandle(ctx, { x: mx - halfHandle, y: my - halfHandle }, HANDLE_SIZE * invZoom);

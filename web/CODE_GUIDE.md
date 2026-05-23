@@ -1,4 +1,4 @@
-# Code Guide — Rnote Web Client v1.0
+# Code Guide — Rnote Web Client v1.1
 
 ## Quick Start
 
@@ -11,148 +11,119 @@ npm install && npm run dev
 
 ## Codebase Map
 
-### Entry: `src/main.ts`
-Mounts Svelte `App` to the DOM.
-
 ### Types: `src/types/`
-All field names mirror `../docs/schema-reference.md` exactly.
-
-- `rnote.ts` — Color, Transform, PenPath, Shape, Style, Layout, PatternStyle enums
-- `engine.ts` — Document, DocumentConfig, Format, Camera, EngineSnapshot, SlotMapEntry, RnoteFile
+- `rnote.ts` — Color, Transform, PenPath, Shape, Style, enums
+- `engine.ts` — Document, Camera, EngineSnapshot, SlotMap, RnoteFile
 
 ### File format: `src/formats/rnote/`
-- `decompress.ts` — `pako.ungzip(bytes) → string`
-- `parse.ts` — Detect new (≥0.14) / legacy (≤0.13) format → extract EngineSnapshot
-
-### State: `src/store/`
-- `documentStore.ts` — Holds document, camera, stroke_components, chrono_components. `loadFromFile/Url/Bytes`, `getMergedStrokes()`, `updateConfig`, `setRows/Cols`. Clears image caches on load/reset.
-- `cameraStore.ts` — `panBy`, `zoomTo`, `centerOnDocument`, `resizeTo`, `reset`.
+- `decompress.ts` — pako.ungzip
+- `parse.ts` — JSON.parse + detect ≥0.14 / ≤0.13 format
 
 ### Engine math: `src/engine/`
-- `camera.ts` — `clampOffset` (per-layout, matches Rust), `zoomCenter` (per-layout pivot), `viewport`, `docToScreen`, `screenToDoc`, `formatSizePx`.
-- `strokes.ts` — `mergeAndSortStrokes()` (merge stroke+chrono, sort by layer+t), bounds per type, `filterVisibleStrokes()` (AABB vs viewport).
+- `camera.ts` — clampOffset (per-layout), zoomCenter (per-layout pivot), viewport, docToScreen, screenToDoc
+- `strokes.ts` — mergeAndSortStrokes, computeStrokeBounds (per type), filterVisibleStrokes
+- `hitTest.ts` — screen→doc, top→bottom z-order, AABB point test, 8px min click radius
+- `transform.ts` — translate/scale/rotate per type: brush, shape, text, image
+
+### State: `src/store/`
+- `documentStore.ts` — Holds document, camera, stroke_components, chrono_components. Load/save, config CRUD, transformStrokes/removeStrokes.
+- `cameraStore.ts` — panBy, zoomTo, centerOnDocument, resizeTo
+- `selectionStore.ts` — selectedKeys, bounds, selectionMode, previewPoints. select/deselect/toggle/clear/setMode/setBounds/recomputeBounds.
 
 ### Renderers: `src/renderers/`
 ```
-Renderer.ts            Orchestrator: chrome → background → borders → strokes
-├── BackgroundRenderer.ts   6 patterns + solid fill + borders + page separators + origin indicator
-├── StrokeRenderer.ts       Dispatch: getMergedStrokes → filterVisible → translate+scale(camera) → per-type
-├── BrushStrokeRenderer.ts  Smooth (variable-width, 6 pressure curves, round caps via ctx.arc)
-│                           Textured (Mulberry32 PRNG dots, 4 distributions: Uniform/Normal/Exponential/ReverseExp)
-│                           Rough (rough.js gen.curve(samplePoints))
-├── ShapeStrokeRenderer.ts  8 shapes (line, arrow, rect, ellipse, quadbez, cubbez, polyline, polygon)
-│                           Smooth (Canvas2D paths)  ·  Rough (rough.js)
-├── TextStrokeRenderer.ts   ctx.font + fillText + word wrap + underline/strikethrough ranged attributes
-├── BitmapImageRenderer.ts  base64 → Uint8Array → ImageData → createImageBitmap (async cached, affine draw)
-└── VectorImageRenderer.ts  SVG data → Blob URL → Image element (async cached, affine draw)
+Renderer.ts           Orchestrator
+├── BackgroundRenderer.ts   6 patterns + solid + borders + origin
+├── StrokeRenderer.ts       Cull → camera transform → dispatch → selection visuals
+├── BrushStrokeRenderer.ts  Smooth/Textured/Rough (rough.js)
+├── ShapeStrokeRenderer.ts  8 shapes, Smooth (Canvas2D), Rough (rough.js)
+├── TextStrokeRenderer.ts   Canvas text + wrap + decorations
+├── BitmapImageRenderer.ts  Async ImageBitmap cache + affine draw
+├── VectorImageRenderer.ts  Async SVG Image cache + affine draw
+└── SelectionRenderer.ts    Dashed rect + handles + rotate node + lasso preview + hit-area indicator
 ```
 
 ### Components: `src/components/`
-- `App.svelte` — Toolbar (Open .rnote, Default Doc, Reset) + error banner. `onMount` reads `?file=`.
-- `CanvasStage.svelte` — High-DPI canvas (`canvas.width/height = cssW/H × dpr`). `ctx.scale(dpr,dpr)` outermost. Mouse/touch pan, scroll zoom. Subscribes documentStore + cameraStore.
-- `ConfigPanel.svelte` — Collapsible sidebar: layout, format, orientation, DPI, pattern, colors, rows/cols, center/reset.
+- `App.svelte` — Toolbar (Open, Default, Reset), selection mode bar (View/Single/Rect/Lasso/Intersect), error banner
+- `CanvasStage.svelte` — High-DPI canvas, all mouse/touch/keyboard events, selection/manipulation gestures
+- `ConfigPanel.svelte` — Collapsible sidebar: layout, format, DPI, pattern, colors, pages
 
-### Utils: `src/utils/`
-- `color.ts` — `{r,g,b,a}` 0–1 → `rgba(r*255,...)` / hex
-- `geometry.ts` — Vec2, Aabb helpers (intersection, merge, extend)
+## Selection System
 
-## Common Patterns
-
-### Adding a new stroke type
-1. TS types → `src/types/rnote.ts` (match JSON from schema-ref)
-2. Optional field → `StrokeData` in `engine.ts`
-3. Bounds → `strokes.ts::computeStrokeBounds()`
-4. Renderer → `src/renderers/NewTypeRenderer.ts`
-5. Dispatch → `StrokeRenderer.ts`
-
-### Store subscriptions
-```ts
-onMount(() => {
-  const unsub = store.subscribe(() => { /* react */ });
-  return () => unsub();
-});
-```
-
-### Coordinate spaces
-1. **Document space** — raw coords in `.rnote`. Origin top-left.
-2. **Screen (CSS) space** — `screen = doc × zoom − offset`. Camera math uses this.
-3. **Physical space** — `physical = screen × dpr`. Only canvas internals use this.
-
-### Transform patterns
-- **Background**: `ctx.translate(-offset) + ctx.scale(zoom)` (composes with outer DPR scale)
-- **Strokes**: `ctx.translate(-offset) + ctx.scale(zoom)` inside `save/restore`
-- **Don't use `setTransform`** — it replaces the DPR scale. Use `translate+scale` instead.
-
-## Key Invariants
-
-- Type field names **must** match JSON keys in `docs/schema-reference.md`
-- Camera math uses CSS pixels (offset, zoom, size)
-- Canvas internal resolution = `css × dpr` physical pixels
-- `clampOffset` matches Rust `Camera::surface_mins_maxs()` + `set_offset()`
-- DPI does not affect visual pixel dimensions (metadata only)
-- Stroke widths in document space (zoom-invariant)
-- Image caches cleared on document load/reset
-
-## Selection System (v1.1)
-
-### Architecture
-- `src/store/selectionStore.ts` — Zustand store: `selectedKeys: Set<number>`, union `bounds: Aabb | null`, `selectionMode`.
-- `src/engine/hitTest.ts` — Screen→doc transform, top→bottom AABB point test.
-- `src/renderers/SelectionRenderer.ts` — Dashed rect + 4 corner handles + 1 rotate handle, zoom-invariant.
-
-### Selection Modes
+### Modes
 | Mode | Gesture | Algorithm | Shift behavior |
 |---|---|---|---|
-| `single` | Click | Topmost stroke at point (hitTest) | Toggles clicked stroke |
-| `rectangle` | Drag | Stroke bounds fully inside selection rect | Merges with existing |
-| `polygon` | Freehand drag | Stroke bounds fully inside lasso polygon (ray-casting) | Merges with existing |
-| `intersectingpath` | Freehand drag | Any stroke AABB intersected by lasso path (Cohen-Sutherland) | Merges with existing |
-| `none` (viewer) | Click/Drag | Click=hitTest, Drag=pan | Toggles clicked stroke |
+| `single` | Click | Hit-test (8px expanded AABB) | Toggle |
+| `rectangle` | Drag | Stroke bounds fully inside rect | Merge |
+| `polygon` | Freehand | Ray-casting point-in-polygon on all 4 AABB corners | Merge |
+| `intersectingpath` | Freehand | Cohen-Sutherland segment/AABB intersection | Merge |
+| `none` | Click/drag | Click=hitTest, drag=pan | Toggle |
 
-### Keybinds (matching Rust Rnote)
-| Input | Action |
-|---|---|
-| Left click | Pen action (select, draw — depends on mode) |
-| Left drag (empty space) | Pan viewport |
-| Middle click drag | Always pan |
-| Ctrl + scroll | Zoom at cursor |
-| Plain scroll | Pan vertically/horizontally |
-| Right click | Prevented (future shortcut) |
-| Escape | Clear selection |
+### Manipulation (translate/resize/rotate)
+1. **Handle detection**: `hitTestHandle()` — 5 hit zones (4 corners + right-midpoint rotate), 14px screen-space hit distance
+2. **Translate**: per-frame delta applied via `documentStore.translateStrokes()`, bounds recomputed each frame
+3. **Resize**: `absScale = (startExt + delta) / startExt`, `relScale = absScale / lastApplied`. Applied to strokes when >1.5% threshold. Selection bounds always set mathematically from `startBounds × absScale`.
+4. **Rotate**: `angle = curAngle - startAngle`, `deltaAngle = angle - lastAngle`. Applied when >0.002 rad. Bounds rotated mathematically by rotating all 4 corners.
+5. **Mouseup**: exact fix applied via `finalScale / lastApplied` to correct accumulated threshold error.
+6. **Min clamp**: 5% of original size prevents geometry corruption.
 
-### How hit-testing works
-1. Mouse up (no drag) → `canvasScreenPos` → `screenToDoc` → iterate strokes reverse z-order
-2. Check `aabbContainsPoint(stroke.bounds, docPoint)`
-3. Return index of first (topmost) hit
+### Stroke transforms (`engine/transform.ts`)
+Each stroke type has per-type translate/scale/rotate mutators:
+- **BrushStroke**: modifies all Element.pos, Segment control points (cp, cp1, cp2)
+- **ShapeStroke**: modifies per-shape coordinates + transforms for rect/ellipse
+- **TextStroke**: modifies transform.affine[6]/[7]
+- **BitmapImage**: modifies rectangle.transform.affine[6]/[7] + cuboid.half_extents
+- **VectorImage**: same as BitmapImage + intrinsic_size fallback
 
-### How rectangle selection works
-1. Mouse down → record start doc position
-2. Mouse move → track current doc position (only 2 points kept)
-3. Mouse up → compute selection AABB from start and end points
-4. For each stroke: check if `bounds` fully inside selection AABB
-5. If merge (Shift): add to existing selection; else replace
+## Coordinate Spaces
+1. **Document space** — raw coords in `.rnote`. Origin top-left.
+2. **Screen (CSS) space** — `screen = doc × zoom − offset`. All camera math here.
+3. **Physical space** — `physical = CSS × dpr`. Only canvas backing store uses this.
+4. **Event handling** — mouse events are CSS pixels. `canvasScreenPos()` converts to CSS canvas-local.
 
-### How lasso selection works
-1. Mouse down → start path
-2. Each mousemove → add doc point to path
-3. Mouse up: if ≥3 points → polygon mode: ray-casting point-in-polygon on all 4 AABB corners. Intersecting mode: Cohen-Sutherland segment clipping against each stroke AABB.
+## Key Invariants
+- Camera math uses CSS pixels (offset, zoom, size). Canvas internal = `CSS × dpr`.
+- Background uses `translate()+scale()` (not `setTransform`) to compose with DPR scale.
+- Stroke bounds are GEOMETRIC (no width expansion). Hit-test and culling add expansion separately.
+- Selection rect uses geometric bounds. Light outer box indicates hit-testable area.
+- Manipulation uses mathematical bounds during drag, stroke update at mouseup.
+
+## Known Issues to Revisit
+- SVG hitboxes may not match visible size (needs sample files)
+- Thin lines have geometric-only selection rect (8px hit-test margin helps)
+- Scaling has 5% minimum clamp dead zone (matches Rust behavior)
+- Rotation uses mathematical bounds only (strokes updated at mouseup for accuracy)
 
 ## v2.0 Editor Architecture (planned)
 
-| Area | What |
+### Stores to add
+| Store | Purpose |
 |---|---|
-| Store | `toolStore.ts` — current pen + style |
-| Store | `selectionStore.ts` — selected stroke keys |
-| Store | `historyStore.ts` — undo/redo snapshots |
-| Canvas | Konva layer for hit-testing + transform handles |
-| Input | Pointer events → PenEvent (match Rust `penevent.rs`) |
-| Pens | Brush, Shaper, Typewriter, Eraser, Selector |
-| Save | Serialize EngineSnapshot → JSON → pako.gzip |
+| `toolStore.ts` | Current pen + pen config (BrushConfig, ShaperConfig, etc.) |
+| `historyStore.ts` | Undo/redo: VecDeque<HistorySnapshot>, max 100 |
+| `penConfigStore.ts` | Style options (stroke_width, color, builder_type, etc.) |
 
-## Testing
+### Pens to implement
+| Pen | Source | Complexity |
+|---|---|---|
+| Eraser | Drag → AABB → trash intersecting strokes | Low |
+| Brush | Pointer events → PenPathModeledBuilder → BrushStroke → insert | High |
+| Shaper | Pointer events → ShapeBuilder → ShapeStroke → insert | Medium-High |
+| Typewriter | Click→place, keyboard→TextStroke | High |
+| Selector | ✅ | — |
 
-```bash
-npm test           # vitest
-npx svelte-check   # Type-check Svelte + TypeScript
-npm run build      # Production build
-```
+### Infrastructure
+| Feature | Details |
+|---|---|
+| PenEvent pipeline | Pointer events → `{Down, Up, KeyPressed, Cancel}` elements |
+| Undo/redo | History snapshots of stroke_components Arc-clones |
+| Save | EngineSnapshot → JSON → pako.gzip → Blob download |
+| Stroke insertion | Insert into SlotMap, chrono counter, key_tree rebuild |
+
+### Editing order (recommended)
+1. **Undo/redo** — before any mutating operations
+2. **Save** — serialize current state
+3. **Eraser** — simplest pen, tests the edit pipeline
+4. **Brush** — core drawing pen
+5. **Shaper** — shape creation
+6. **Typewriter** — text input

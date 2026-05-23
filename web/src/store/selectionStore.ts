@@ -24,6 +24,7 @@ export interface SelectionActions {
   setMode: (mode: SelectionMode) => void;
   recomputeBounds: () => void;
   setPreview: (points: Vec2[] | null, mode: string | null) => void;
+  setBounds: (bounds: Aabb) => void;
 }
 
 export type SelectionStore = ReturnType<typeof createSelectionStore>;
@@ -96,6 +97,10 @@ function createSelectionStore() {
 
     setPreview: (points: Vec2[] | null, mode: string | null) => {
       set({ previewPoints: points, previewMode: mode });
+    },
+
+    setBounds: (bounds: Aabb) => {
+      set({ bounds });
     },
 
     clear: () => {

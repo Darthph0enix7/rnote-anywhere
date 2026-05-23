@@ -2,7 +2,7 @@
 // Iterates strokes from top z-order to bottom (like Rust's stroke_hitboxes_contain_coord).
 
 import type { MergedStroke } from '@/engine/strokes';
-import type { Vec2, Aabb } from '@/utils/geometry';
+import type { Vec2 } from '@/utils/geometry';
 
 /** Transform a screen point into document space. */
 function screenToDoc(screen: Vec2, cameraOffset: Vec2, cameraZoom: number): Vec2 {
@@ -12,20 +12,25 @@ function screenToDoc(screen: Vec2, cameraOffset: Vec2, cameraZoom: number): Vec2
   };
 }
 
-/** Check if a document-space point is inside an AABB. */
-function aabbContainsPoint(bounds: Aabb, point: Vec2): boolean {
-  return (
-    point.x >= bounds.mins.x &&
-    point.x <= bounds.maxs.x &&
-    point.y >= bounds.mins.y &&
-    point.y <= bounds.maxs.y
-  );
+/** Extract stroke width from style data, returns 0 if not found. */
+function getStrokeWidth(data: MergedStroke['data']): number {
+  const tags = ['brushstroke', 'shapestroke'];
+  for (const tag of tags) {
+    const s = (data as Record<string, unknown>)[tag] as Record<string, unknown> | undefined;
+    if (!s) continue;
+    const st = s.style as Record<string, unknown> | undefined;
+    if (!st) continue;
+    const stTag = Object.keys(st)[0];
+    const opts = (st as Record<string, unknown>)[stTag] as Record<string, unknown> | undefined;
+    if (opts?.stroke_width && typeof opts.stroke_width === 'number') {
+      return opts.stroke_width;
+    }
+  }
+  return 0;
 }
 
 /**
- * Find the topmost stroke whose bounding box contains the screen point.
- * Strokes are already sorted bottom→top (draw order); iterate in reverse for top→bottom pick.
- * Returns the stroke index, or null if no stroke is hit.
+ * Find the topmost stroke whose bounding box (expanded by stroke width) contains the screen point.
  */
 export function hitTest(
   screenPoint: Vec2,
@@ -37,10 +42,15 @@ export function hitTest(
 
   const doc = screenToDoc(screenPoint, cameraOffset, cameraZoom);
 
-  // Iterate reverse (topmost / highest z-order first)
   for (let i = strokes.length - 1; i >= 0; i--) {
     const s = strokes[i];
-    if (aabbContainsPoint(s.bounds, doc)) {
+    const halfW = Math.max(getStrokeWidth(s.data) * 0.5, 8); // min 8px clickable radius
+    if (
+      doc.x >= s.bounds.mins.x - halfW &&
+      doc.x <= s.bounds.maxs.x + halfW &&
+      doc.y >= s.bounds.mins.y - halfW &&
+      doc.y <= s.bounds.maxs.y + halfW
+    ) {
       return s.index;
     }
   }
