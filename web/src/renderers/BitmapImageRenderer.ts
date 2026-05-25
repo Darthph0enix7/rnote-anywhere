@@ -1,5 +1,7 @@
 // BitmapImage renderer: decodes base64 RGBA images and draws them to Canvas2D.
-// Uses ImageBitmap for GPU-accelerated rendering with affine transform support.
+// Image data is stored in the shared imageStore to avoid duplicating large strings.
+
+import { imageStore } from '@/store/imageStore';
 
 interface BitmapImageRect {
   cuboid: { half_extents: [number, number] };
@@ -8,27 +10,12 @@ interface BitmapImageRect {
   };
 }
 
-interface BitmapImageData {
-  image: {
-    data: string;              // base64-encoded RGBA8-premultiplied pixels
-    pixel_width: number;
-    pixel_height: number;
-    memory_format: string;
-  };
-  rectangle: BitmapImageRect;
-}
+const imageBitmapCache = new Map<string, ImageBitmap>();
 
-const imageBitmapCache = new Map<number, ImageBitmap>();
-
-async function decodeBitmapImage(index: number, data: BitmapImageData): Promise<ImageBitmap> {
-  const cached = imageBitmapCache.get(index);
+async function getBitmap(key: string, base64: string, w: number, h: number): Promise<ImageBitmap> {
+  const cached = imageBitmapCache.get(key);
   if (cached) return cached;
 
-  const base64 = data.image.data;
-  const w = data.image.pixel_width;
-  const h = data.image.pixel_height;
-
-  // atob-based base64 decode
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -41,41 +28,51 @@ async function decodeBitmapImage(index: number, data: BitmapImageData): Promise<
     h,
   );
   const bitmap = await createImageBitmap(imageData);
-  imageBitmapCache.set(index, bitmap);
+  imageBitmapCache.set(key, bitmap);
   return bitmap;
 }
 
 export function renderBitmapImage(
   ctx: CanvasRenderingContext2D,
-  index: number,
-  data: BitmapImageData,
+  strokeIndex: number,
+  data: Record<string, unknown>,
 ) {
-  const rect = data.rectangle;
+  const rect = data.rectangle as BitmapImageRect | undefined;
   if (!rect) return;
 
   const hx = rect.cuboid.half_extents[0];
   const hy = rect.cuboid.half_extents[1];
 
-  // Try cached bitmap
-  const bitmap = imageBitmapCache.get(index);
+  // Look up image from shared store (extracted on load) or from inline data (legacy)
+  const ref = data._imgRef as string | undefined;
+  let base64: string | undefined;
+  let w: number | undefined;
+  let h: number | undefined;
+
+  if (ref) {
+    const bmp = imageStore.getBitmap(ref);
+    if (bmp) { base64 = bmp.base64_data; w = bmp.pixel_width; h = bmp.pixel_height; }
+  } else {
+    const img = data.image as Record<string, unknown> | undefined;
+    if (img) { base64 = img.base64_data as string ?? img.data as string; w = img.pixel_width as number ?? 0; h = img.pixel_height as number ?? 0; }
+  }
+
+  if (!base64 || !w || !h) return;
+
+  const cacheKey = ref ?? `inline_bmp_${strokeIndex}`;
+  const bitmap = imageBitmapCache.get(cacheKey);
 
   if (bitmap) {
     ctx.save();
-
-    // Apply the rectangle's affine transform (position + rotation + scale)
     const a = rect.transform.affine;
     ctx.transform(a[0], a[3], a[1], a[4], a[6], a[7]);
-
     ctx.drawImage(bitmap, -hx, -hy, hx * 2, hy * 2);
-
     ctx.restore();
   } else {
-    // Initiate async decode; it will appear on next frame
-    decodeBitmapImage(index, data);
+    getBitmap(cacheKey, base64, w, h);
   }
 }
 
-/** Clear the image cache (called when document is unloaded). */
 export function clearBitmapImageCache() {
   imageBitmapCache.clear();
 }

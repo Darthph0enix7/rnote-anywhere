@@ -85,14 +85,14 @@ function cubicBezLength(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2): number {
 
 // ── Sub-segment count ──────────────────────────────────────────────────────
 
-const MAX_HITBOX_DIAGONAL = 15;
-const MAX_SUBSEGMENTS = 5;
+const MAX_HITBOX_DIAGONAL = 10;
+const MAX_SUBSEGMENTS = 7;
 
-function subsegmentCount(arcLen: number): number {
-  if (arcLen < MAX_HITBOX_DIAGONAL * MAX_SUBSEGMENTS) {
-    return Math.max(1, Math.ceil(arcLen / MAX_HITBOX_DIAGONAL));
+function subsegmentCount(arcLen: number, maxSegments: number = MAX_SUBSEGMENTS, maxHit: number = MAX_HITBOX_DIAGONAL): number {
+  if (arcLen < maxHit * maxSegments) {
+    return Math.max(1, Math.ceil(arcLen / maxHit));
   }
-  return MAX_SUBSEGMENTS;
+  return maxSegments;
 }
 
 // ── Pressure curve ─────────────────────────────────────────────────────────
@@ -122,6 +122,7 @@ function flattenPenPath(
   path: PenPath,
   baseWidth: number,
   pressureCurve: PressureCurve,
+  opts?: { maxSubsegments?: number; maxHitbox?: number },
 ): SamplePoint[] {
   const samples: SamplePoint[] = [];
   if (!path || !path.segments) return samples;
@@ -144,7 +145,7 @@ function flattenPenPath(
     } else if (tag === 'quadbezto') {
       const cp = pos((segData as unknown as { cp: [number, number] }).cp);
       const arcLen = quadBezLength(pos(prevElem.pos), cp, endPos);
-      const n = Math.max(2, subsegmentCount(arcLen));
+      const n = Math.max(2, subsegmentCount(arcLen, opts?.maxSubsegments, opts?.maxHitbox));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
         const pt = evalQuadBez(pos(prevElem.pos), cp, endPos, t);
@@ -156,7 +157,7 @@ function flattenPenPath(
       const cp1 = pos(d.cp1);
       const cp2 = pos(d.cp2);
       const arcLen = cubicBezLength(pos(prevElem.pos), cp1, cp2, endPos);
-      const n = Math.max(2, subsegmentCount(arcLen));
+      const n = Math.max(2, subsegmentCount(arcLen, opts?.maxSubsegments, opts?.maxHitbox));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
         const pt = evalCubicBez(pos(prevElem.pos), cp1, cp2, endPos, t);
@@ -175,6 +176,7 @@ function flattenPenPath(
 function drawVariableWidthPath(
   ctx: CanvasRenderingContext2D,
   samples: SamplePoint[],
+  lineCap: 'rounded' | 'straight' = 'rounded',
 ) {
   const n = samples.length;
   if (n < 2) return;
@@ -204,15 +206,53 @@ function drawVariableWidthPath(
 
   ctx.moveTo(right[0].x, right[0].y);
   const startDirAngle = Math.atan2(samples[1].pos.y - samples[0].pos.y, samples[1].pos.x - samples[0].pos.x);
-  ctx.arc(samples[0].pos.x, samples[0].pos.y, Math.max(0.1, samples[0].width / 2), startDirAngle - Math.PI / 2, startDirAngle + Math.PI / 2, false);
+  if (lineCap === 'rounded') {
+    ctx.arc(samples[0].pos.x, samples[0].pos.y, Math.max(0.1, samples[0].width / 2), startDirAngle + Math.PI / 2, startDirAngle - Math.PI / 2, false);
+  } else {
+    ctx.lineTo(left[0].x, left[0].y);
+  }
 
   for (let i = 1; i < n; i++) ctx.lineTo(left[i].x, left[i].y);
 
   const endDirAngle = Math.atan2(samples[n - 1].pos.y - samples[n - 2].pos.y, samples[n - 1].pos.x - samples[n - 2].pos.x);
-  ctx.arc(samples[n - 1].pos.x, samples[n - 1].pos.y, Math.max(0.1, samples[n - 1].width / 2), endDirAngle + Math.PI / 2, endDirAngle - Math.PI / 2, false);
+  if (lineCap === 'rounded') {
+    ctx.arc(samples[n - 1].pos.x, samples[n - 1].pos.y, Math.max(0.1, samples[n - 1].width / 2), endDirAngle - Math.PI / 2, endDirAngle + Math.PI / 2, false);
+  } else {
+    ctx.lineTo(right[n - 1].x, right[n - 1].y);
+  }
 
   for (let i = n - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
   ctx.closePath();
+}
+
+function isConstantPressure(path: PenPath, eps = 1e-3): boolean {
+  if (!path?.start) return true;
+  if (Math.abs(path.start.pressure - 1.0) > eps) return false;
+  for (const seg of path.segments) {
+    const tag = Object.keys(seg)[0];
+    const segData = seg[tag as keyof Segment] as Record<string, unknown> | undefined;
+    const end = segData?.end as Element | undefined;
+    if (!end) continue;
+    if (Math.abs(end.pressure - 1.0) > eps) return false;
+  }
+  return true;
+}
+
+function strokePenPath(ctx: CanvasRenderingContext2D, path: PenPath) {
+  ctx.beginPath();
+  ctx.moveTo(path.start.pos[0], path.start.pos[1]);
+  for (const seg of path.segments) {
+    if ('lineto' in seg) {
+      const end = seg.lineto.end.pos;
+      ctx.lineTo(end[0], end[1]);
+    } else if ('cubbezto' in seg) {
+      const bz = seg.cubbezto;
+      ctx.bezierCurveTo(bz.cp1[0], bz.cp1[1], bz.cp2[0], bz.cp2[1], bz.end.pos[0], bz.end.pos[1]);
+    } else if ('quadbezto' in seg) {
+      const bz = seg.quadbezto;
+      ctx.quadraticCurveTo(bz.cp[0], bz.cp[1], bz.end.pos[0], bz.end.pos[1]);
+    }
+  }
 }
 
 // ── Textured brush rendering ───────────────────────────────────────────────
@@ -376,10 +416,23 @@ export function renderBrushStroke(
     const strokeColor = smoothOpts.stroke_color;
     if (!isVisibleColor(strokeColor)) return;
 
-    const samples = flattenPenPath(data.path, smoothOpts.stroke_width ?? 2, smoothOpts.pressure_curve ?? 'linear');
+    const strokeWidth = smoothOpts.stroke_width ?? 2;
+    const constantWidth = smoothOpts.pressure_curve === 'const' || isConstantPressure(data.path);
+    if (constantWidth) {
+      ctx.strokeStyle = `rgba(${Math.round(strokeColor.r * 255)},${Math.round(strokeColor.g * 255)},${Math.round(strokeColor.b * 255)},${strokeColor.a})`;
+      ctx.lineWidth = strokeWidth;
+      ctx.lineCap = smoothOpts.line_cap === 'straight' ? 'butt' : 'round';
+      ctx.lineJoin = 'round';
+      strokePenPath(ctx, data.path);
+      ctx.stroke();
+      return;
+    }
+
+    const quality = strokeWidth > 8 ? { maxSubsegments: 6, maxHitbox: 10 } : undefined;
+    const samples = flattenPenPath(data.path, strokeWidth, smoothOpts.pressure_curve ?? 'linear', quality);
     if (samples.length < 2) return;
 
-    drawVariableWidthPath(ctx, samples);
+    drawVariableWidthPath(ctx, samples, smoothOpts.line_cap === 'straight' ? 'straight' : 'rounded');
 
     ctx.fillStyle = `rgba(${Math.round(strokeColor.r * 255)},${Math.round(strokeColor.g * 255)},${Math.round(strokeColor.b * 255)},${strokeColor.a})`;
     ctx.fill();

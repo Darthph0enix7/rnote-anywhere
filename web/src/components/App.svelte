@@ -2,13 +2,19 @@
   import { onMount } from 'svelte';
   import CanvasStage from './CanvasStage.svelte';
   import ConfigPanel from './ConfigPanel.svelte';
-  import { documentStore, defaultDocument } from '@/store/documentStore';
+  import EraserBar from './EraserBar.svelte';
+  import BrushBar from './BrushBar.svelte';
+  import { documentStore, defaultDocument, reconstructImageStrokes } from '@/store/documentStore';
   import { cameraStore } from '@/store/cameraStore';
   import { selectionStore } from '@/store/selectionStore';
   import type { SelectionMode } from '@/store/selectionStore';
+  import { toolStore, type Tool } from '@/store/toolStore';
+  import { saveToFile } from '@/formats/rnote/save';
 
   let error = $state<string | null>(null);
   let selMode = $state<SelectionMode>(selectionStore.getState().selectionMode);
+  let currentTool = $state<Tool>(toolStore.getState().current);
+  let loading = $state(false);
 
   const modes: { key: SelectionMode; label: string }[] = [
     { key: 'none', label: 'View' },
@@ -22,14 +28,18 @@
     const params = new URLSearchParams(window.location.search);
     const fileUrl = params.get('file');
     if (fileUrl) {
+      loading = true;
       try {
         await documentStore.getState().loadFromUrl(fileUrl);
       } catch (err) {
         error = err instanceof Error ? err.message : String(err);
+      } finally {
+        loading = false;
       }
     }
 
     selectionStore.subscribe((s) => { selMode = s.selectionMode; });
+    toolStore.subscribe((s) => { currentTool = s.current; });
   });
 
   function setLoaded() {
@@ -44,7 +54,14 @@
     input.onchange = async () => {
       const file = input.files?.[0];
       if (file) {
-        await documentStore.getState().loadFromFile(file);
+        loading = true;
+        try {
+          await documentStore.getState().loadFromFile(file);
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        } finally {
+          loading = false;
+        }
         setLoaded();
       }
     };
@@ -64,31 +81,104 @@
       cameraStore.getState().centerOnDocument(d);
     }
   }
+
+  function handleSave() {
+    try {
+      saveToFile();
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  function handleSaveDebug() {
+    try {
+      const state = documentStore.getState();
+      if (!state.document) return;
+      const json = JSON.stringify({
+        rnotefile_wrapper: {
+          version: '0.14.2',
+          data: {
+            engine_snapshot: {
+              document: state.document,
+              camera: state.camera,
+              stroke_components: reconstructImageStrokes(state.stroke_components),
+              chrono_components: state.chrono_components,
+              chrono_counter: state.chrono_counter,
+            }
+          }
+        }
+      }, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'debug_save.json';
+      a.click();
+    } catch (err) {
+      error = String(err);
+    }
+  }
+
+  function handleUndo() {
+    documentStore.getState().undo();
+    selectionStore.getState().clear();
+  }
+
+  function handleRedo() {
+    documentStore.getState().redo();
+    selectionStore.getState().clear();
+  }
+
+  function toggleEraser() {
+    const next = currentTool === 'eraser' ? 'select' : 'eraser';
+    toolStore.setState({ current: next });
+    if (next === 'eraser') selectionStore.getState().clear();
+  }
+
+  function toggleBrush() {
+    const next = currentTool === 'brush' ? 'select' : 'brush';
+    toolStore.setState({ current: next });
+    if (next === 'brush') selectionStore.getState().clear();
+  }
 </script>
 
 <div class="app-container">
   <div class="toolbar">
     <span class="app-title">Rnote Viewer</span>
     <div class="toolbar-actions">
+      <button onclick={handleUndo} title="Undo (Ctrl+Z)">↩</button>
+      <button onclick={handleRedo} title="Redo (Ctrl+Shift+Z)">↪</button>
+      <button onclick={toggleEraser} class:active={currentTool === 'eraser'} title="Eraser (E)">Eraser</button>
+      <button onclick={toggleBrush} class:active={currentTool === 'brush'} title="Brush (B)">Brush</button>
       <button onclick={handleFileOpen}>Open .rnote</button>
+      <button onclick={handleSave}>Save</button>
+      <button onclick={handleSaveDebug} title="Debug: download raw JSON">JSON</button>
       <button onclick={handleUseDefault}>Default Doc</button>
       <button onclick={handleReset}>Reset</button>
     </div>
   </div>
 
-  <div class="selector-bar">
-    {#each modes as m}
-        <button
-          class="mode-btn"
-          class:active={selMode === m.key}
-          onclick={() => selectionStore.getState().setMode(m.key)}
-        >
-          {m.label}
-        </button>
-      {/each}
-  </div>
+  {#if currentTool === 'eraser'}
+    <EraserBar />
+  {:else if currentTool === 'brush'}
+    <BrushBar />
+  {:else}
+    <div class="selector-bar">
+      {#each modes as m}
+          <button
+            class="mode-btn"
+            class:active={selMode === m.key}
+            onclick={() => selectionStore.getState().setMode(m.key)}
+          >
+            {m.label}
+          </button>
+        {/each}
+    </div>
+  {/if}
   {#if error}
     <div class="error-banner">{error}</div>
+  {/if}
+  {#if loading}
+    <div class="loading-banner">Loading document...</div>
   {/if}
   <div class="main-area">
     <div class="canvas-wrapper">
@@ -136,6 +226,11 @@
   .toolbar-actions button:hover {
     background: #f0f0f0;
   }
+  .toolbar-actions button.active {
+    background: #2962ff;
+    color: white;
+    border-color: #2962ff;
+  }
   .main-area {
     display: flex;
     flex: 1;
@@ -151,6 +246,13 @@
     font-size: 13px;
     padding: 6px 12px;
     border-bottom: 1px solid #ef9a9a;
+  }
+  .loading-banner {
+    background: #e3f2fd;
+    color: #1565c0;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #90caf9;
   }
   .selector-bar {
     display: flex;

@@ -1,4 +1,11 @@
-// Tool store - Zustand state for active editing tools.
-// Empty for Phase 1 (viewer-only). Will hold tool state for Phase 2 (editor).
+import { createStore } from 'zustand/vanilla';
 
-// Implementation will be added in the editor phase.
+export type Tool = 'select' | 'eraser' | 'brush';
+
+export function createToolStore() {
+  return createStore<{ current: Tool }>(() => ({
+    current: 'select',
+  }));
+}
+
+export const toolStore = createToolStore();

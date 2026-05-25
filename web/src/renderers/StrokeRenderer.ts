@@ -5,7 +5,7 @@ import type { Document } from '@/types/engine';
 import type { Vec2 } from '@/utils/geometry';
 import { getMergedStrokes } from '@/store/documentStore';
 import { filterVisibleStrokes } from '@/engine/strokes';
-import { renderBrushStroke } from './BrushStrokeRenderer';
+import { renderBrushStroke, type BrushStrokeData } from './BrushStrokeRenderer';
 import { renderShapeStroke } from './ShapeStrokeRenderer';
 import { renderTextStroke } from './TextStrokeRenderer';
 import { renderBitmapImage } from './BitmapImageRenderer';
@@ -20,9 +20,12 @@ export function renderStrokes(
   cameraZoom: number,
   canvasW: number,
   canvasH: number,
+  opts?: { skipStrokeKey?: number; activeBrushStroke?: BrushStrokeData; showSelection?: boolean },
 ) {
   const strokes = getMergedStrokes();
-  if (strokes.length === 0) return;
+  const activeBrushStroke = opts?.activeBrushStroke;
+  const showSelection = opts?.showSelection !== false;
+  if (strokes.length === 0 && !activeBrushStroke) return;
 
   const viewportMinsX = cameraOffset.x / cameraZoom;
   const viewportMinsY = cameraOffset.y / cameraZoom;
@@ -36,6 +39,7 @@ export function renderStrokes(
   ctx.scale(cameraZoom, cameraZoom);
 
   for (const stroke of visible) {
+    if (opts?.skipStrokeKey != null && stroke.index === opts.skipStrokeKey) continue;
     const data = stroke.data;
 
     try {
@@ -55,16 +59,26 @@ export function renderStrokes(
     }
   }
 
-  const selBounds = selectionStore.getState().bounds;
-  const previewPts = selectionStore.getState().previewPoints;
-  const previewMode = selectionStore.getState().previewMode;
-
-  if (previewPts && previewPts.length >= 2 && previewMode) {
-    drawLassoPreview(ctx, previewPts, previewMode, cameraZoom);
+  if (activeBrushStroke) {
+    try {
+      renderBrushStroke(ctx, activeBrushStroke);
+    } catch {
+      // Silently skip malformed stroke
+    }
   }
 
-  if (selBounds) {
-    drawSelection(ctx, selBounds, cameraZoom);
+  if (showSelection) {
+    const selBounds = selectionStore.getState().bounds;
+    const previewPts = selectionStore.getState().previewPoints;
+    const previewMode = selectionStore.getState().previewMode;
+
+    if (previewPts && previewPts.length >= 2 && previewMode) {
+      drawLassoPreview(ctx, previewPts, previewMode, cameraZoom);
+    }
+
+    if (selBounds) {
+      drawSelection(ctx, selBounds, cameraZoom);
+    }
   }
 
   ctx.restore();

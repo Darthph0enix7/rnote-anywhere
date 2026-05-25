@@ -2,40 +2,43 @@
 // Validates the version and extracts the EngineSnapshot.
 //
 // Format history:
-//   Old (≤0.13): { rnotefile_wrapper: { version, data } }
-//   New (≥0.14): { version, data: { engine_snapshot } }
+//   1. New flat (≥0.14):     { version, data: { engine_snapshot } }
+//   2. New wrapper (≥0.14):   { rnotefile_wrapper: { version, data: { engine_snapshot } } }
+//   3. Legacy wrapper (≤0.13): { rnotefile_wrapper: { version, data } }
+//     (data IS the engine snapshot — no nested engine_snapshot key)
 
-import type { RnoteFile, EngineSnapshot } from '@/types/engine';
-
-function isRnoteFile(obj: unknown): obj is RnoteFile {
-  if (typeof obj !== 'object' || obj === null) return false;
-  const r = obj as Record<string, unknown>;
-  return typeof r.version === 'string' && typeof r.data === 'object' && r.data !== null
-    && typeof (r.data as Record<string, unknown>).engine_snapshot === 'object';
-}
-
-function isLegacyWrapper(obj: unknown): obj is { rnotefile_wrapper: { version: string; data: EngineSnapshot } } {
-  if (typeof obj !== 'object' || obj === null) return false;
-  const r = obj as Record<string, unknown>;
-  return typeof r.rnotefile_wrapper === 'object' && r.rnotefile_wrapper !== null;
-}
+import type { EngineSnapshot } from '@/types/engine';
 
 export function parse(jsonString: string): EngineSnapshot {
   const parsed: unknown = JSON.parse(jsonString);
 
-  // Try new format first (Rnote ≥0.14)
-  if (isRnoteFile(parsed)) {
-    const version = parsed.version;
-    if (!version.startsWith('0.14') && !version.startsWith('0.15') && !version.startsWith('0.16')) {
-      console.warn(`Rnote file version ${version} — may not be fully supported`);
-    }
-    return parsed.data.engine_snapshot;
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('Invalid .rnote file — expected JSON object');
   }
 
-  // Fall back to legacy format (Rnote ≤0.13)
-  if (isLegacyWrapper(parsed)) {
-    return parsed.rnotefile_wrapper.data;
+  const root = parsed as Record<string, unknown>;
+  let data: unknown;
+
+  // Check if wrapped in rnotefile_wrapper
+  if (typeof root.rnotefile_wrapper === 'object' && root.rnotefile_wrapper !== null) {
+    const wrapper = root.rnotefile_wrapper as Record<string, unknown>;
+    data = wrapper.data;
+  } else {
+    // Flat format: { version, data: { engine_snapshot } }
+    data = root.data;
   }
 
-  throw new Error('Unrecognized .rnote file format — expected version+data or rnotefile_wrapper');
+  if (typeof data !== 'object' || data === null) {
+    throw new Error('Invalid .rnote file — missing data');
+  }
+
+  const dataObj = data as Record<string, unknown>;
+
+  // Check if data itself has engine_snapshot wrapper
+  if (typeof dataObj.engine_snapshot === 'object' && dataObj.engine_snapshot !== null) {
+    return dataObj.engine_snapshot as unknown as EngineSnapshot;
+  }
+
+  // Legacy: data IS the engine snapshot
+  return dataObj as unknown as EngineSnapshot;
 }

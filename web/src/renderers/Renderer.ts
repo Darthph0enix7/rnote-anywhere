@@ -10,6 +10,7 @@ export function renderDocument(
   cameraZoom: number,
   canvasW: number,
   canvasH: number,
+  opts?: Parameters<typeof renderStrokes>[6],
 ) {
   ctx.clearRect(0, 0, canvasW, canvasH);
 
@@ -47,5 +48,5 @@ export function renderDocument(
     canvasH,
   );
 
-  renderStrokes(ctx, doc, cameraOffset, cameraZoom, canvasW, canvasH);
+  renderStrokes(ctx, doc, cameraOffset, cameraZoom, canvasW, canvasH, opts);
 }

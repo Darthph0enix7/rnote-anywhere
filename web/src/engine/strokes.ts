@@ -4,6 +4,7 @@
 import type { SlotMapEntry, StrokeData, ChronoComponent } from '@/types/engine';
 import type { StrokeLayer, PenPath, Segment, Shape } from '@/types/rnote';
 import type { Aabb, Vec2 } from '@/utils/geometry';
+import { imageStore } from '@/store/imageStore';
 
 // ── Merged stroke ready for rendering ──────────────────────────────────────
 
@@ -198,7 +199,7 @@ function shapeBounds(shape: Shape): Aabb {
   return ensureBounds({ mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } });
 }
 
-function computeStrokeBounds(data: StrokeData): Aabb {
+export function computeStrokeBounds(data: StrokeData): Aabb {
   if (data.brushstroke) {
     const bs = data.brushstroke as Record<string, unknown>;
     const path = bs.path as PenPath | undefined;
@@ -231,8 +232,16 @@ function computeStrokeBounds(data: StrokeData): Aabb {
     let hx: number = (he?.[0] as number | undefined) ?? 0;
     let hy: number = (he?.[1] as number | undefined) ?? 0;
     // Fallback to pixel dimensions if half_extents is 0
-    if (hx < 0.5) { const img = bi.image as Record<string, unknown> | undefined; hx = ((img?.pixel_width as number) ?? 0) / 2; }
-    if (hy < 0.5) { const img = bi.image as Record<string, unknown> | undefined; hy = ((img?.pixel_height as number) ?? 0) / 2; }
+    if (hx < 0.5 || hy < 0.5) {
+      const ref = bi._imgRef as string | undefined;
+      if (ref) {
+        const bmp = imageStore.getBitmap(ref);
+        if (bmp) { if (hx < 0.5) hx = bmp.pixel_width / 2; if (hy < 0.5) hy = bmp.pixel_height / 2; }
+      } else {
+        const img = bi.image as Record<string, unknown> | undefined;
+        if (img) { if (hx < 0.5) hx = ((img.pixel_width as number) ?? 0) / 2; if (hy < 0.5) hy = ((img.pixel_height as number) ?? 0) / 2; }
+      }
+    }
     return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
   }
   if (data.vectorimage) {
@@ -247,8 +256,16 @@ function computeStrokeBounds(data: StrokeData): Aabb {
     let hx: number = (he?.[0] as number | undefined) ?? 0;
     let hy: number = (he?.[1] as number | undefined) ?? 0;
     // Fallback to intrinsic_size if half_extents is 0
-    if (hx < 0.5) { const isz = vi.intrinsic_size as number[] | undefined; hx = (isz?.[0] ?? 0) / 2; }
-    if (hy < 0.5) { const isz = vi.intrinsic_size as number[] | undefined; hy = (isz?.[1] ?? 0) / 2; }
+    if (hx < 0.5 || hy < 0.5) {
+      const ref = vi._imgRef as string | undefined;
+      if (ref) {
+        const vec = imageStore.getVector(ref);
+        if (vec) { if (hx < 0.5) hx = vec.intrinsic_size[0] / 2; if (hy < 0.5) hy = vec.intrinsic_size[1] / 2; }
+      } else {
+        const isz = vi.intrinsic_size as number[] | undefined;
+        if (isz) { if (hx < 0.5) hx = (isz[0] ?? 0) / 2; if (hy < 0.5) hy = (isz[1] ?? 0) / 2; }
+      }
+    }
     return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
   }
   return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };

@@ -8,6 +8,11 @@ import type { MergedStroke } from '@/engine/strokes';
 import { clearBitmapImageCache } from '@/renderers/BitmapImageRenderer';
 import { clearVectorImageCache } from '@/renderers/VectorImageRenderer';
 import { translateStroke, scaleStroke, rotateStroke } from '@/engine/transform';
+import { historyStore } from './historyStore';
+import { trashCollidingStrokes, splitCollidingStrokes } from '@/engine/eraser';
+import type { EraserStyle } from './eraserStore';
+import type { Aabb } from '@/utils/geometry';
+import { imageStore, type ImageRef } from './imageStore';
 
 export interface DocumentState {
   document: Document | null;
@@ -32,6 +37,12 @@ export interface DocumentActions {
   scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => void;
   rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => void;
   removeStrokes: (keys: number[]) => void;
+  applyEraser: (eraserBounds: Aabb, style: EraserStyle, viewport?: Aabb) => void;
+  insertStroke: (data: StrokeData, layer: import('@/types/rnote').StrokeLayer) => number;
+  extendStroke: (key: number, segments: import('@/types/rnote').Segment[]) => void;
+  undo: () => void;
+  redo: () => void;
+  recordHistory: () => void;
   reset: () => void;
 }
 
@@ -103,26 +114,147 @@ export function colsFromDoc(doc: Document): number {
   return Math.max(1, Math.round(doc.width / fw));
 }
 
+function extractImages(comps: SlotMapEntry<StrokeData>[]): SlotMapEntry<StrokeData>[] {
+  return comps.map(slot => {
+    if (!slot.value) return slot;
+    const val = slot.value as Record<string, unknown>;
+
+    if (val.bitmapimage) {
+      const bi = val.bitmapimage as Record<string, unknown>;
+      const img = bi.image as Record<string, unknown> | undefined;
+      if (img?.base64_data) {
+        const ref: ImageRef = imageStore.storeBitmap({
+          base64_data: img.base64_data as string,
+          pixel_width: (img.pixel_width as number) ?? 0,
+          pixel_height: (img.pixel_height as number) ?? 0,
+        });
+        const stripped: Record<string, unknown> = { ...bi, _imgRef: ref };
+        delete stripped.image;
+        return { ...slot, value: { bitmapimage: stripped } as unknown as StrokeData };
+      }
+    }
+
+    if (val.vectorimage) {
+      const vi = val.vectorimage as Record<string, unknown>;
+      if (vi.svg_data) {
+        const ref: ImageRef = imageStore.storeVector({
+          svg_data: vi.svg_data as string,
+          intrinsic_size: (vi.intrinsic_size as [number, number]) ?? [0, 0],
+        });
+        const stripped: Record<string, unknown> = { ...vi, _imgRef: ref };
+        delete stripped.svg_data;
+        delete stripped.intrinsic_size;
+        return { ...slot, value: { vectorimage: stripped } as unknown as StrokeData };
+      }
+    }
+
+    return slot;
+  });
+}
+
+export function reconstructImageStrokes(comps: SlotMapEntry<StrokeData>[]): SlotMapEntry<StrokeData>[] {
+  return comps.map(slot => {
+    if (!slot.value) return slot;
+    const val = slot.value as Record<string, unknown>;
+
+    if (val.bitmapimage) {
+      const bi = val.bitmapimage as Record<string, unknown>;
+      const ref = bi._imgRef as string | undefined;
+      if (ref) {
+        const img = imageStore.getBitmap(ref);
+        if (img) {
+          const restored: Record<string, unknown> = { ...bi, image: { base64_data: img.base64_data, pixel_width: img.pixel_width, pixel_height: img.pixel_height } };
+          delete restored._imgRef;
+          return { ...slot, value: { bitmapimage: restored } as unknown as StrokeData };
+        }
+      }
+    }
+
+    if (val.vectorimage) {
+      const vi = val.vectorimage as Record<string, unknown>;
+      const ref = vi._imgRef as string | undefined;
+      if (ref) {
+        const img = imageStore.getVector(ref);
+        if (img) {
+          const restored: Record<string, unknown> = { ...vi, svg_data: img.svg_data, intrinsic_size: img.intrinsic_size };
+          delete restored._imgRef;
+          return { ...slot, value: { vectorimage: restored } as unknown as StrokeData };
+        }
+      }
+    }
+
+    return slot;
+  });
+}
+
 function loadSnapshot(set: (partial: Partial<DocumentState>) => void, jsonString: string) {
   const snapshot = parse(jsonString);
+
+  // Extract image data from strokes into shared store to reduce memory
+  imageStore.clear();
+  const comps = extractImages(snapshot.stroke_components ?? []);
+
   set({
     document: snapshot.document,
     camera: snapshot.camera,
     loaded: true,
     error: null,
-    stroke_components: snapshot.stroke_components ?? [],
+    stroke_components: comps,
     chrono_components: snapshot.chrono_components ?? [],
     chrono_counter: snapshot.chrono_counter ?? 0,
   });
   applyCamera(snapshot.camera);
   clearBitmapImageCache();
   clearVectorImageCache();
+  // Defer history recording to avoid blocking the initial render
+  const state = documentStore.getState();
+  queueMicrotask(() => {
+    historyStore.getState().record(state.stroke_components, state.chrono_components, state.chrono_counter);
+  });
 }
+
+function recordHistoryBeforeMutation() {
+  const state = documentStore.getState();
+  if (state.stroke_components.length > 0) {
+    historyStore.getState().record(state.stroke_components, state.chrono_components, state.chrono_counter);
+  }
+}
+
+export function restoreFromHistory(entry: { stroke_components: SlotMapEntry<StrokeData>[]; chrono_components: SlotMapEntry<ChronoComponent>[]; chrono_counter: number }) {
+  documentStore.setState({
+    stroke_components: entry.stroke_components,
+    chrono_components: entry.chrono_components,
+    chrono_counter: entry.chrono_counter,
+  });
+  cachedMerged = null;
+  cachedComponentsRef = null;
+  cachedChronoRef = null;
+}
+
+let cachedMerged: MergedStroke[] | null = null;
+let cachedComponentsRef: unknown = null;
+let cachedChronoRef: unknown = null;
 
 export function getMergedStrokes(): MergedStroke[] {
   const state = documentStore.getState();
-  if (!state.stroke_components || state.stroke_components.length === 0) return [];
-  return mergeAndSortStrokes(state.stroke_components, state.chrono_components);
+  // Fast identity check: if the array references haven't changed, return cached
+  if (
+    cachedComponentsRef === state.stroke_components &&
+    cachedChronoRef === state.chrono_components &&
+    cachedMerged
+  ) {
+    return cachedMerged;
+  }
+  if (!state.stroke_components || state.stroke_components.length === 0) {
+    cachedMerged = [];
+    cachedComponentsRef = state.stroke_components;
+    cachedChronoRef = state.chrono_components;
+    return [];
+  }
+  cachedMerged = mergeAndSortStrokes(state.stroke_components, state.chrono_components);
+  cachedComponentsRef = state.stroke_components;
+  cachedChronoRef = state.chrono_components;
+  return cachedMerged;
 }
 
 export function createDocumentStore() {
@@ -136,35 +268,45 @@ export function createDocumentStore() {
     chrono_counter: 0,
 
     loadFromUrl: async (url: string) => {
+      set({ error: null, loaded: false });
       try {
-        set({ error: null });
         const response = await fetch(url);
         if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         const buffer = await response.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         const jsonString = decompress(bytes);
         loadSnapshot(set, jsonString);
+        cachedMerged = null;
+        cachedComponentsRef = null;
+        cachedChronoRef = null;
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
     },
 
     loadFromFile: async (file: File) => {
+      set({ error: null, loaded: false });
       try {
-        set({ error: null });
         const buffer = await file.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         const jsonString = decompress(bytes);
         loadSnapshot(set, jsonString);
+        cachedMerged = null;
+        cachedComponentsRef = null;
+        cachedChronoRef = null;
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
     },
 
     loadFromBytes: (bytes: Uint8Array) => {
+      set({ error: null, loaded: false });
       try {
         const jsonString = decompress(bytes);
         loadSnapshot(set, jsonString);
+        cachedMerged = null;
+        cachedComponentsRef = null;
+        cachedChronoRef = null;
       } catch (err) {
         set({ error: err instanceof Error ? err.message : String(err), loaded: false });
       }
@@ -200,6 +342,9 @@ export function createDocumentStore() {
           ...(newBounds ?? {}),
         },
       });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
 
     setRows: (rows: number) => {
@@ -217,6 +362,9 @@ export function createDocumentStore() {
           ...bounds,
         },
       });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
 
     setCols: (cols: number) => {
@@ -234,6 +382,9 @@ export function createDocumentStore() {
           ...bounds,
         },
       });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
 
     translateStrokes: (keys: number[], dx: number, dy: number) => {
@@ -246,6 +397,9 @@ export function createDocumentStore() {
         }
       }
       set({ stroke_components: comps });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
 
     scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => {
@@ -258,6 +412,9 @@ export function createDocumentStore() {
         }
       }
       set({ stroke_components: comps });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
 
     rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => {
@@ -270,6 +427,9 @@ export function createDocumentStore() {
         }
       }
       set({ stroke_components: comps });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
 
     removeStrokes: (keys: number[]) => {
@@ -282,12 +442,87 @@ export function createDocumentStore() {
         }
       }
       set({ stroke_components: comps });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
+    },
+
+    applyEraser: (eraserBounds: Aabb, style: EraserStyle, viewport?: Aabb) => {
+      const state = documentStore.getState();
+      if (style === 'trash_colliding_strokes') {
+        const newComps = trashCollidingStrokes(eraserBounds, state.stroke_components, viewport);
+        set({ stroke_components: newComps });
+      } else {
+        const result = splitCollidingStrokes(
+          eraserBounds,
+          state.stroke_components,
+          state.chrono_components,
+          state.chrono_counter,
+          viewport,
+        );
+        set({
+          stroke_components: result.stroke_components,
+          chrono_components: result.chrono_components,
+          chrono_counter: result.chrono_counter,
+        });
+      }
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
+    },
+
+    insertStroke: (data: StrokeData, layer: import('@/types/rnote').StrokeLayer): number => {
+      const state = documentStore.getState();
+      const comps = [...state.stroke_components];
+      const chronos = [...state.chrono_components];
+      const counter = state.chrono_counter + 1;
+      const idx = comps.length;
+      comps.push({ value: data, version: 0 });
+      chronos.push({ value: { t: counter, layer }, version: 0 });
+      set({ stroke_components: comps, chrono_components: chronos, chrono_counter: counter });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
+      return idx;
+    },
+
+    extendStroke: (key: number, segments: import('@/types/rnote').Segment[]) => {
+      const state = documentStore.getState();
+      const comps = [...state.stroke_components];
+      const slot = comps[key];
+      if (!slot?.value?.brushstroke) return;
+      const bs = slot.value.brushstroke as Record<string, unknown>;
+      const path = bs.path as import('@/types/rnote').PenPath;
+      if (!path) return;
+      path.segments.push(...segments);
+      set({ stroke_components: comps });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
+    },
+
+    undo: () => {
+      const entry = historyStore.getState().undo();
+      if (entry) restoreFromHistory(entry);
+    },
+
+    redo: () => {
+      const entry = historyStore.getState().redo();
+      if (entry) restoreFromHistory(entry);
+    },
+
+    recordHistory: () => {
+      recordHistoryBeforeMutation();
     },
 
     reset: () => {
       clearBitmapImageCache();
       clearVectorImageCache();
+      imageStore.clear();
       set({ document: null, camera: null, loaded: false, error: null, stroke_components: [], chrono_components: [], chrono_counter: 0 });
+      cachedMerged = null;
+      cachedComponentsRef = null;
+      cachedChronoRef = null;
     },
   }));
 }

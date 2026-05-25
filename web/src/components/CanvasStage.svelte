@@ -3,10 +3,23 @@
   import { documentStore, defaultDocument, getMergedStrokes } from '@/store/documentStore';
   import { cameraStore } from '@/store/cameraStore';
   import { selectionStore } from '@/store/selectionStore';
+  import { toolStore } from '@/store/toolStore';
+  import { eraserStore } from '@/store/eraserStore';
+  import { brushStore, currentLayer, currentWidth, currentColor, currentPressureCurve } from '@/store/brushStore';
+  import { eraserAabb } from '@/engine/eraser';
+  import { SimpleBuilder } from '@/engine/builders/SimpleBuilder';
+  import { CurvedBuilder } from '@/engine/builders/CurvedBuilder';
+  import { ModeledBuilder } from '@/engine/builders/ModeledBuilder';
+  import type { PathBuilder } from '@/engine/builders/common';
+  import { makeElement } from '@/engine/builders/common';
   import { hitTest } from '@/engine/hitTest';
   import { renderDocument } from '@/renderers/Renderer';
+  import { drawBackground, drawDocumentBorders } from '@/renderers/BackgroundRenderer';
+  import { renderStrokes } from '@/renderers/StrokeRenderer';
+  import { renderBrushStroke, type BrushStrokeData } from '@/renderers/BrushStrokeRenderer';
   import type { Document } from '@/types/engine';
   import type { Aabb, Vec2 } from '@/utils/geometry';
+  import type { PenPath, StrokeLayer } from '@/types/rnote';
 
   let canvasEl: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -29,8 +42,31 @@
     startDocPos: Vec2;
     startBounds: Aabb;
     startExtents: Vec2;
-    lastApplied: Vec2; // absolute scale applied in previous frame
+    lastApplied: Vec2;
   } | null = null;
+
+  // ── Eraser state ──────────────────────────────────────────────────────────
+  let eraserActive = false;
+  let eraserPos: Vec2 | null = null;
+  let eraserDown = false;
+
+  // ── Brush state ───────────────────────────────────────────────────────────
+  let brushBuilder: PathBuilder | null = null;
+  let brushActive = false;
+  let brushPath: PenPath | null = null;
+  let brushStyle: BrushStrokeData['style'] | null = null;
+  let brushLayer: StrokeLayer | null = null;
+  let brushPreviewStroke: BrushStrokeData | null = null;
+  let brushHasPressure = false;
+
+  // Cached static rendering for brush performance
+  let staticBgCanvas: HTMLCanvasElement | null = null;
+  let staticStrokeCanvas: HTMLCanvasElement | null = null;
+  let staticBgCtx: CanvasRenderingContext2D | null = null;
+  let staticStrokeCtx: CanvasRenderingContext2D | null = null;
+  let staticDirty = true;
+  let staticW = 0;
+  let staticH = 0;
 
   // ── Selection preview (drawn inside renderDocument, under camera transform) ─
   let selPoints: Vec2[] = [];
@@ -46,6 +82,155 @@
     const doc = getDoc();
     const cam = cameraStore.getState();
 
+    if (brushActive && brushPreviewStroke) {
+      if (!staticBgCanvas) {
+        staticBgCanvas = document.createElement('canvas');
+        staticBgCtx = staticBgCanvas.getContext('2d');
+        staticDirty = true;
+      }
+      if (!staticStrokeCanvas) {
+        staticStrokeCanvas = document.createElement('canvas');
+        staticStrokeCtx = staticStrokeCanvas.getContext('2d');
+        staticDirty = true;
+      }
+      if (staticBgCanvas && staticBgCtx && staticStrokeCanvas && staticStrokeCtx) {
+        const targetW = canvasEl.width;
+        const targetH = canvasEl.height;
+        if (staticDirty || staticW !== targetW || staticH !== targetH) {
+          staticW = targetW;
+          staticH = targetH;
+          staticBgCanvas.width = targetW;
+          staticBgCanvas.height = targetH;
+          staticStrokeCanvas.width = targetW;
+          staticStrokeCanvas.height = targetH;
+
+          // Background cache
+          staticBgCtx.setTransform(1, 0, 0, 1, 0, 0);
+          staticBgCtx.clearRect(0, 0, targetW, targetH);
+          staticBgCtx.save();
+          staticBgCtx.scale(dpr, dpr);
+          drawBackground(
+            staticBgCtx,
+            doc.config.background,
+            doc.x,
+            doc.y,
+            doc.width,
+            doc.height,
+            { x: cam.offset.x, y: cam.offset.y },
+            cam.zoom,
+            cssW,
+            cssH,
+          );
+          drawDocumentBorders(
+            staticBgCtx,
+            doc.config.format.border_color,
+            doc.config.format.show_borders,
+            doc.config.format.show_origin_indicator,
+            doc.x,
+            doc.y,
+            doc.width,
+            doc.height,
+            doc.config.format.width,
+            doc.config.format.height,
+            doc.config.layout,
+            { x: cam.offset.x, y: cam.offset.y },
+            cam.zoom,
+            cssW,
+            cssH,
+          );
+          staticBgCtx.restore();
+
+          // Strokes cache (skip selection overlays)
+          staticStrokeCtx.setTransform(1, 0, 0, 1, 0, 0);
+          staticStrokeCtx.clearRect(0, 0, targetW, targetH);
+          staticStrokeCtx.save();
+          staticStrokeCtx.scale(dpr, dpr);
+          renderStrokes(
+            staticStrokeCtx,
+            doc,
+            { x: cam.offset.x, y: cam.offset.y },
+            cam.zoom,
+            cssW,
+            cssH,
+            { showSelection: false },
+          );
+          staticStrokeCtx.restore();
+
+          staticDirty = false;
+        }
+
+        const isMarkerLayer = brushLayer === 'highlighter';
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+        ctx.drawImage(staticBgCanvas, 0, 0);
+
+        if (isMarkerLayer) {
+          ctx.save();
+          ctx.scale(dpr, dpr);
+          ctx.translate(-cam.offset.x, -cam.offset.y);
+          ctx.scale(cam.zoom, cam.zoom);
+          renderBrushStroke(ctx, brushPreviewStroke);
+          ctx.restore();
+        }
+
+        ctx.drawImage(staticStrokeCanvas, 0, 0);
+
+        if (!isMarkerLayer) {
+          const allowFast = brushPath && brushStyle && brushStyle.smooth && (brushStyle.smooth.pressure_curve === 'const' || !brushHasPressure);
+          if (!allowFast) {
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.translate(-cam.offset.x, -cam.offset.y);
+            ctx.scale(cam.zoom, cam.zoom);
+            renderBrushStroke(ctx, brushPreviewStroke);
+            ctx.restore();
+          } else if (brushPath && brushStyle && brushStyle.smooth) {
+            const smooth = brushStyle.smooth;
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.translate(-cam.offset.x, -cam.offset.y);
+            ctx.scale(cam.zoom, cam.zoom);
+            ctx.strokeStyle = `rgba(${Math.round(smooth.stroke_color.r * 255)},${Math.round(smooth.stroke_color.g * 255)},${Math.round(smooth.stroke_color.b * 255)},${smooth.stroke_color.a})`;
+            ctx.lineWidth = smooth.stroke_width ?? 2;
+            ctx.lineCap = smooth.line_cap === 'straight' ? 'butt' : 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(brushPath.start.pos[0], brushPath.start.pos[1]);
+            for (const seg of brushPath.segments) {
+              if ('lineto' in seg) {
+                const end = seg.lineto.end.pos;
+                ctx.lineTo(end[0], end[1]);
+              } else if ('cubbezto' in seg) {
+                const bz = seg.cubbezto;
+                ctx.bezierCurveTo(bz.cp1[0], bz.cp1[1], bz.cp2[0], bz.cp2[1], bz.end.pos[0], bz.end.pos[1]);
+              } else if ('quadbezto' in seg) {
+                const bz = seg.quadbezto;
+                ctx.quadraticCurveTo(bz.cp[0], bz.cp[1], bz.end.pos[0], bz.end.pos[1]);
+              }
+            }
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.translate(-cam.offset.x, -cam.offset.y);
+            ctx.scale(cam.zoom, cam.zoom);
+            renderBrushStroke(ctx, brushPreviewStroke);
+            ctx.restore();
+          }
+        }
+
+        // Draw eraser preview on top
+        if (eraserPos && eraserActive) {
+          ctx.save();
+          ctx.scale(dpr, dpr);
+          drawEraserPreview(ctx, eraserPos, cam);
+          ctx.restore();
+        }
+        return;
+      }
+    }
+
     ctx.save();
     ctx.scale(dpr, dpr);
     renderDocument(
@@ -56,6 +241,10 @@
       cssW,
       cssH,
     );
+    // Draw eraser preview on top
+    if (eraserPos && eraserActive) {
+      drawEraserPreview(ctx, eraserPos, cam);
+    }
     ctx.restore();
   }
 
@@ -75,6 +264,7 @@
     canvasEl.height = Math.round(cssH * dpr);
     canvasEl.style.width = cssW + 'px';
     canvasEl.style.height = cssH + 'px';
+    staticDirty = true;
     cameraStore.getState().resizeTo(cssW, cssH);
     const d = getDoc();
     if (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical') {
@@ -97,7 +287,91 @@
     return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
   }
 
+  // ── Eraser preview ────────────────────────────────────────────────────────
+
+  function drawEraserPreview(ctx: CanvasRenderingContext2D, docPos: Vec2, cam: { offset: Vec2; zoom: number }) {
+    const w = eraserStore.getState().width;
+    const hw = w * 0.5;
+    const outlineWidth = 2 / cam.zoom;
+
+    ctx.save();
+    ctx.translate(-cam.offset.x, -cam.offset.y);
+    ctx.scale(cam.zoom, cam.zoom);
+
+    const x = docPos.x - hw, y = docPos.y - hw;
+
+    if (eraserDown) {
+      ctx.fillStyle = 'rgba(224, 27, 36, 0.63)';
+      ctx.strokeStyle = 'rgba(224, 27, 36, 0.94)';
+    } else {
+      ctx.fillStyle = 'rgba(224, 27, 36, 0.20)';
+      ctx.strokeStyle = 'rgba(224, 27, 36, 0.94)';
+    }
+    ctx.lineWidth = outlineWidth;
+    ctx.fillRect(x, y, w, w);
+    ctx.strokeRect(x + outlineWidth * 0.5, y + outlineWidth * 0.5, w - outlineWidth, w - outlineWidth);
+
+    ctx.restore();
+  }
+
+  // ── Brush preview ─────────────────────────────────────────────────────────
+  // Preview now uses the same renderer as the final stroke (see renderDocument opts)
+
   // ── Handle hit testing ────────────────────────────────────────────────────
+
+  function startBrushStroke(docPos: Vec2) {
+    const cfg = brushStore.getState();
+    const element = makeElement(docPos.x, docPos.y, 1.0);
+    const width = currentWidth(cfg);
+    const color = currentColor(cfg);
+    const curve = currentPressureCurve(cfg);
+    const layer = currentLayer(cfg);
+    const style = cfg.brushStyle;
+
+    // Build the brushstroke style object (must match Rnote serialized format)
+    let styleWrapper: Record<string, unknown>;
+    if (style === 'textured') {
+      styleWrapper = {
+        textured: {
+          stroke_width: width,
+          stroke_color: color,
+          seed: cfg.texturedSeed ?? Math.floor(Math.random() * Number.MAX_SAFE_INTEGER),
+          density: cfg.texturedDensity,
+          distribution: cfg.texturedDistribution,
+          pressure_curve: curve,
+        },
+      };
+    } else {
+      styleWrapper = {
+        smooth: {
+          stroke_width: width,
+          stroke_color: color,
+          pressure_curve: curve,
+          line_style: 'solid',
+          line_cap: (style === 'marker' ? 'rounded' : cfg.solidLineCap) as string,
+        },
+      };
+    }
+
+    const path: PenPath = { start: element, segments: [] };
+
+    // Create builder
+    switch (cfg.builderType) {
+      case 'simple': brushBuilder = new SimpleBuilder(); break;
+      case 'curved': brushBuilder = new CurvedBuilder(); break;
+      default: brushBuilder = new ModeledBuilder();
+    }
+    brushBuilder.start(element);
+    brushActive = true;
+    brushPath = path;
+    brushStyle = styleWrapper as BrushStrokeData['style'];
+    brushLayer = layer;
+    brushPreviewStroke = { path, style: brushStyle };
+    brushHasPressure = false;
+    isDragging = true;
+    dragButton = 0;
+    scheduleRedraw();
+  }
 
   function hitTestHandle(docPos: Vec2, bounds: Aabb, zoom: number): string | null {
     const invZoom = 1 / zoom;
@@ -218,6 +492,16 @@
   // ── Keyboard ──────────────────────────────────────────────────────────────
 
   function onKeyDown(e: KeyboardEvent) {
+    // Tool shortcuts
+    if (e.key === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      toolStore.setState({ current: toolStore.getState().current === 'eraser' ? 'select' : 'eraser' });
+      return;
+    }
+    if (e.key === 'b' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      toolStore.setState({ current: toolStore.getState().current === 'brush' ? 'select' : 'brush' });
+      return;
+    }
+
     if (e.key === 'Escape') {
       selectionStore.getState().clear();
       selPoints = [];
@@ -227,18 +511,58 @@
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       const keys = [...selectionStore.getState().selectedKeys];
       if (keys.length > 0) {
+        documentStore.getState().recordHistory();
         documentStore.getState().removeStrokes(keys);
         selectionStore.getState().clear();
         scheduleRedraw();
       }
+    } else if (e.key === 'z' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        documentStore.getState().redo();
+      } else {
+        documentStore.getState().undo();
+      }
+      selectionStore.getState().clear();
+      scheduleRedraw();
     }
   }
 
   // ── Mouse handlers ────────────────────────────────────────────────────────
 
+  function getViewport(): Aabb {
+    const cam = cameraStore.getState();
+    const minX = cam.offset.x / cam.zoom;
+    const minY = cam.offset.y / cam.zoom;
+    const maxX = (cam.offset.x + cssW) / cam.zoom;
+    const maxY = (cam.offset.y + cssH) / cam.zoom;
+    return {
+      mins: { x: minX - 100, y: minY - 100 },
+      maxs: { x: maxX + 100, y: maxY + 100 },
+    };
+  }
+
   function onMouseDown(e: MouseEvent) {
     const screenPos = canvasScreenPos(e);
     const docPos = screenToDoc(screenPos);
+
+    staticDirty = true;
+
+    if (e.button === 0 && toolStore.getState().current === 'eraser') {
+      const aabb = eraserAabb(docPos.x, docPos.y, eraserStore.getState().width);
+      documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport());
+      eraserDown = true;
+      eraserPos = docPos;
+      isDragging = true;
+      dragButton = 0;
+      scheduleRedraw();
+      return;
+    }
+
+    if (e.button === 0 && toolStore.getState().current === 'brush') {
+      startBrushStroke(docPos);
+      return;
+    }
 
     if (e.button === 0) {
       const state = selectionStore.getState();
@@ -296,6 +620,19 @@
   function onMouseMove(e: MouseEvent) {
     const screenPos = canvasScreenPos(e);
 
+    if (!isDragging && toolStore.getState().current === 'eraser') {
+      eraserPos = screenToDoc(screenPos);
+      eraserActive = true;
+      canvasEl.style.cursor = 'none';
+      scheduleRedraw();
+      return;
+    }
+
+    if (!isDragging && toolStore.getState().current === 'brush') {
+      canvasEl.style.cursor = 'crosshair';
+      return;
+    }
+
     if (!isDragging) {
       const state = selectionStore.getState();
       const bounds = state.bounds;
@@ -333,6 +670,31 @@
     lastMousePos = { x: e.clientX, y: e.clientY };
     if (Math.abs(dx) >= CLICK_THRESHOLD || Math.abs(dy) >= CLICK_THRESHOLD) dragged = true;
 
+    if (eraserDown && toolStore.getState().current === 'eraser') {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      eraserPos = docPos;
+      const aabb = eraserAabb(docPos.x, docPos.y, eraserStore.getState().width);
+      documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport());
+      staticDirty = true;
+      scheduleRedraw();
+      return;
+    }
+
+    if (brushActive && brushBuilder && brushPath) {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      const el = makeElement(docPos.x, docPos.y, 1.0);
+      if (Math.abs(el.pressure - 1.0) > 0.001) brushHasPressure = true;
+      const result = brushBuilder.addElement(el, false);
+      if (result.segments.length > 0) {
+        brushPath.segments.push(...result.segments);
+      }
+      if (brushStyle) {
+        brushPreviewStroke = { path: brushPath, style: brushStyle };
+      }
+      scheduleRedraw();
+      return;
+    }
+
     if (manip) {
       const selKeys = [...selectionStore.getState().selectedKeys];
       if (selKeys.length === 0) { manip = null; return; }
@@ -345,6 +707,7 @@
           documentStore.getState().translateStrokes(selKeys, ddx, ddy);
           selectionStore.getState().recomputeBounds();
           manip.startDocPos = docPos;
+          staticDirty = true;
         }
       } else if (manip.type === 'resize') {
         const pivot = resizePivot(manip.handle, manip.startBounds);
@@ -369,6 +732,7 @@
         if (Math.abs(relSx - 1) > threshold || Math.abs(relSy - 1) > threshold) {
           documentStore.getState().scaleStrokes(selKeys, relSx, relSy, pivot.x, pivot.y);
           manip.lastApplied = { x: absSx, y: absSy };
+          staticDirty = true;
         }
         // Always update selection bounds mathematically
         const sb = manip.startBounds;
@@ -397,6 +761,7 @@
         if (Math.abs(relAngle) > 0.002) {
           documentStore.getState().rotateStrokes(selKeys, relAngle, cx, cy);
           manip.lastApplied = { x: angle, y: angle };
+          staticDirty = true;
         }
         // Always update bounds mathematically
         const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -420,7 +785,11 @@
       }
       scheduleRedraw();
     } else if (dragButton === 1 || (dragButton === 0 && selectionStore.getState().selectionMode === 'none')) {
-      if (dragged) { cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc()); scheduleRedraw(); }
+      if (dragged) {
+        cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
+        staticDirty = true;
+        scheduleRedraw();
+      }
     } else if (dragButton === 0) {
       const docPos = screenToDoc(canvasScreenPos(e));
       const mode = selectionStore.getState().selectionMode;
@@ -435,6 +804,40 @@
     if (!isDragging) return;
     isDragging = false;
 
+    if (eraserDown) {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      const aabb = eraserAabb(docPos.x, docPos.y, eraserStore.getState().width);
+      documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport());
+      documentStore.getState().recordHistory();
+      eraserDown = false;
+      staticDirty = true;
+      return;
+    }
+
+    if (brushActive && brushBuilder && brushPath) {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      const el = makeElement(docPos.x, docPos.y, 1.0);
+      if (Math.abs(el.pressure - 1.0) > 0.001) brushHasPressure = true;
+      const result = brushBuilder.addElement(el, true);
+      if (result.segments.length > 0) {
+        brushPath.segments.push(...result.segments);
+      }
+      if (brushPath && brushStyle && brushLayer) {
+        documentStore.getState().recordHistory();
+        documentStore.getState().insertStroke({ brushstroke: { path: brushPath, style: brushStyle } }, brushLayer);
+        staticDirty = true;
+      }
+      brushBuilder = null;
+      brushActive = false;
+      brushPath = null;
+      brushStyle = null;
+      brushLayer = null;
+      brushPreviewStroke = null;
+      brushHasPressure = false;
+      scheduleRedraw();
+      return;
+    }
+
     if (manip) {
       const selKeys = [...selectionStore.getState().selectedKeys];
       if (manip.type === 'resize' && selKeys.length > 0) {
@@ -446,7 +849,6 @@
             ? (curBounds.maxs.x - curBounds.mins.x) / (sb.maxs.x - sb.mins.x) : 1;
           const finalSy = sb.maxs.y > sb.mins.y + 0.001
             ? (curBounds.maxs.y - curBounds.mins.y) / (sb.maxs.y - sb.mins.y) : 1;
-          // Apply exact final scale (correct any accumulated threshold rounding)
           const fixSx = manip.lastApplied.x > 0.001 ? finalSx / manip.lastApplied.x : 1;
           const fixSy = manip.lastApplied.y > 0.001 ? finalSy / manip.lastApplied.y : 1;
           if (Math.abs(fixSx - 1) > 0.001 || Math.abs(fixSy - 1) > 0.001) {
@@ -464,9 +866,13 @@
         if (Math.abs(fixAngle) > 0.0005) {
           documentStore.getState().rotateStrokes(selKeys, fixAngle, cx, cy);
         }
+      } else if (manip.type === 'translate' && selKeys.length > 0) {
+        // Record after translate is complete
       }
+      documentStore.getState().recordHistory();
       selectionStore.getState().recomputeBounds();
       manip = null;
+      staticDirty = true;
       scheduleRedraw();
       return;
     }
@@ -505,6 +911,41 @@
 
   function onContextMenu(e: MouseEvent) { e.preventDefault(); }
 
+  function onMouseEnter() {
+    if (toolStore.getState().current === 'eraser') {
+      eraserActive = true;
+      canvasEl.style.cursor = 'none';
+    } else if (toolStore.getState().current === 'brush') {
+      canvasEl.style.cursor = 'crosshair';
+    }
+  }
+
+  function onMouseLeave() {
+    if (eraserDown) {
+      documentStore.getState().recordHistory();
+      eraserDown = false;
+      staticDirty = true;
+    }
+    if (brushActive && brushBuilder && brushPath) {
+      if (brushPath && brushStyle && brushLayer) {
+        documentStore.getState().recordHistory();
+        documentStore.getState().insertStroke({ brushstroke: { path: brushPath, style: brushStyle } }, brushLayer);
+        staticDirty = true;
+      }
+      brushBuilder = null;
+      brushActive = false;
+      brushPath = null;
+      brushStyle = null;
+      brushLayer = null;
+      brushPreviewStroke = null;
+      brushHasPressure = false;
+    }
+    isDragging = false;
+    eraserActive = false;
+    canvasEl.style.cursor = 'crosshair';
+    scheduleRedraw();
+  }
+
   function onWheel(e: WheelEvent) {
     if (e.ctrlKey) {
       e.preventDefault();
@@ -512,10 +953,12 @@
       const factor = e.deltaY > 0 ? 0.9 : 1.1;
       const cam = cameraStore.getState();
       cameraStore.getState().zoomTo(cam.zoom * factor, pos, getDoc());
+      staticDirty = true;
       scheduleRedraw();
     } else {
       e.preventDefault();
       cameraStore.getState().panBy({ x: e.deltaX, y: e.deltaY }, getDoc());
+      staticDirty = true;
       scheduleRedraw();
     }
   }
@@ -531,7 +974,11 @@
     const dy = e.touches[0].clientY - lastMousePos.y;
     lastMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     if (Math.abs(dx) >= CLICK_THRESHOLD || Math.abs(dy) >= CLICK_THRESHOLD) dragged = true;
-    if (dragged) { cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc()); scheduleRedraw(); }
+    if (dragged) {
+      cameraStore.getState().panBy({ x: -dx, y: -dy }, getDoc());
+      staticDirty = true;
+      scheduleRedraw();
+    }
   }
 
   function onTouchEnd() { isDragging = false; if (!dragged) { selectionStore.getState().clear(); scheduleRedraw(); } }
@@ -541,10 +988,20 @@
     ctx = canvasEl.getContext('2d');
     handleResize();
     window.addEventListener('resize', handleResize);
-    const unsubDoc = documentStore.subscribe(() => scheduleRedraw());
-    const unsubCam = cameraStore.subscribe(() => scheduleRedraw());
+    const unsubDoc = documentStore.subscribe(() => { staticDirty = true; scheduleRedraw(); });
+    const unsubCam = cameraStore.subscribe(() => { staticDirty = true; scheduleRedraw(); });
     const unsubSel = selectionStore.subscribe(() => scheduleRedraw());
-    return () => { window.removeEventListener('resize', handleResize); cancelAnimationFrame(animFrameId); unsubDoc(); unsubCam(); unsubSel(); };
+    const unsubTool = toolStore.subscribe((s) => {
+      if (s.current !== 'eraser') {
+        eraserActive = false;
+        eraserDown = false;
+        eraserPos = null;
+        canvasEl.style.cursor = 'crosshair';
+      }
+      staticDirty = true;
+      scheduleRedraw();
+    });
+    return () => { window.removeEventListener('resize', handleResize); cancelAnimationFrame(animFrameId); unsubDoc(); unsubCam(); unsubSel(); unsubTool(); };
   });
 </script>
 
@@ -556,7 +1013,8 @@
     onmousedown={onMouseDown}
     onmousemove={onMouseMove}
     onmouseup={onMouseUp}
-    onmouseleave={onMouseUp}
+    onmouseleave={onMouseLeave}
+    onmouseenter={onMouseEnter}
     onwheel={onWheel}
     oncontextmenu={onContextMenu}
     onkeydown={onKeyDown}
