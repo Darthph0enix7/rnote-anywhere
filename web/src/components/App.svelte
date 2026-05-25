@@ -4,6 +4,7 @@
   import ConfigPanel from './ConfigPanel.svelte';
   import EraserBar from './EraserBar.svelte';
   import BrushBar from './BrushBar.svelte';
+  import ShaperBar from './ShaperBar.svelte';
   import { documentStore, defaultDocument, reconstructImageStrokes } from '@/store/documentStore';
   import { cameraStore } from '@/store/cameraStore';
   import { selectionStore } from '@/store/selectionStore';
@@ -139,6 +140,12 @@
     toolStore.setState({ current: next });
     if (next === 'brush') selectionStore.getState().clear();
   }
+
+  function toggleShaper() {
+    const next = currentTool === 'shaper' ? 'select' : 'shaper';
+    toolStore.setState({ current: next });
+    if (next === 'shaper') selectionStore.getState().clear();
+  }
 </script>
 
 <div class="app-container">
@@ -149,6 +156,7 @@
       <button onclick={handleRedo} title="Redo (Ctrl+Shift+Z)">↪</button>
       <button onclick={toggleEraser} class:active={currentTool === 'eraser'} title="Eraser (E)">Eraser</button>
       <button onclick={toggleBrush} class:active={currentTool === 'brush'} title="Brush (B)">Brush</button>
+      <button onclick={toggleShaper} class:active={currentTool === 'shaper'} title="Shaper (S)">Shaper</button>
       <button onclick={handleFileOpen}>Open .rnote</button>
       <button onclick={handleSave}>Save</button>
       <button onclick={handleSaveDebug} title="Debug: download raw JSON">JSON</button>
@@ -161,6 +169,8 @@
     <EraserBar />
   {:else if currentTool === 'brush'}
     <BrushBar />
+  {:else if currentTool === 'shaper'}
+    <ShaperBar />
   {:else}
     <div class="selector-bar">
       {#each modes as m}

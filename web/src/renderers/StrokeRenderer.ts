@@ -46,7 +46,18 @@ export function renderStrokes(
       if (data.brushstroke) {
         renderBrushStroke(ctx, data.brushstroke as unknown as Parameters<typeof renderBrushStroke>[1]);
       } else if (data.shapestroke) {
-        renderShapeStroke(ctx, data.shapestroke as unknown as Parameters<typeof renderShapeStroke>[1]);
+        const ss = data.shapestroke as Record<string, unknown>;
+        const shape = ss.shape as Parameters<typeof renderShapeStroke>[1] | undefined;
+        const style = ss.style as Record<string, unknown> | undefined;
+        if (shape && style?.smooth) {
+          const smooth = style.smooth as Record<string, unknown>;
+          renderShapeStroke(ctx, shape, {
+            strokeWidth: (smooth.stroke_width as number) ?? 2,
+            strokeColor: (smooth.stroke_color as { r: number; g: number; b: number; a: number }) ?? { r: 0, g: 0, b: 0, a: 1 },
+            lineStyle: (smooth.line_style as import('@/types/rnote').LineStyle) ?? 'solid',
+            lineCap: (smooth.line_cap as import('@/types/rnote').LineCap) ?? 'straight',
+          });
+        }
       } else if (data.textstroke) {
         renderTextStroke(ctx, data.textstroke as unknown as Parameters<typeof renderTextStroke>[1]);
       } else if (data.bitmapimage) {

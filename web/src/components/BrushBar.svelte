@@ -70,7 +70,16 @@
     const r = parseInt(hex.slice(1,3), 16) / 255;
     const g = parseInt(hex.slice(3,5), 16) / 255;
     const b = parseInt(hex.slice(5,7), 16) / 255;
-    return { r, g, b, a: 1 };
+    return { r, g, b, a: clr.a };
+  }
+
+  function setAlpha(a: number) {
+    const v = Math.max(0, Math.min(1, a));
+    switch (cfg.brushStyle) {
+      case 'marker': brushStore.setState({ markerColor: { ...cfg.markerColor, a: v } }); break;
+      case 'solid': brushStore.setState({ solidColor: { ...cfg.solidColor, a: v } }); break;
+      case 'textured': brushStore.setState({ texturedColor: { ...cfg.texturedColor, a: v } }); break;
+    }
   }
 
   const presets = [2, 8, 16];
@@ -148,6 +157,33 @@
             </select>
           </div>
         {/if}
+
+        <div class="cfg-section">
+          <div class="cfg-title">Pressure Input</div>
+          <div class="cfg-row">
+            <label class="cfg-check">
+              <input type="checkbox" checked={cfg.pressureEnabled}
+                onchange={e => brushStore.setState({ pressureEnabled: (e.target as HTMLInputElement).checked })} />
+              Enable pressure
+            </label>
+          </div>
+          {#if cfg.pressureEnabled}
+            <div class="cfg-row" style="margin-top:4px">
+              <span class="cfg-sub">Sensitivity:</span>
+              <input type="range" class="alpha-slider" min="0.1" max="3" step="0.1" value={cfg.pressureSensitivity}
+                oninput={e => brushStore.setState({ pressureSensitivity: parseFloat((e.target as HTMLInputElement).value) })} />
+              <span class="val">{cfg.pressureSensitivity.toFixed(1)}</span>
+            </div>
+            <div class="cfg-row" style="margin-top:2px">
+              <span class="cfg-sub" style="margin-right:4px">Min:</span>
+              <input type="number" class="cfg-num" value={cfg.pressureMin} step="0.01" min="0" max="1"
+                oninput={e => brushStore.setState({ pressureMin: parseFloat((e.target as HTMLInputElement).value) })} />
+              <span class="cfg-sub" style="margin:0 2px">Max:</span>
+              <input type="number" class="cfg-num" value={cfg.pressureMax} step="0.01" min="0" max="1"
+                oninput={e => brushStore.setState({ pressureMax: parseFloat((e.target as HTMLInputElement).value) })} />
+            </div>
+          {/if}
+        </div>
       </div>
     {/if}
   </div>
@@ -180,6 +216,15 @@
     {/each}
     <input type="color" class="color-input" value={colorToHex(clr)}
       oninput={e => setColor(hexToColor((e.target as HTMLInputElement).value))} title="Custom color" />
+  </div>
+
+  <!-- Alpha slider -->
+  <div class="alpha-section">
+    <span class="label">A</span>
+    <input type="range" class="alpha-slider" min="0" max="1" step="0.01" value={clr.a}
+      oninput={e => setAlpha(parseFloat((e.target as HTMLInputElement).value))}
+      title={`Alpha: ${(clr.a * 100).toFixed(0)}%`} />
+    <span class="val">{(clr.a * 100).toFixed(0)}%</span>
   </div>
 </div>
 
@@ -232,4 +277,9 @@
   .color-swatch { width: 20px; height: 20px; border: 2px solid #ddd; border-radius: 3px; cursor: pointer; padding: 0; }
   .color-swatch.active, .color-swatch:hover { border-color: #2962ff; }
   .color-input { width: 22px; height: 20px; border: 1px solid #ccc; border-radius: 3px; cursor: pointer; padding: 0; }
+
+  .alpha-section { display: flex; align-items: center; gap: 3px; margin-right: 4px; }
+  .alpha-slider { width: 60px; margin: 0; }
+  .cfg-check { font-size: 11px; display: flex; align-items: center; gap: 3px; cursor: pointer; }
+  .cfg-sub { font-size: 10px; color: #888; }
 </style>

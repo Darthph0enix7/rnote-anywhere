@@ -14,12 +14,18 @@
   import { makeElement } from '@/engine/builders/common';
   import { hitTest } from '@/engine/hitTest';
   import { renderDocument } from '@/renderers/Renderer';
+  import { renderBrushStroke, type BrushStrokeData } from '@/renderers/BrushStrokeRenderer';
   import { drawBackground, drawDocumentBorders } from '@/renderers/BackgroundRenderer';
   import { renderStrokes } from '@/renderers/StrokeRenderer';
-  import { renderBrushStroke, type BrushStrokeData } from '@/renderers/BrushStrokeRenderer';
+  import { renderShapeStroke, type SmoothShapeOptions } from '@/renderers/ShapeStrokeRenderer';
   import type { Document } from '@/types/engine';
   import type { Aabb, Vec2 } from '@/utils/geometry';
   import type { PenPath, StrokeLayer } from '@/types/rnote';
+  import type { Shape } from '@/types/rnote';
+  import { shaperStore } from '@/store/shaperStore';
+  import { LineBuilder, ArrowBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
+  import type { ConstraintConfig } from '@/engine/constraints';
+  import { snapToConstraints } from '@/engine/constraints';
 
   let canvasEl: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -59,6 +65,8 @@
   let brushPreviewStroke: BrushStrokeData | null = null;
   let brushHasPressure = false;
 
+  // Last pressure from pointer events (for stylus/tablet) - updated in pointer handlers below
+
   // Cached static rendering for brush performance
   let staticBgCanvas: HTMLCanvasElement | null = null;
   let staticStrokeCanvas: HTMLCanvasElement | null = null;
@@ -67,6 +75,13 @@
   let staticDirty = true;
   let staticW = 0;
   let staticH = 0;
+
+  // ── Shaper state ───────────────────────────────────────────────────────────
+  let shaperBuilder: ShaperBuilder | null = null;
+  let shaperActive = false;
+  let shaperStart: Vec2 | null = null;
+  let shaperCurrent: Vec2 | null = null;
+  let shaperShape: Shape | null = null;
 
   // ── Selection preview (drawn inside renderDocument, under camera transform) ─
   let selPoints: Vec2[] = [];
@@ -245,6 +260,14 @@
     if (eraserPos && eraserActive) {
       drawEraserPreview(ctx, eraserPos, cam);
     }
+    // Draw shaper preview on top
+    if (shaperActive && shaperShape) {
+      ctx.save();
+      ctx.translate(-cam.offset.x, -cam.offset.y);
+      ctx.scale(cam.zoom, cam.zoom);
+      renderShapeStroke(ctx, shaperShape, getSmoothOpts());
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -287,6 +310,49 @@
     return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
   }
 
+  function mapPressure(rawPressure: number): number {
+    const cfg = brushStore.getState();
+    if (!cfg.pressureEnabled) return rawPressure;
+    const p = Math.max(0, Math.min(1, rawPressure));
+    const range = cfg.pressureMax - cfg.pressureMin;
+    return Math.max(0, Math.min(1, cfg.pressureMin + p * cfg.pressureSensitivity * range));
+  }
+
+  function getConstraintConfig(ctrlHeld: boolean): ConstraintConfig {
+    const sc = shaperStore.getState();
+    const enabled = sc.constraintsEnabled !== ctrlHeld; // Ctrl inverts
+    return {
+      enabled,
+      oneToOne: sc.constraintOneToOne,
+      threeToTwo: sc.constraintThreeToTwo,
+      golden: sc.constraintGolden,
+    };
+  }
+
+  function getSmoothOpts(): SmoothShapeOptions {
+    const sc = shaperStore.getState();
+    return {
+      strokeWidth: sc.smoothStrokeWidth,
+      strokeColor: sc.smoothStrokeColor,
+      lineStyle: sc.smoothLineStyle,
+      lineCap: sc.smoothLineCap,
+    };
+  }
+
+  function buildStyleData(): Record<string, unknown> {
+    const sc = shaperStore.getState();
+    return {
+      smooth: {
+        stroke_width: sc.smoothStrokeWidth,
+        stroke_color: sc.smoothStrokeColor,
+        fill_color: sc.smoothFillColor,
+        pressure_curve: 'const',
+        line_style: sc.smoothLineStyle,
+        line_cap: sc.smoothLineCap,
+      },
+    };
+  }
+
   // ── Eraser preview ────────────────────────────────────────────────────────
 
   function drawEraserPreview(ctx: CanvasRenderingContext2D, docPos: Vec2, cam: { offset: Vec2; zoom: number }) {
@@ -319,9 +385,10 @@
 
   // ── Handle hit testing ────────────────────────────────────────────────────
 
-  function startBrushStroke(docPos: Vec2) {
+  function startBrushStroke(docPos: Vec2, pressure = 1.0) {
     const cfg = brushStore.getState();
-    const element = makeElement(docPos.x, docPos.y, 1.0);
+    const mappedP = mapPressure(pressure);
+    const element = makeElement(docPos.x, docPos.y, mappedP);
     const width = currentWidth(cfg);
     const color = currentColor(cfg);
     const curve = currentPressureCurve(cfg);
@@ -370,6 +437,25 @@
     brushHasPressure = false;
     isDragging = true;
     dragButton = 0;
+    scheduleRedraw();
+  }
+
+  function startShaper(docPos: Vec2, ctrlHeld: boolean) {
+    const sc = shaperStore.getState();
+    shaperStart = { x: docPos.x, y: docPos.y };
+    shaperCurrent = snapToConstraints(shaperStart, shaperStart, getConstraintConfig(ctrlHeld));
+
+    switch (sc.builderType) {
+      case 'line': shaperBuilder = new LineBuilder(); break;
+      case 'arrow': shaperBuilder = new ArrowBuilder(); break;
+      default: shaperBuilder = new LineBuilder(); // fallback
+    }
+
+    shaperActive = true;
+    shaperShape = null;
+    isDragging = true;
+    dragButton = 0;
+    staticDirty = true;
     scheduleRedraw();
   }
 
@@ -501,6 +587,10 @@
       toolStore.setState({ current: toolStore.getState().current === 'brush' ? 'select' : 'brush' });
       return;
     }
+    if (e.key === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      toolStore.setState({ current: toolStore.getState().current === 'shaper' ? 'select' : 'shaper' });
+      return;
+    }
 
     if (e.key === 'Escape') {
       selectionStore.getState().clear();
@@ -560,7 +650,12 @@
     }
 
     if (e.button === 0 && toolStore.getState().current === 'brush') {
-      startBrushStroke(docPos);
+      startBrushStroke(docPos, lastPointerPressure);
+      return;
+    }
+
+    if (e.button === 0 && toolStore.getState().current === 'shaper') {
+      startShaper(docPos, e.ctrlKey || e.metaKey);
       return;
     }
 
@@ -633,6 +728,11 @@
       return;
     }
 
+    if (!isDragging && toolStore.getState().current === 'shaper') {
+      canvasEl.style.cursor = 'crosshair';
+      return;
+    }
+
     if (!isDragging) {
       const state = selectionStore.getState();
       const bounds = state.bounds;
@@ -691,6 +791,14 @@
       if (brushStyle) {
         brushPreviewStroke = { path: brushPath, style: brushStyle };
       }
+      scheduleRedraw();
+      return;
+    }
+
+    if (shaperActive && shaperBuilder && shaperStart) {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(e.ctrlKey || e.metaKey));
+      shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
       scheduleRedraw();
       return;
     }
@@ -816,7 +924,7 @@
 
     if (brushActive && brushBuilder && brushPath) {
       const docPos = screenToDoc(canvasScreenPos(e));
-      const el = makeElement(docPos.x, docPos.y, 1.0);
+      const el = makeElement(docPos.x, docPos.y, lastPointerPressure);
       if (Math.abs(el.pressure - 1.0) > 0.001) brushHasPressure = true;
       const result = brushBuilder.addElement(el, true);
       if (result.segments.length > 0) {
@@ -834,6 +942,26 @@
       brushLayer = null;
       brushPreviewStroke = null;
       brushHasPressure = false;
+      scheduleRedraw();
+      return;
+    }
+
+    if (shaperActive && shaperBuilder && shaperStart && shaperCurrent) {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(e.ctrlKey || e.metaKey));
+      const shape = shaperBuilder.build(shaperStart, shaperCurrent);
+      const styleData = buildStyleData();
+      documentStore.getState().recordHistory();
+      documentStore.getState().insertStroke(
+        { shapestroke: { shape, style: styleData } },
+        { user_layer: 0 },
+      );
+      staticDirty = true;
+      shaperBuilder = null;
+      shaperActive = false;
+      shaperStart = null;
+      shaperCurrent = null;
+      shaperShape = null;
       scheduleRedraw();
       return;
     }
@@ -940,6 +1068,21 @@
       brushPreviewStroke = null;
       brushHasPressure = false;
     }
+    if (shaperActive && shaperBuilder && shaperStart && shaperCurrent) {
+      const shape = shaperBuilder.build(shaperStart, shaperCurrent);
+      const styleData = buildStyleData();
+      documentStore.getState().recordHistory();
+      documentStore.getState().insertStroke(
+        { shapestroke: { shape, style: styleData } },
+        { user_layer: 0 },
+      );
+      staticDirty = true;
+      shaperBuilder = null;
+      shaperActive = false;
+      shaperStart = null;
+      shaperCurrent = null;
+      shaperShape = null;
+    }
     isDragging = false;
     eraserActive = false;
     canvasEl.style.cursor = 'crosshair';
@@ -983,6 +1126,18 @@
 
   function onTouchEnd() { isDragging = false; if (!dragged) { selectionStore.getState().clear(); scheduleRedraw(); } }
 
+  // ── Pointer pressure capture ──────────────────────────────────────────────
+  let lastPointerPressure = 1.0;
+  function onPointerDown(e: PointerEvent) {
+    lastPointerPressure = e.pressure || 1.0;
+  }
+  function onPointerMove(e: PointerEvent) {
+    if (e.pressure > 0) lastPointerPressure = e.pressure;
+  }
+  function onPointerUp(e: PointerEvent) {
+    if (e.pressure > 0) lastPointerPressure = e.pressure;
+  }
+
   onMount(() => {
     if (!canvasEl) return;
     ctx = canvasEl.getContext('2d');
@@ -997,6 +1152,19 @@
         eraserDown = false;
         eraserPos = null;
         canvasEl.style.cursor = 'crosshair';
+      }
+      // Sync brush stroke color to shaper when switching to shaper
+      if (s.current === 'shaper') {
+        const bc = brushStore.getState();
+        const bcColor = bc.brushStyle === 'marker' ? bc.markerColor
+          : bc.brushStyle === 'solid' ? bc.solidColor
+          : bc.texturedColor;
+        const sc = shaperStore.getState();
+        if (sc.style === 'smooth') {
+          shaperStore.setState({ smoothStrokeColor: { ...bcColor } });
+        } else {
+          shaperStore.setState({ roughStrokeColor: { ...bcColor } });
+        }
       }
       staticDirty = true;
       scheduleRedraw();
@@ -1015,6 +1183,9 @@
     onmouseup={onMouseUp}
     onmouseleave={onMouseLeave}
     onmouseenter={onMouseEnter}
+    onpointerdown={onPointerDown}
+    onpointermove={onPointerMove}
+    onpointerup={onPointerUp}
     onwheel={onWheel}
     oncontextmenu={onContextMenu}
     onkeydown={onKeyDown}

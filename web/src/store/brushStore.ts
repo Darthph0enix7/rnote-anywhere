@@ -8,6 +8,12 @@ export interface BrushConfig {
   brushStyle: BrushStyleKind;
   builderType: BuilderType;
 
+  // Pressure input
+  pressureEnabled: boolean;
+  pressureMin: number;
+  pressureMax: number;
+  pressureSensitivity: number;
+
   // Marker options (wraps SmoothOptions with Const pressure, 12px default)
   markerWidth: number;
   markerColor: Color;
@@ -40,7 +46,7 @@ function createBrushStore() {
     builderType: 'modeled',
 
     markerWidth: 12,
-    markerColor: { r: 0, g: 0, b: 0, a: 1 },
+    markerColor: { r: 0, g: 0, b: 0, a: 0.5 },
     markerPressureCurve: 'const',
 
     solidWidth: 2,
@@ -54,6 +60,10 @@ function createBrushStore() {
     texturedDensity: 5,
     texturedDistribution: 'Normal',
     texturedPressureCurve: 'linear',
+    pressureEnabled: false,
+    pressureMin: 0.2,
+    pressureMax: 1.0,
+    pressureSensitivity: 1.0,
     texturedSeed: null,
   }));
 }
