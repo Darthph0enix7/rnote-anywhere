@@ -129,6 +129,19 @@ function shapeBounds(shape: Record<string, unknown>): Aabb {
     const rx = e.radii[0], ry = e.radii[1];
     return { mins: { x: cx - rx, y: cy - ry }, maxs: { x: cx + rx, y: cy + ry } };
   }
+  if ('grid' in shape) {
+    const g = shape.grid as { cell_half_extents: [number, number]; rows: number; cols: number; col_sign?: number; row_sign?: number; transform: { affine: number[] } };
+    const aff = g.transform.affine;
+    const hx = g.cell_half_extents[0], hy = g.cell_half_extents[1];
+    const cSign = g.col_sign ?? 1;
+    const rSign = g.row_sign ?? 1;
+    const ox = aff[6], oy = aff[7];
+    const left = (cSign > 0) ? -hx : -hx - (g.cols - 1) * hx * 2;
+    const top = (rSign > 0) ? -hy : -hy - (g.rows - 1) * hy * 2;
+    const w = g.cols * hx * 2, h = g.rows * hy * 2;
+    const minX = ox + left, minY = oy + top;
+    return { mins: { x: minX, y: minY }, maxs: { x: minX + w, y: minY + h } };
+  }
   if ('quadbez' in shape) {
     const q = shape.quadbez as { start: [number, number]; cp: [number, number]; end: [number, number] };
     return { mins: { x: Math.min(q.start[0], q.cp[0], q.end[0]), y: Math.min(q.start[1], q.cp[1], q.end[1]) }, maxs: { x: Math.max(q.start[0], q.cp[0], q.end[0]), y: Math.max(q.start[1], q.cp[1], q.end[1]) } };

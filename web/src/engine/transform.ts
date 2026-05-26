@@ -66,7 +66,7 @@ function translateShapeStroke(ss: Record<string, unknown>, dx: number, dy: numbe
   const shape = ss.shape as Record<string, unknown> | undefined;
   if (!shape) return;
 
-  const tag = Object.keys(shape).find((k) => k !== 'affine' && k !== 'cuboid' && k !== 'half_extents' && k !== 'radii' && k !== 'transform');
+  const tag = Object.keys(shape).find((k) => k !== 'affine' && k !== 'cuboid' && k !== 'half_extents' && k !== 'cell_half_extents' && k !== 'radii' && k !== 'transform' && k !== 'rows' && k !== 'cols');
   if (!tag) return;
 
   if (tag === 'line') {
@@ -80,6 +80,11 @@ function translateShapeStroke(ss: Record<string, unknown>, dx: number, dy: numbe
   } else if (tag === 'rect' || tag === 'ellipse') {
     const s = shape[tag] as Record<string, unknown> | undefined;
     const t = s?.transform as Record<string, unknown> | undefined;
+    const aff = t?.affine as number[] | undefined;
+    if (aff) { aff[6] = (aff[6] || 0) + dx; aff[7] = (aff[7] || 0) + dy; }
+  } else if (tag === 'grid') {
+    const g = shape.grid as Record<string, unknown> | undefined;
+    const t = g?.transform as Record<string, unknown> | undefined;
     const aff = t?.affine as number[] | undefined;
     if (aff) { aff[6] = (aff[6] || 0) + dx; aff[7] = (aff[7] || 0) + dy; }
   } else if (tag === 'quadbez') {
@@ -152,7 +157,7 @@ function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, p
   const shape = ss.shape as Record<string, unknown> | undefined;
   if (!shape) return;
 
-  const tag = Object.keys(shape).find((k) => k !== 'affine' && k !== 'cuboid' && k !== 'half_extents' && k !== 'radii' && k !== 'transform');
+  const tag = Object.keys(shape).find((k) => k !== 'affine' && k !== 'cuboid' && k !== 'half_extents' && k !== 'cell_half_extents' && k !== 'radii' && k !== 'transform' && k !== 'rows' && k !== 'cols');
   if (!tag) return;
 
   if (tag === 'line') {
@@ -181,6 +186,15 @@ function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, p
     }
     const radii = e?.radii as number[] | undefined;
     if (radii) { radii[0] *= sx; radii[1] *= sy; }
+  } else if (tag === 'grid') {
+    const g = shape.grid as unknown as Record<string, unknown> | undefined;
+    const aff = (g as any)?.transform?.affine as number[] | undefined;
+    if (aff) {
+      aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
+      aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
+    }
+    const he = (g as any)?.cell_half_extents as number[] | undefined;
+    if (he) { he[0] *= sx; he[1] *= sy; }
   } else if (tag === 'quadbez') {
     const q = shape.quadbez as Record<string, unknown> | undefined;
     if (q?.start && Array.isArray(q.start)) { const [x, y] = q.start as number[]; q.start[0] = pivotX + (x - pivotX) * sx; q.start[1] = pivotY + (y - pivotY) * sy; }
@@ -268,7 +282,7 @@ function rotateShapeStroke(ss: Record<string, unknown>, angle: number, cx: numbe
   const shape = ss.shape as Record<string, unknown> | undefined;
   if (!shape) return;
 
-  const tag = Object.keys(shape).find((k) => k !== 'affine' && k !== 'cuboid' && k !== 'half_extents' && k !== 'radii' && k !== 'transform');
+  const tag = Object.keys(shape).find((k) => k !== 'affine' && k !== 'cuboid' && k !== 'half_extents' && k !== 'cell_half_extents' && k !== 'radii' && k !== 'transform' && k !== 'rows' && k !== 'cols');
   if (!tag) return;
 
   if (tag === 'line') {
@@ -284,6 +298,9 @@ function rotateShapeStroke(ss: Record<string, unknown>, angle: number, cx: numbe
     if (aff) composeRotationAffine(aff, angle, cx, cy);
   } else if (tag === 'ellipse') {
     const aff = ((shape.ellipse as any)?.transform?.affine) as number[] | undefined;
+    if (aff) composeRotationAffine(aff, angle, cx, cy);
+  } else if (tag === 'grid') {
+    const aff = ((shape.grid as any)?.transform?.affine) as number[] | undefined;
     if (aff) composeRotationAffine(aff, angle, cx, cy);
   } else if (tag === 'quadbez') {
     const q = shape.quadbez as Record<string, unknown> | undefined;

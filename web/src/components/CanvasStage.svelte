@@ -23,7 +23,7 @@
   import type { PenPath, StrokeLayer } from '@/types/rnote';
   import type { Shape } from '@/types/rnote';
   import { shaperStore } from '@/store/shaperStore';
-  import { LineBuilder, ArrowBuilder, RectangleBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
+  import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
   import type { ConstraintConfig } from '@/engine/constraints';
   import { snapToConstraints } from '@/engine/constraints';
 
@@ -482,6 +482,7 @@
       case 'line': shaperBuilder = new LineBuilder(); break;
       case 'arrow': shaperBuilder = new ArrowBuilder(); break;
       case 'rectangle': shaperBuilder = new RectangleBuilder(); break;
+      case 'grid': shaperBuilder = new GridBuilder(); break;
       default: shaperBuilder = new LineBuilder(); // fallback
     }
 
@@ -690,6 +691,26 @@
     }
 
     if (e.button === 0 && toolStore.getState().current === 'shaper') {
+      // If shaper is active and waiting for grid commit (phase 2), finalize on second click
+      if (shaperActive && shaperBuilder && shaperStart && shaperBuilder.wantsCommit) {
+        shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(false));
+        const shape = shaperBuilder.build(shaperStart, shaperCurrent);
+        const styleData = buildStyleData();
+        documentStore.getState().recordHistory();
+        documentStore.getState().insertStroke(
+          { shapestroke: { shape, style: styleData } },
+          { user_layer: 0 },
+        );
+        staticDirty = true;
+        shaperBuilder = null;
+        shaperActive = false;
+        shaperStart = null;
+        shaperCurrent = null;
+        shaperShape = null;
+        shaperPreviewSeed = 1;
+        scheduleRedraw();
+        return;
+      }
       startShaper(docPos, e.ctrlKey || e.metaKey);
       return;
     }
@@ -761,6 +782,16 @@
 
     if (!isDragging && toolStore.getState().current === 'brush') {
       canvasEl.style.cursor = 'crosshair';
+      return;
+    }
+
+    // Phase-2 shaper (grid): update preview by tracking cursor even when not dragging
+    if (!isDragging && shaperActive && shaperBuilder && shaperStart) {
+      const docPos = screenToDoc(canvasScreenPos(e));
+      shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(false));
+      shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+      canvasEl.style.cursor = 'crosshair';
+      scheduleRedraw();
       return;
     }
 
@@ -985,6 +1016,17 @@
     if (shaperActive && shaperBuilder && shaperStart && shaperCurrent) {
       const docPos = screenToDoc(canvasScreenPos(e));
       shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(e.ctrlKey || e.metaKey));
+
+      // Two-phase support: GridBuilder phase 1 doesn't commit yet
+      if (shaperBuilder.wantsCommit === false && shaperBuilder.onPhaseComplete) {
+        shaperBuilder.onPhaseComplete(shaperStart, shaperCurrent);
+        // Keep preview visible: show initial 1×1 grid (same as cell rect)
+        shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+        staticDirty = true;
+        scheduleRedraw();
+        return;
+      }
+
       const shape = shaperBuilder.build(shaperStart, shaperCurrent);
       const styleData = buildStyleData();
       documentStore.getState().recordHistory();

@@ -58,6 +58,15 @@ export interface Rectangle {
   transform: Transform;
 }
 
+export interface Grid {
+  cell_half_extents: [number, number];
+  rows: number;
+  cols: number;
+  col_sign?: 1 | -1;
+  row_sign?: 1 | -1;
+  transform: Transform;
+}
+
 export interface Ellipse {
   radii: [number, number];
   transform: Transform;
@@ -88,6 +97,7 @@ export type Shape =
   | { line: Line }
   | { arrow: Arrow }
   | { rect: Rectangle }
+  | { grid: Grid }
   | { ellipse: Ellipse }
   | { quadbez: QuadraticBezier }
   | { cubbez: CubicBezier }

@@ -184,6 +184,30 @@ function shapeBounds(shape: Shape): Aabb {
       maxs: { x: cx + maxD, y: cy + maxD },
     });
   }
+  if ('grid' in shape) {
+    const g = shape.grid;
+    const aff = g.transform.affine;
+    const hx = g.cell_half_extents[0];
+    const hy = g.cell_half_extents[1];
+    const cSign = g.col_sign ?? 1;
+    const rSign = g.row_sign ?? 1;
+    const localW = g.cols * hx * 2;
+    const localH = g.rows * hy * 2;
+    const left = (cSign > 0) ? -hx : -hx - (g.cols - 1) * hx * 2;
+    const top = (rSign > 0) ? -hy : -hy - (g.rows - 1) * hy * 2;
+    const corners = [
+      { x: aff[0] * left + aff[1] * top + aff[6], y: aff[3] * left + aff[4] * top + aff[7] },
+      { x: aff[0] * (left + localW) + aff[1] * top + aff[6], y: aff[3] * (left + localW) + aff[4] * top + aff[7] },
+      { x: aff[0] * (left + localW) + aff[1] * (top + localH) + aff[6], y: aff[3] * (left + localW) + aff[4] * (top + localH) + aff[7] },
+      { x: aff[0] * left + aff[1] * (top + localH) + aff[6], y: aff[3] * left + aff[4] * (top + localH) + aff[7] },
+    ];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const c of corners) {
+      if (c.x < minX) minX = c.x; if (c.y < minY) minY = c.y;
+      if (c.x > maxX) maxX = c.x; if (c.y > maxY) maxY = c.y;
+    }
+    return ensureBounds({ mins: { x: minX, y: minY }, maxs: { x: maxX, y: maxY } });
+  }
   if ('quadbez' in shape) {
     const q = shape.quadbez;
     return ensureBounds({

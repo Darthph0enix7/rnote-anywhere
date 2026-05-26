@@ -183,6 +183,79 @@ function drawSmoothRect(
   ctx.restore();
 }
 
+/** Helper: draw a single cell (used by grid renderer). Avoids redundant save/restore. */
+function drawSmoothRectCell(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  strokeW: number, strokeColor: Color,
+  lineStyle: LineStyle, lineCap: LineCap,
+  fillColor: Color,
+) {
+  if (fillColor.a > 0.002) {
+    ctx.fillStyle = rgba(fillColor);
+    ctx.fillRect(x, y, w, h);
+  }
+  if (strokeColor.a > 0.002 && strokeW > 0.01) {
+    ctx.strokeStyle = rgba(strokeColor);
+    ctx.lineWidth = strokeW;
+    ctx.lineJoin = lineCap === 'rounded' ? 'round' : 'miter';
+    ctx.lineCap = lineStyle === 'dotted' ? 'round' : (lineCap === 'rounded' ? 'round' : 'butt');
+    ctx.setLineDash(getDashPattern(lineStyle, strokeW));
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+  }
+}
+
+/** Helper: draw a single rough cell. */
+function drawRoughRectCell(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  opts: RoughShapeOptions,
+) {
+  if (w < 0.1 || h < 0.1) return;
+  const key = pathCacheKey(opts, x, y, w, h);
+  let svgPaths = pathCache.get(key);
+
+  if (!svgPaths) {
+    const rc = rough.generator({
+      options: {
+        roughness: 1, bowing: 1, strokeWidth: opts.strokeWidth, seed: opts.seed ?? 1,
+        disableMultiStroke: true, disableMultiStrokeFill: true,
+      },
+    });
+    const drawOpts: Record<string, unknown> = {};
+    if (opts.strokeColor.a > 0.002 && opts.strokeWidth > 0.01) {
+      drawOpts.stroke = rgba(opts.strokeColor);
+      drawOpts.strokeWidth = opts.strokeWidth;
+    }
+    if (opts.fillColor.a > 0.002) {
+      drawOpts.fill = rgba(opts.fillColor);
+      drawOpts.fillStyle = roughFillStyle(opts.fillStyle);
+      drawOpts.hachureAngle = opts.hachureAngle;
+    }
+    if (opts.fillStyle === 'dots' && opts.fillColor.a > 0.002) {
+      svgPaths = rc.toPaths(
+        rc.rectangle(x, y, w, h, { stroke: rgba(opts.strokeColor), strokeWidth: opts.strokeWidth }),
+      ) as RoughPathData;
+    } else {
+      svgPaths = rc.toPaths(rc.rectangle(x, y, w, h, drawOpts)) as RoughPathData;
+    }
+    if (pathCache.size >= PATH_CACHE_MAX) pathCache.delete(pathCache.keys().next().value!);
+    pathCache.set(key, svgPaths);
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  for (const p of svgPaths) { if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(new Path2D(p.d)); } }
+  if (opts.fillStyle === 'dots' && opts.fillColor.a > 0.002) {
+    drawDotsFill(ctx, x, y, w, h, opts);
+  }
+  for (const p of svgPaths) { if (p.stroke) { ctx.strokeStyle = p.stroke; ctx.lineWidth = opts.strokeWidth * 1.8; ctx.stroke(new Path2D(p.d)); } }
+  ctx.restore();
+}
+
 // ── Rough rectangle ─────────────────────────────────────────────────────────
 
 function drawRoughRect(
@@ -297,6 +370,25 @@ export function renderShapeStroke(
     ctx.transform(affine[0], affine[3], affine[1], affine[4], affine[6], affine[7]);
     drawSmoothRect(ctx, -hx, -hy, hx * 2, hy * 2, opts.strokeWidth, opts.strokeColor, opts.lineStyle, opts.lineCap, opts.fillColor);
     ctx.restore();
+  } else if ('grid' in shape) {
+    const g = shape.grid;
+    const aff = g.transform.affine;
+    const hx = g.cell_half_extents[0];
+    const hy = g.cell_half_extents[1];
+    const w = hx * 2, h = hy * 2;
+    const cSign = g.col_sign ?? 1;
+    const rSign = g.row_sign ?? 1;
+    ctx.save();
+    ctx.transform(aff[0], aff[3], aff[1], aff[4], aff[6], aff[7]);
+    for (let r = 0; r < g.rows; r++) {
+      for (let c = 0; c < g.cols; c++) {
+        const lx = c * cSign * w - hx;
+        const ly = r * rSign * h - hy;
+        drawSmoothRectCell(ctx, lx, ly, w, h,
+          opts.strokeWidth, opts.strokeColor, opts.lineStyle, opts.lineCap, opts.fillColor);
+      }
+    }
+    ctx.restore();
   }
 }
 
@@ -314,6 +406,24 @@ export function renderShapeStrokeRough(
     ctx.save();
     ctx.transform(affine[0], affine[3], affine[1], affine[4], affine[6], affine[7]);
     drawRoughRect(ctx, -hx, -hy, hx * 2, hy * 2, opts, isPreview);
+    ctx.restore();
+  } else if ('grid' in shape) {
+    const g = shape.grid;
+    const aff = g.transform.affine;
+    const hx = g.cell_half_extents[0];
+    const hy = g.cell_half_extents[1];
+    const w = hx * 2, hh = hy * 2;
+    const cSign = g.col_sign ?? 1;
+    const rSign = g.row_sign ?? 1;
+    ctx.save();
+    ctx.transform(aff[0], aff[3], aff[1], aff[4], aff[6], aff[7]);
+    for (let r = 0; r < g.rows; r++) {
+      for (let c = 0; c < g.cols; c++) {
+        const lx = c * cSign * w - hx;
+        const ly = r * rSign * hh - hy;
+        drawRoughRectCell(ctx, lx, ly, w, hh, opts);
+      }
+    }
     ctx.restore();
   } else if ('line' in shape) {
     const l = shape.line;
