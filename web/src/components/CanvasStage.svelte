@@ -17,13 +17,13 @@
   import { renderBrushStroke, type BrushStrokeData } from '@/renderers/BrushStrokeRenderer';
   import { drawBackground, drawDocumentBorders } from '@/renderers/BackgroundRenderer';
   import { renderStrokes } from '@/renderers/StrokeRenderer';
-  import { renderShapeStroke, type SmoothShapeOptions } from '@/renderers/ShapeStrokeRenderer';
+  import { renderShapeStroke, renderShapeStrokeRough, type SmoothShapeOptions, type RoughShapeOptions } from '@/renderers/ShapeStrokeRenderer';
   import type { Document } from '@/types/engine';
   import type { Aabb, Vec2 } from '@/utils/geometry';
   import type { PenPath, StrokeLayer } from '@/types/rnote';
   import type { Shape } from '@/types/rnote';
   import { shaperStore } from '@/store/shaperStore';
-  import { LineBuilder, ArrowBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
+  import { LineBuilder, ArrowBuilder, RectangleBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
   import type { ConstraintConfig } from '@/engine/constraints';
   import { snapToConstraints } from '@/engine/constraints';
 
@@ -82,6 +82,7 @@
   let shaperStart: Vec2 | null = null;
   let shaperCurrent: Vec2 | null = null;
   let shaperShape: Shape | null = null;
+  let shaperPreviewSeed: number = 1;
 
   // ── Selection preview (drawn inside renderDocument, under camera transform) ─
   let selPoints: Vec2[] = [];
@@ -177,6 +178,8 @@
         const isMarkerLayer = brushLayer === 'highlighter';
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+        ctx.fillStyle = '#f6f5f4';
+        ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
         ctx.drawImage(staticBgCanvas, 0, 0);
 
         if (isMarkerLayer) {
@@ -265,7 +268,12 @@
       ctx.save();
       ctx.translate(-cam.offset.x, -cam.offset.y);
       ctx.scale(cam.zoom, cam.zoom);
-      renderShapeStroke(ctx, shaperShape, getSmoothOpts());
+      const sc = shaperStore.getState();
+      if (sc.style === 'rough') {
+        renderShapeStrokeRough(ctx, shaperShape, getRoughOpts(), true);
+      } else {
+        renderShapeStroke(ctx, shaperShape, getSmoothOpts());
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -334,13 +342,38 @@
     return {
       strokeWidth: sc.smoothStrokeWidth,
       strokeColor: sc.smoothStrokeColor,
+      fillColor: sc.smoothFillColor,
       lineStyle: sc.smoothLineStyle,
       lineCap: sc.smoothLineCap,
     };
   }
 
+  function getRoughOpts(): RoughShapeOptions {
+    const sc = shaperStore.getState();
+    return {
+      strokeWidth: sc.roughStrokeWidth,
+      strokeColor: sc.roughStrokeColor,
+      fillColor: sc.roughFillColor,
+      fillStyle: sc.roughFillStyle,
+      hachureAngle: sc.roughHachureAngle,
+      seed: shaperPreviewSeed,
+    };
+  }
+
   function buildStyleData(): Record<string, unknown> {
     const sc = shaperStore.getState();
+    if (sc.style === 'rough') {
+      return {
+        rough: {
+          stroke_width: sc.roughStrokeWidth,
+          stroke_color: sc.roughStrokeColor,
+          fill_color: sc.roughFillColor,
+          fill_style: sc.roughFillStyle,
+          hachure_angle: sc.roughHachureAngle,
+          seed: shaperPreviewSeed,
+        },
+      };
+    }
     return {
       smooth: {
         stroke_width: sc.smoothStrokeWidth,
@@ -448,11 +481,13 @@
     switch (sc.builderType) {
       case 'line': shaperBuilder = new LineBuilder(); break;
       case 'arrow': shaperBuilder = new ArrowBuilder(); break;
+      case 'rectangle': shaperBuilder = new RectangleBuilder(); break;
       default: shaperBuilder = new LineBuilder(); // fallback
     }
 
     shaperActive = true;
     shaperShape = null;
+    shaperPreviewSeed = Math.floor(Math.random() * 4294967296);
     isDragging = true;
     dragButton = 0;
     staticDirty = true;
@@ -667,15 +702,16 @@
       const bounds = state.bounds;
       if (bounds) {
         const handle = hitTestHandle(docPos, bounds, cameraStore.getState().zoom);
-        if (handle) {
-          manip = {
-            type: handle === 'rotate' ? 'rotate' : 'resize',
-            handle,
-            startDocPos: docPos,
-            startBounds: bounds,
-            startExtents: { x: bounds.maxs.x - bounds.mins.x, y: bounds.maxs.y - bounds.mins.y },
-            lastApplied: { x: 1, y: 1 },
-          };
+    if (handle) {
+      const isRotate = handle === 'rotate';
+      manip = {
+        type: isRotate ? 'rotate' : 'resize',
+        handle,
+        startDocPos: docPos,
+        startBounds: bounds,
+        startExtents: { x: bounds.maxs.x - bounds.mins.x, y: bounds.maxs.y - bounds.mins.y },
+        lastApplied: { x: isRotate ? 0 : 1, y: isRotate ? 0 : 1 },
+      };
           isDragging = true;
           dragButton = 0;
           return;
@@ -962,6 +998,7 @@
       shaperStart = null;
       shaperCurrent = null;
       shaperShape = null;
+      shaperPreviewSeed = 1;
       scheduleRedraw();
       return;
     }
@@ -1082,6 +1119,7 @@
       shaperStart = null;
       shaperCurrent = null;
       shaperShape = null;
+      shaperPreviewSeed = 1;
     }
     isDragging = false;
     eraserActive = false;

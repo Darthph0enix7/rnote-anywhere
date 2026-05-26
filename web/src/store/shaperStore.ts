@@ -76,7 +76,7 @@ function createShaperStore() {
     smoothLineStyle: 'solid',
     smoothLineCap: 'straight',
 
-    roughStrokeWidth: 2.4,
+    roughStrokeWidth: 3,
     roughStrokeColor: { r: 0, g: 0, b: 0, a: 1 },
     roughFillColor: { r: 1, g: 1, b: 1, a: 0 },
     roughFillStyle: 'hachure',

@@ -98,6 +98,23 @@ function ensureBounds(bounds: Aabb): Aabb {
   return bounds;
 }
 
+/** AABB of an axis-aligned rect after applying a full 3×3 affine. */
+function affineRectBounds(aff: number[], hx: number, hy: number): Aabb {
+  const a0 = aff[0]!, a1 = aff[1]!, a3 = aff[3]!, a4 = aff[4]!, cx = aff[6]!, cy = aff[7]!;
+  const corners = [
+    { x: a0 * -hx + a1 * -hy + cx, y: a3 * -hx + a4 * -hy + cy },
+    { x: a0 *  hx + a1 * -hy + cx, y: a3 *  hx + a4 * -hy + cy },
+    { x: a0 *  hx + a1 *  hy + cx, y: a3 *  hx + a4 *  hy + cy },
+    { x: a0 * -hx + a1 *  hy + cx, y: a3 * -hx + a4 *  hy + cy },
+  ];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const c of corners) {
+    if (c.x < minX) minX = c.x; if (c.y < minY) minY = c.y;
+    if (c.x > maxX) maxX = c.x; if (c.y > maxY) maxY = c.y;
+  }
+  return ensureBounds({ mins: { x: minX, y: minY }, maxs: { x: maxX, y: maxY } });
+}
+
 function penPathBounds(path: PenPath): Aabb {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 
@@ -150,19 +167,22 @@ function shapeBounds(shape: Shape): Aabb {
   }
   if ('rect' in shape) {
     const r = shape.rect;
-    const cx = r.transform.affine[6];
-    const cy = r.transform.affine[7];
     const hx = r.cuboid.half_extents[0];
     const hy = r.cuboid.half_extents[1];
-    return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
+    return affineRectBounds(r.transform.affine, hx, hy);
   }
   if ('ellipse' in shape) {
     const e = shape.ellipse;
-    const cx = e.transform.affine[6];
-    const cy = e.transform.affine[7];
-    const rx = e.radii[0];
-    const ry = e.radii[1];
-    return ensureBounds({ mins: { x: cx - rx, y: cy - ry }, maxs: { x: cx + rx, y: cy + ry } });
+    const aff = e.transform.affine;
+    const rx = Math.abs(e.radii[0]);
+    const ry = Math.abs(e.radii[1]);
+    const cx = aff[6], cy = aff[7];
+    const maxD = Math.sqrt((aff[0] * rx) ** 2 + (aff[1] * ry) ** 2)
+               + Math.sqrt((aff[3] * rx) ** 2 + (aff[4] * ry) ** 2);
+    return ensureBounds({
+      mins: { x: cx - maxD, y: cy - maxD },
+      maxs: { x: cx + maxD, y: cy + maxD },
+    });
   }
   if ('quadbez' in shape) {
     const q = shape.quadbez;
@@ -216,9 +236,8 @@ export function computeStrokeBounds(data: StrokeData): Aabb {
     const ts = data.textstroke as Record<string, unknown>;
     const trans = ts.transform as Record<string, unknown> | undefined;
     const aff = trans?.affine as number[] | undefined;
-    const x: number = (aff?.[6] as number | undefined) ?? 0;
-    const y: number = (aff?.[7] as number | undefined) ?? 0;
-    return ensureBounds({ mins: { x, y }, maxs: { x: x + 200, y: y + 40 } });
+    if (aff) return affineRectBounds(aff, 100, 20);
+    return ensureBounds({ mins: { x: 0, y: 0 }, maxs: { x: 200, y: 40 } });
   }
   if (data.bitmapimage) {
     const bi = data.bitmapimage as Record<string, unknown>;
@@ -227,11 +246,8 @@ export function computeStrokeBounds(data: StrokeData): Aabb {
     const aff = trans?.affine as number[] | undefined;
     const cub = rect?.cuboid as Record<string, unknown> | undefined;
     const he = cub?.half_extents as number[] | undefined;
-    const cx: number = (aff?.[6] as number | undefined) ?? 0;
-    const cy: number = (aff?.[7] as number | undefined) ?? 0;
     let hx: number = (he?.[0] as number | undefined) ?? 0;
     let hy: number = (he?.[1] as number | undefined) ?? 0;
-    // Fallback to pixel dimensions if half_extents is 0
     if (hx < 0.5 || hy < 0.5) {
       const ref = bi._imgRef as string | undefined;
       if (ref) {
@@ -242,7 +258,11 @@ export function computeStrokeBounds(data: StrokeData): Aabb {
         if (img) { if (hx < 0.5) hx = ((img.pixel_width as number) ?? 0) / 2; if (hy < 0.5) hy = ((img.pixel_height as number) ?? 0) / 2; }
       }
     }
-    return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
+    if (aff && hx > 0 && hy > 0) return affineRectBounds(aff, hx, hy);
+    return ensureBounds({
+      mins: { x: (aff?.[6] as number ?? 0) - hx, y: (aff?.[7] as number ?? 0) - hy },
+      maxs: { x: (aff?.[6] as number ?? 0) + hx, y: (aff?.[7] as number ?? 0) + hy },
+    });
   }
   if (data.vectorimage) {
     const vi = data.vectorimage as Record<string, unknown>;
@@ -251,11 +271,8 @@ export function computeStrokeBounds(data: StrokeData): Aabb {
     const aff = trans?.affine as number[] | undefined;
     const cub = rect?.cuboid as Record<string, unknown> | undefined;
     const he = cub?.half_extents as number[] | undefined;
-    const cx: number = (aff?.[6] as number | undefined) ?? 0;
-    const cy: number = (aff?.[7] as number | undefined) ?? 0;
     let hx: number = (he?.[0] as number | undefined) ?? 0;
     let hy: number = (he?.[1] as number | undefined) ?? 0;
-    // Fallback to intrinsic_size if half_extents is 0
     if (hx < 0.5 || hy < 0.5) {
       const ref = vi._imgRef as string | undefined;
       if (ref) {
@@ -266,7 +283,11 @@ export function computeStrokeBounds(data: StrokeData): Aabb {
         if (isz) { if (hx < 0.5) hx = (isz[0] ?? 0) / 2; if (hy < 0.5) hy = (isz[1] ?? 0) / 2; }
       }
     }
-    return ensureBounds({ mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } });
+    if (aff && hx > 0 && hy > 0) return affineRectBounds(aff, hx, hy);
+    return ensureBounds({
+      mins: { x: (aff?.[6] as number ?? 0) - hx, y: (aff?.[7] as number ?? 0) - hy },
+      maxs: { x: (aff?.[6] as number ?? 0) + hx, y: (aff?.[7] as number ?? 0) + hy },
+    });
   }
   return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
 }

@@ -1,7 +1,97 @@
-import type { Shape, Color, LineStyle, LineCap } from '@/types/rnote';
+import type { Shape, Color, LineStyle, LineCap, FillStyle } from '@/types/rnote';
+import rough from 'roughjs';
+
+// ═══ Rough SVG path cache ══════════════════════════════════════════════════════
+
+type RoughPathData = Array<{ d: string; stroke?: string; fill?: string }>;
+const pathCache = new Map<string, RoughPathData>();
+const PATH_CACHE_MAX = 300;
+
+function pathCacheKey(opts: RoughShapeOptions, x: number, y: number, w: number, h: number): string {
+  return `${opts.seed ?? 1}|${x}|${y}|${w}|${h}|${opts.fillStyle}|${opts.hachureAngle.toFixed(1)}|${opts.strokeWidth.toFixed(1)}|${Math.round(opts.strokeColor.r * 255)}_${Math.round(opts.strokeColor.g * 255)}_${Math.round(opts.strokeColor.b * 255)}_${opts.strokeColor.a.toFixed(2)}|${Math.round(opts.fillColor.r * 255)}_${Math.round(opts.fillColor.g * 255)}_${Math.round(opts.fillColor.b * 255)}_${opts.fillColor.a.toFixed(2)}`;
+}
+
+// ── Stable dot fill anchored to shape (frozen on draw) ──────────────────────
+// Dot positions are relative to the shape origin, so they move and scale with
+// the shape like an image texture. Grid cells are 0‑based local indices for
+// deterministic hash stability.
+
+function mulberry32(seed: number): () => number {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2d(seed: number, x: number, y: number): number {
+  let h = (seed + x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function drawDotsFill(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  opts: RoughShapeOptions,
+) {
+  const gap = Math.max(4, opts.strokeWidth * 4);
+  const spacing = gap * 1.1;
+  const baseRadius = Math.max(1, opts.strokeWidth * 0.55);
+  const radiusJitter = baseRadius * 0.1;
+  const maxRadius = baseRadius + radiusJitter;
+  const jitterRadius = Math.max(0, (spacing - 2 * maxRadius) * 0.35);
+
+  const firstCol = 0;
+  const lastCol = Math.ceil(w / spacing);
+  const firstRow = 0;
+  const lastRow = Math.ceil(h / spacing);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = rgba(opts.fillColor);
+
+  for (let col = firstCol; col <= lastCol; col++) {
+    for (let row = firstRow; row <= lastRow; row++) {
+      const h = hash2d((opts.seed ?? 1) * 2654435761, col, row);
+      const rng = mulberry32(h);
+
+      const jitterAngle = rng() * Math.PI * 2;
+      const jitterDist = rng() * jitterRadius;
+      const cx = x + col * spacing + spacing / 2 + Math.cos(jitterAngle) * jitterDist;
+      const cy = y + row * spacing + spacing / 2 + Math.sin(jitterAngle) * jitterDist;
+      if (cx < x || cx > x + w || cy < y || cy > y + h) continue;
+
+      const radius = baseRadius + (rng() - 0.5) * 2 * radiusJitter;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ── Shared helpers ──────────────────────────────────────────────────────────
 
 function rgba(c: Color): string {
   return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})`;
+}
+
+function roughFillStyle(style: FillStyle): string {
+  switch (style) {
+    case 'solid': return 'solid';
+    case 'hachure': return 'hachure';
+    case 'zig_zag': return 'zigzag';
+    case 'zig_zag_line': return 'zigzag-line';
+    case 'crosshatch': return 'cross-hatch';
+    case 'dots': return 'dots';
+    case 'dashed': return 'dashed';
+    default: return 'hachure';
+  }
 }
 
 function getDashPattern(style: LineStyle, strokeWidth: number): number[] {
@@ -22,13 +112,10 @@ function drawLine(
   color: Color, strokeWidth: number,
   lineStyle: LineStyle, lineCap: LineCap,
 ) {
-  const alpha = color.a;
-  if (alpha < 0.002) return;
-
+  if (color.a < 0.002) return;
   ctx.save();
   ctx.strokeStyle = rgba(color);
   ctx.lineWidth = strokeWidth;
-  // Dotted needs round caps to render visible dots
   ctx.lineCap = lineStyle === 'dotted' ? 'round' : (lineCap === 'rounded' ? 'round' : 'butt');
   ctx.lineJoin = 'round';
   ctx.setLineDash(getDashPattern(lineStyle, strokeWidth));
@@ -46,23 +133,16 @@ function drawArrowHead(
   color: Color, strokeWidth: number,
   lineStyle: LineStyle, lineCap: LineCap,
 ) {
-  const alpha = color.a;
-  if (alpha < 0.002) return;
-
-  const dx = tipX - startX;
-  const dy = tipY - startY;
+  if (color.a < 0.002) return;
+  const dx = tipX - startX, dy = tipY - startY;
   const shaftLen = Math.sqrt(dx * dx + dy * dy);
   if (shaftLen < 0.01) return;
 
-  const ux = dx / shaftLen;
-  const uy = dy / shaftLen;
-
+  const ux = dx / shaftLen, uy = dy / shaftLen;
   const armAngle = Math.PI / 5.5;
   const headLength = Math.max(strokeWidth * 8, 24);
-  const cosA = Math.cos(armAngle);
-  const sinA = Math.sin(armAngle);
+  const cosA = Math.cos(armAngle), sinA = Math.sin(armAngle);
 
-  // Arm directions, rotated ±armAngle from reverse shaft direction
   const revX = -ux, revY = -uy;
   const leftDirX = revX * cosA - revY * sinA;
   const leftDirY = revX * sinA + revY * cosA;
@@ -74,20 +154,128 @@ function drawArrowHead(
   const rightEndX = tipX + rightDirX * headLength;
   const rightEndY = tipY + rightDirY * headLength;
 
-  // Shaft: start to tip (arms drawn on top, no gap)
   drawLine(ctx, startX, startY, tipX, tipY, color, strokeWidth, lineStyle, lineCap);
-
-  // Arrow head: two styled strokes from tip outward
   drawLine(ctx, tipX, tipY, leftEndX, leftEndY, color, strokeWidth, lineStyle, lineCap);
   drawLine(ctx, tipX, tipY, rightEndX, rightEndY, color, strokeWidth, lineStyle, lineCap);
 }
 
+function drawSmoothRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  strokeW: number, strokeColor: Color,
+  lineStyle: LineStyle, lineCap: LineCap,
+  fillColor: Color,
+) {
+  ctx.save();
+  if (fillColor.a > 0.002) {
+    ctx.fillStyle = rgba(fillColor);
+    ctx.fillRect(x, y, w, h);
+  }
+  if (strokeColor.a > 0.002 && strokeW > 0.01) {
+    ctx.strokeStyle = rgba(strokeColor);
+    ctx.lineWidth = strokeW;
+    ctx.lineJoin = lineCap === 'rounded' ? 'round' : 'miter';
+    ctx.lineCap = lineStyle === 'dotted' ? 'round' : (lineCap === 'rounded' ? 'round' : 'butt');
+    ctx.setLineDash(getDashPattern(lineStyle, strokeW));
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+// ── Rough rectangle ─────────────────────────────────────────────────────────
+
+function drawRoughRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  opts: RoughShapeOptions,
+  isPreview = false,
+) {
+  if (w < 0.1 || h < 0.1) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  const kx = isPreview ? Math.round(x * 2) / 2 : x;
+  const ky = isPreview ? Math.round(y * 2) / 2 : y;
+  const kw = isPreview ? Math.round(w * 2) / 2 : w;
+  const kh = isPreview ? Math.round(h * 2) / 2 : h;
+  const key = pathCacheKey(opts, kx, ky, kw, kh);
+  let svgPaths = pathCache.get(key);
+
+  if (!svgPaths) {
+    if (opts.fillStyle === 'dots' && opts.fillColor.a > 0.002) {
+      const rc = rough.generator({
+        options: {
+          roughness: 1,
+          bowing: 1,
+          strokeWidth: opts.strokeWidth,
+          seed: opts.seed ?? 1,
+          disableMultiStroke: true,
+          disableMultiStrokeFill: true,
+        },
+      });
+      svgPaths = rc.toPaths(
+        rc.rectangle(x, y, w, h, { stroke: rgba(opts.strokeColor), strokeWidth: opts.strokeWidth }),
+      ) as RoughPathData;
+    } else {
+      const rc = rough.generator({
+        options: {
+          roughness: 1,
+          bowing: 1,
+          strokeWidth: opts.strokeWidth,
+          seed: opts.seed ?? 1,
+          disableMultiStroke: true,
+          disableMultiStrokeFill: true,
+        },
+      });
+      const drawOpts: Record<string, unknown> = {};
+      if (opts.strokeColor.a > 0.002 && opts.strokeWidth > 0.01) {
+        drawOpts.stroke = rgba(opts.strokeColor);
+        drawOpts.strokeWidth = opts.strokeWidth;
+      }
+      if (opts.fillColor.a > 0.002) {
+        drawOpts.fill = rgba(opts.fillColor);
+        drawOpts.fillStyle = roughFillStyle(opts.fillStyle);
+        drawOpts.hachureAngle = opts.hachureAngle;
+      }
+      svgPaths = rc.toPaths(rc.rectangle(x, y, w, h, drawOpts)) as RoughPathData;
+    }
+    if (pathCache.size >= PATH_CACHE_MAX) pathCache.delete(pathCache.keys().next().value!);
+    pathCache.set(key, svgPaths);
+  }
+
+  for (const p of svgPaths) { if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(new Path2D(p.d)); } }
+  // Dots under the outline
+  if (opts.fillStyle === 'dots' && opts.fillColor.a > 0.002) {
+    drawDotsFill(ctx, x, y, w, h, opts);
+  }
+  for (const p of svgPaths) { if (p.stroke) { ctx.strokeStyle = p.stroke; ctx.lineWidth = opts.strokeWidth * 1.8; ctx.stroke(new Path2D(p.d)); } }
+
+  ctx.restore();
+}
+
+// ── Exported types ──────────────────────────────────────────────────────────
+
 export interface SmoothShapeOptions {
   strokeWidth: number;
   strokeColor: Color;
+  fillColor: Color;
   lineStyle: LineStyle;
   lineCap: LineCap;
 }
+
+export interface RoughShapeOptions {
+  strokeWidth: number;
+  strokeColor: Color;
+  fillColor: Color;
+  fillStyle: FillStyle;
+  hachureAngle: number;
+  seed?: number;
+}
+
+// ── Public API ──────────────────────────────────────────────────────────────
 
 export function renderShapeStroke(
   ctx: CanvasRenderingContext2D,
@@ -96,11 +284,39 @@ export function renderShapeStroke(
 ) {
   if ('line' in shape) {
     const l = shape.line;
-    drawLine(ctx, l.start[0], l.start[1], l.end[0], l.end[1],
-      opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap);
+    drawLine(ctx, l.start[0], l.start[1], l.end[0], l.end[1], opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap);
   } else if ('arrow' in shape) {
     const a = shape.arrow;
-    drawArrowHead(ctx, a.tip[0], a.tip[1], a.start[0], a.start[1],
-      opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap);
+    drawArrowHead(ctx, a.tip[0], a.tip[1], a.start[0], a.start[1], opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap);
+  } else if ('rect' in shape) {
+    const r = shape.rect;
+    const affine = r.transform.affine;
+    const hx = r.cuboid.half_extents[0];
+    const hy = r.cuboid.half_extents[1];
+    ctx.save();
+    ctx.transform(affine[0], affine[3], affine[1], affine[4], affine[6], affine[7]);
+    drawSmoothRect(ctx, -hx, -hy, hx * 2, hy * 2, opts.strokeWidth, opts.strokeColor, opts.lineStyle, opts.lineCap, opts.fillColor);
+    ctx.restore();
+  }
+}
+
+export function renderShapeStrokeRough(
+  ctx: CanvasRenderingContext2D,
+  shape: Shape,
+  opts: RoughShapeOptions,
+  isPreview = false,
+) {
+  if ('rect' in shape) {
+    const r = shape.rect;
+    const affine = r.transform.affine;
+    const hx = r.cuboid.half_extents[0];
+    const hy = r.cuboid.half_extents[1];
+    ctx.save();
+    ctx.transform(affine[0], affine[3], affine[1], affine[4], affine[6], affine[7]);
+    drawRoughRect(ctx, -hx, -hy, hx * 2, hy * 2, opts, isPreview);
+    ctx.restore();
+  } else if ('line' in shape) {
+    const l = shape.line;
+    drawLine(ctx, l.start[0], l.start[1], l.end[0], l.end[1], opts.strokeColor, opts.strokeWidth, 'solid', 'straight');
   }
 }

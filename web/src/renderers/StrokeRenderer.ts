@@ -6,7 +6,7 @@ import type { Vec2 } from '@/utils/geometry';
 import { getMergedStrokes } from '@/store/documentStore';
 import { filterVisibleStrokes } from '@/engine/strokes';
 import { renderBrushStroke, type BrushStrokeData } from './BrushStrokeRenderer';
-import { renderShapeStroke } from './ShapeStrokeRenderer';
+import { renderShapeStroke, renderShapeStrokeRough } from './ShapeStrokeRenderer';
 import { renderTextStroke } from './TextStrokeRenderer';
 import { renderBitmapImage } from './BitmapImageRenderer';
 import { renderVectorImage } from './VectorImageRenderer';
@@ -54,8 +54,19 @@ export function renderStrokes(
           renderShapeStroke(ctx, shape, {
             strokeWidth: (smooth.stroke_width as number) ?? 2,
             strokeColor: (smooth.stroke_color as { r: number; g: number; b: number; a: number }) ?? { r: 0, g: 0, b: 0, a: 1 },
+            fillColor: (smooth.fill_color as { r: number; g: number; b: number; a: number }) ?? { r: 1, g: 1, b: 1, a: 0 },
             lineStyle: (smooth.line_style as import('@/types/rnote').LineStyle) ?? 'solid',
             lineCap: (smooth.line_cap as import('@/types/rnote').LineCap) ?? 'straight',
+          });
+        } else if (shape && style?.rough) {
+          const rough = style.rough as Record<string, unknown>;
+          renderShapeStrokeRough(ctx, shape, {
+            strokeWidth: (rough.stroke_width as number) ?? 2.4,
+            strokeColor: (rough.stroke_color as { r: number; g: number; b: number; a: number }) ?? { r: 0, g: 0, b: 0, a: 1 },
+            fillColor: (rough.fill_color as { r: number; g: number; b: number; a: number }) ?? { r: 1, g: 1, b: 1, a: 0 },
+            fillStyle: (rough.fill_style as import('@/types/rnote').FillStyle) ?? 'hachure',
+            hachureAngle: (rough.hachure_angle as number) ?? -41,
+            seed: (rough.seed as number | undefined),
           });
         }
       } else if (data.textstroke) {

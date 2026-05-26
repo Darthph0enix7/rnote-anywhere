@@ -38,3 +38,22 @@ export class ArrowBuilder implements ShaperBuilder {
     };
   }
 }
+
+export class RectangleBuilder implements ShaperBuilder {
+  move(current: Vec2, start: Vec2, constraints: ConstraintConfig): Vec2 {
+    return snapToConstraints(current, start, constraints);
+  }
+
+  build(start: Vec2, current: Vec2): Shape {
+    const cx = (start.x + current.x) / 2;
+    const cy = (start.y + current.y) / 2;
+    const hx = Math.abs(current.x - start.x) / 2;
+    const hy = Math.abs(current.y - start.y) / 2;
+    return {
+      rect: {
+        cuboid: { half_extents: [hx, hy] },
+        transform: { affine: [1, 0, 0, 0, 1, 0, cx, cy, 1] },
+      },
+    };
+  }
+}

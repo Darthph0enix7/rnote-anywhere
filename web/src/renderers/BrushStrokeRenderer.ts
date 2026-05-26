@@ -450,7 +450,16 @@ export function renderBrushStroke(
     if (samples.length < 2) return;
 
     const points: [number, number][] = samples.map((s) => [s.pos.x, s.pos.y]);
-    const gen = rough.generator({ options: { roughness: 1, bowing: 1, strokeWidth: w, seed: roughOpts.seed } });
+    const gen = rough.generator({
+      options: {
+        roughness: 1,
+        bowing: 1,
+        strokeWidth: w,
+        seed: roughOpts.seed,
+        disableMultiStroke: true,
+        disableMultiStrokeFill: true,
+      },
+    });
     const drawable = gen.curve(points, { stroke: `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a})` });
     const svgPaths = gen.toPaths(drawable) as Array<{ d: string; stroke?: string; strokeWidth?: number }>;
 

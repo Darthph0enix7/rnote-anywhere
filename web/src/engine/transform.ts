@@ -14,6 +14,23 @@ function rotatePoint(x: number, y: number, cx: number, cy: number, angle: number
   return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
 }
 
+function composeRotationAffine(aff: number[], angle: number, cx: number, cy: number): void {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const a0 = aff[0], a1 = aff[1], a3 = aff[3], a4 = aff[4];
+  const a6 = aff[6], a7 = aff[7];
+  const Rx = cx * (1 - cos) + cy * sin;
+  const Ry = cy * (1 - cos) - cx * sin;
+
+  // Column-vector matrix: R_full(θ)·M_old, where R_full rotates around (cx,cy)
+  aff[0] = a0 * cos - a3 * sin;
+  aff[1] = a1 * cos - a4 * sin;
+  aff[3] = a0 * sin + a3 * cos;
+  aff[4] = a1 * sin + a4 * cos;
+  aff[6] = a6 * cos - a7 * sin + Rx;
+  aff[7] = a6 * sin + a7 * cos + Ry;
+}
+
 // ── Per-stroke-type translators ─────────────────────────────────────────────
 
 function translateBrushStroke(bs: Record<string, unknown>, dx: number, dy: number): void {
@@ -264,10 +281,10 @@ function rotateShapeStroke(ss: Record<string, unknown>, angle: number, cx: numbe
     if (a?.tip && Array.isArray(a.tip)) { const [nx, ny] = rotatePoint(a.tip[0], a.tip[1], cx, cy, angle); a.tip[0] = nx; a.tip[1] = ny; }
   } else if (tag === 'rect') {
     const aff = ((shape.rect as any)?.transform?.affine) as number[] | undefined;
-    if (aff) { const [nx, ny] = rotatePoint(aff[6] || 0, aff[7] || 0, cx, cy, angle); aff[6] = nx; aff[7] = ny; }
+    if (aff) composeRotationAffine(aff, angle, cx, cy);
   } else if (tag === 'ellipse') {
     const aff = ((shape.ellipse as any)?.transform?.affine) as number[] | undefined;
-    if (aff) { const [nx, ny] = rotatePoint(aff[6] || 0, aff[7] || 0, cx, cy, angle); aff[6] = nx; aff[7] = ny; }
+    if (aff) composeRotationAffine(aff, angle, cx, cy);
   } else if (tag === 'quadbez') {
     const q = shape.quadbez as Record<string, unknown> | undefined;
     if (q?.start && Array.isArray(q.start)) { const [nx, ny] = rotatePoint(q.start[0], q.start[1], cx, cy, angle); q.start[0] = nx; q.start[1] = ny; }
@@ -293,12 +310,12 @@ function rotateShapeStroke(ss: Record<string, unknown>, angle: number, cx: numbe
 
 function rotateTextStroke(ts: Record<string, unknown>, angle: number, cx: number, cy: number): void {
   const aff = (ts.transform as Record<string, unknown> | undefined)?.affine as number[] | undefined;
-  if (aff) { const [nx, ny] = rotatePoint(aff[6] || 0, aff[7] || 0, cx, cy, angle); aff[6] = nx; aff[7] = ny; }
+  if (aff) composeRotationAffine(aff, angle, cx, cy);
 }
 
 function rotateImageStroke(s: Record<string, unknown>, angle: number, cx: number, cy: number): void {
   const aff = ((s as any).rectangle?.transform?.affine) as number[] | undefined;
-  if (aff) { const [nx, ny] = rotatePoint(aff[6] || 0, aff[7] || 0, cx, cy, angle); aff[6] = nx; aff[7] = ny; }
+  if (aff) composeRotationAffine(aff, angle, cx, cy);
 }
 
 // ── Dispatch ────────────────────────────────────────────────────────────────

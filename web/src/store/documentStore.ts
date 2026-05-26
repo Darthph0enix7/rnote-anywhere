@@ -206,7 +206,6 @@ function loadSnapshot(set: (partial: Partial<DocumentState>) => void, jsonString
   applyCamera(snapshot.camera);
   clearBitmapImageCache();
   clearVectorImageCache();
-  // Defer history recording to avoid blocking the initial render
   const state = documentStore.getState();
   queueMicrotask(() => {
     historyStore.getState().record(state.stroke_components, state.chrono_components, state.chrono_counter);
