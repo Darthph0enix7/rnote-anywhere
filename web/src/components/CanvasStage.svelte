@@ -23,7 +23,7 @@
   import type { PenPath, StrokeLayer } from '@/types/rnote';
   import type { Shape } from '@/types/rnote';
   import { shaperStore } from '@/store/shaperStore';
-  import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
+  import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, CoordSystem2DBuilder, CoordSystem3DBuilder, QuadrantCoordSystem2DBuilder, QuadBezBuilder, CubBezBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
   import type { ConstraintConfig } from '@/engine/constraints';
   import { snapToConstraints } from '@/engine/constraints';
 
@@ -82,6 +82,7 @@
   let shaperStart: Vec2 | null = null;
   let shaperCurrent: Vec2 | null = null;
   let shaperShape: Shape | null = null;
+  let shaperPreviewShapes: Shape[] | null = null;
   let shaperPreviewSeed: number = 1;
 
   // ── Selection preview (drawn inside renderDocument, under camera transform) ─
@@ -264,15 +265,42 @@
       drawEraserPreview(ctx, eraserPos, cam);
     }
     // Draw shaper preview on top
-    if (shaperActive && shaperShape) {
+    if (shaperActive && (shaperShape || shaperPreviewShapes)) {
       ctx.save();
       ctx.translate(-cam.offset.x, -cam.offset.y);
       ctx.scale(cam.zoom, cam.zoom);
       const sc = shaperStore.getState();
-      if (sc.style === 'rough') {
-        renderShapeStrokeRough(ctx, shaperShape, getRoughOpts(), true);
-      } else {
-        renderShapeStroke(ctx, shaperShape, getSmoothOpts());
+      const shapes = shaperPreviewShapes ?? (shaperShape ? [shaperShape] : []);
+      for (const s of shapes) {
+        if (sc.style === 'rough') {
+          renderShapeStrokeRough(ctx, s, getRoughOpts(), true);
+        } else {
+          renderShapeStroke(ctx, s, getSmoothOpts());
+        }
+      }
+      // Bezier indicators (guide lines + position dots)
+      if (shaperBuilder?.getIndicators) {
+        const ind = shaperBuilder.getIndicators();
+        const invZ = 1 / cam.zoom;
+        ctx.strokeStyle = 'rgba(41, 98, 255, 0.5)';
+        ctx.lineWidth = 1.5 * invZ;
+        ctx.setLineDash([4 * invZ, 4 * invZ]);
+        for (const line of ind.lines) {
+          ctx.beginPath();
+          ctx.moveTo(line.start.x, line.start.y);
+          ctx.lineTo(line.end.x, line.end.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        for (const dot of ind.dots) {
+          ctx.fillStyle = 'rgba(41, 98, 255, 0.6)';
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, 4 * invZ, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'white';
+          ctx.lineWidth = 1 * invZ;
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
@@ -386,6 +414,29 @@
     };
   }
 
+  function commitShaper() {
+    if (!shaperBuilder || !shaperStart || !shaperCurrent) return;
+    const shapes = shaperBuilder.buildAll
+      ? shaperBuilder.buildAll(shaperStart, shaperCurrent)
+      : [shaperBuilder.build(shaperStart, shaperCurrent)];
+    documentStore.getState().recordHistory();
+    for (const shape of shapes) {
+      const styleData = buildStyleData();
+      documentStore.getState().insertStroke(
+        { shapestroke: { shape, style: styleData } },
+        { user_layer: 0 },
+      );
+    }
+    staticDirty = true;
+    shaperBuilder = null;
+    shaperActive = false;
+    shaperStart = null;
+    shaperCurrent = null;
+    shaperShape = null;
+    shaperPreviewShapes = null;
+    shaperPreviewSeed = 1;
+  }
+
   // ── Eraser preview ────────────────────────────────────────────────────────
 
   function drawEraserPreview(ctx: CanvasRenderingContext2D, docPos: Vec2, cam: { offset: Vec2; zoom: number }) {
@@ -483,11 +534,17 @@
       case 'arrow': shaperBuilder = new ArrowBuilder(); break;
       case 'rectangle': shaperBuilder = new RectangleBuilder(); break;
       case 'grid': shaperBuilder = new GridBuilder(); break;
+      case 'coordsystem2d': shaperBuilder = new CoordSystem2DBuilder(shaperStart); break;
+      case 'coordsystem3d': shaperBuilder = new CoordSystem3DBuilder(shaperStart); break;
+      case 'quadrantcoordsystem2d': shaperBuilder = new QuadrantCoordSystem2DBuilder(shaperStart); break;
+      case 'quadbez': shaperBuilder = new QuadBezBuilder(shaperStart); break;
+      case 'cubbez': shaperBuilder = new CubBezBuilder(shaperStart); break;
       default: shaperBuilder = new LineBuilder(); // fallback
     }
 
     shaperActive = true;
     shaperShape = null;
+    shaperPreviewShapes = null;
     shaperPreviewSeed = Math.floor(Math.random() * 4294967296);
     isDragging = true;
     dragButton = 0;
@@ -691,23 +748,37 @@
     }
 
     if (e.button === 0 && toolStore.getState().current === 'shaper') {
-      // If shaper is active and waiting for grid commit (phase 2), finalize on second click
-      if (shaperActive && shaperBuilder && shaperStart && shaperBuilder.wantsCommit) {
+      // If shaper is active and waiting for click-to-commit (Grid phase 2), finalize
+      if (shaperActive && shaperBuilder && shaperStart && shaperBuilder.commitOnClick) {
         shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(false));
-        const shape = shaperBuilder.build(shaperStart, shaperCurrent);
-        const styleData = buildStyleData();
-        documentStore.getState().recordHistory();
-        documentStore.getState().insertStroke(
-          { shapestroke: { shape, style: styleData } },
-          { user_layer: 0 },
-        );
-        staticDirty = true;
-        shaperBuilder = null;
-        shaperActive = false;
-        shaperStart = null;
-        shaperCurrent = null;
-        shaperShape = null;
-        shaperPreviewSeed = 1;
+        commitShaper();
+        scheduleRedraw();
+        return;
+      }
+      // If shaper is active and in a multi-phase state, start next drag phase
+    if (shaperActive && shaperBuilder && shaperStart && dragButton === 0) {
+      if (shaperBuilder.isEditing && shaperBuilder.isEditing()) {
+          const handle = shaperBuilder.hitTest ? shaperBuilder.hitTest(docPos, cameraStore.getState().zoom) : null;
+          if (handle !== null) {
+            if (shaperBuilder.setDragHandle) shaperBuilder.setDragHandle(handle);
+            shaperStart = docPos;
+            isDragging = true;
+            dragButton = 0;
+            scheduleRedraw();
+            return;
+          } else {
+            // Clicked outside a handle while editing -> Commit the shape
+            commitShaper();
+            scheduleRedraw();
+            return;
+          }
+        }
+
+        shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(e.ctrlKey || e.metaKey));
+        shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+        shaperPreviewShapes = shaperBuilder.buildAll ? shaperBuilder.buildAll(shaperStart, shaperCurrent) : null;
+        isDragging = true;
+        dragButton = 0;
         scheduleRedraw();
         return;
       }
@@ -785,11 +856,14 @@
       return;
     }
 
-    // Phase-2 shaper (grid): update preview by tracking cursor even when not dragging
-    if (!isDragging && shaperActive && shaperBuilder && shaperStart) {
+    // Phase-2 shaper (grid/bezier): update preview by tracking cursor even when not dragging
+    if (!isDragging && shaperActive && shaperBuilder && shaperStart && dragButton === 0) {
       const docPos = screenToDoc(canvasScreenPos(e));
       shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(false));
       shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+      shaperPreviewShapes = shaperBuilder.buildAll
+        ? shaperBuilder.buildAll(shaperStart, shaperCurrent)
+        : null;
       canvasEl.style.cursor = 'crosshair';
       scheduleRedraw();
       return;
@@ -862,10 +936,13 @@
       return;
     }
 
-    if (shaperActive && shaperBuilder && shaperStart) {
+    if (shaperActive && shaperBuilder && shaperStart && dragButton === 0) {
       const docPos = screenToDoc(canvasScreenPos(e));
       shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(e.ctrlKey || e.metaKey));
       shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+      shaperPreviewShapes = shaperBuilder.buildAll
+        ? shaperBuilder.buildAll(shaperStart, shaperCurrent)
+        : null;
       scheduleRedraw();
       return;
     }
@@ -1020,27 +1097,16 @@
       // Two-phase support: GridBuilder phase 1 doesn't commit yet
       if (shaperBuilder.wantsCommit === false && shaperBuilder.onPhaseComplete) {
         shaperBuilder.onPhaseComplete(shaperStart, shaperCurrent);
-        // Keep preview visible: show initial 1×1 grid (same as cell rect)
         shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+        shaperPreviewShapes = shaperBuilder.buildAll
+          ? shaperBuilder.buildAll(shaperStart, shaperCurrent)
+          : null;
         staticDirty = true;
         scheduleRedraw();
         return;
       }
 
-      const shape = shaperBuilder.build(shaperStart, shaperCurrent);
-      const styleData = buildStyleData();
-      documentStore.getState().recordHistory();
-      documentStore.getState().insertStroke(
-        { shapestroke: { shape, style: styleData } },
-        { user_layer: 0 },
-      );
-      staticDirty = true;
-      shaperBuilder = null;
-      shaperActive = false;
-      shaperStart = null;
-      shaperCurrent = null;
-      shaperShape = null;
-      shaperPreviewSeed = 1;
+      commitShaper();
       scheduleRedraw();
       return;
     }
@@ -1148,20 +1214,7 @@
       brushHasPressure = false;
     }
     if (shaperActive && shaperBuilder && shaperStart && shaperCurrent) {
-      const shape = shaperBuilder.build(shaperStart, shaperCurrent);
-      const styleData = buildStyleData();
-      documentStore.getState().recordHistory();
-      documentStore.getState().insertStroke(
-        { shapestroke: { shape, style: styleData } },
-        { user_layer: 0 },
-      );
-      staticDirty = true;
-      shaperBuilder = null;
-      shaperActive = false;
-      shaperStart = null;
-      shaperCurrent = null;
-      shaperShape = null;
-      shaperPreviewSeed = 1;
+      commitShaper();
     }
     isDragging = false;
     eraserActive = false;

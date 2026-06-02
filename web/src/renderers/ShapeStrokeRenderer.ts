@@ -159,6 +159,87 @@ function drawArrowHead(
   drawLine(ctx, tipX, tipY, rightEndX, rightEndY, color, strokeWidth, lineStyle, lineCap);
 }
 
+function drawQuadBez(
+  ctx: CanvasRenderingContext2D,
+  startX: number, startY: number,
+  cpX: number, cpY: number,
+  endX: number, endY: number,
+  strokeColor: Color, strokeWidth: number,
+  lineStyle: LineStyle, lineCap: LineCap,
+  fillColor?: Color,
+) {
+  const hasStroke = strokeColor.a > 0.002 && strokeWidth > 0.01;
+  const hasFill = fillColor && fillColor.a > 0.002;
+
+  if (!hasStroke && !hasFill) return;
+  ctx.save();
+
+  // Fill: closed shape (curve + straight line back to start)
+  if (hasFill) {
+    ctx.fillStyle = rgba(fillColor!);
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(cpX, cpY, endX, endY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Stroke: open curve only
+  if (hasStroke) {
+    ctx.strokeStyle = rgba(strokeColor);
+    ctx.lineWidth = strokeWidth;
+    ctx.lineCap = lineStyle === 'dotted' ? 'round' : (lineCap === 'rounded' ? 'round' : 'butt');
+    ctx.lineJoin = 'round';
+    ctx.setLineDash(getDashPattern(lineStyle, strokeWidth));
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(cpX, cpY, endX, endY);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawCubBez(
+  ctx: CanvasRenderingContext2D,
+  startX: number, startY: number,
+  cp1X: number, cp1Y: number,
+  cp2X: number, cp2Y: number,
+  endX: number, endY: number,
+  strokeColor: Color, strokeWidth: number,
+  lineStyle: LineStyle, lineCap: LineCap,
+  fillColor?: Color,
+) {
+  const hasStroke = strokeColor.a > 0.002 && strokeWidth > 0.01;
+  const hasFill = fillColor && fillColor.a > 0.002;
+
+  if (!hasStroke && !hasFill) return;
+  ctx.save();
+
+  if (hasFill) {
+    ctx.fillStyle = rgba(fillColor!);
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, endX, endY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  if (hasStroke) {
+    ctx.strokeStyle = rgba(strokeColor);
+    ctx.lineWidth = strokeWidth;
+    ctx.lineCap = lineStyle === 'dotted' ? 'round' : (lineCap === 'rounded' ? 'round' : 'butt');
+    ctx.lineJoin = 'round';
+    ctx.setLineDash(getDashPattern(lineStyle, strokeWidth));
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, endX, endY);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 function drawSmoothRect(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, w: number, h: number,
@@ -375,7 +456,7 @@ export function renderShapeStroke(
     const aff = g.transform.affine;
     const hx = g.cell_half_extents[0];
     const hy = g.cell_half_extents[1];
-    const w = hx * 2, h = hy * 2;
+    const w = hx * 2, hh = hy * 2;
     const cSign = g.col_sign ?? 1;
     const rSign = g.row_sign ?? 1;
     ctx.save();
@@ -383,12 +464,22 @@ export function renderShapeStroke(
     for (let r = 0; r < g.rows; r++) {
       for (let c = 0; c < g.cols; c++) {
         const lx = c * cSign * w - hx;
-        const ly = r * rSign * h - hy;
-        drawSmoothRectCell(ctx, lx, ly, w, h,
+        const ly = r * rSign * hh - hy;
+        drawSmoothRectCell(ctx, lx, ly, w, hh,
           opts.strokeWidth, opts.strokeColor, opts.lineStyle, opts.lineCap, opts.fillColor);
       }
     }
     ctx.restore();
+  } else if ('quadbez' in shape) {
+    const q = shape.quadbez;
+    drawQuadBez(ctx, q.start[0], q.start[1], q.cp[0], q.cp[1], q.end[0], q.end[1],
+      opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap,
+      opts.fillColor.a > 0.002 ? opts.fillColor : undefined);
+  } else if ('cubbez' in shape) {
+    const c = shape.cubbez;
+    drawCubBez(ctx, c.start[0], c.start[1], c.cp1[0], c.cp1[1], c.cp2[0], c.cp2[1], c.end[0], c.end[1],
+      opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap,
+      opts.fillColor.a > 0.002 ? opts.fillColor : undefined);
   }
 }
 
@@ -429,4 +520,5 @@ export function renderShapeStrokeRough(
     const l = shape.line;
     drawLine(ctx, l.start[0], l.start[1], l.end[0], l.end[1], opts.strokeColor, opts.strokeWidth, 'solid', 'straight');
   }
+  // quadbez / cubbez / ellipse / polyline / polygon: no rough rendering (TODO)
 }
