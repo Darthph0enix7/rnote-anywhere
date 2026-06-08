@@ -240,6 +240,35 @@ function drawCubBez(
   ctx.restore();
 }
 
+// ── Smooth ellipse ──────────────────────────────────────────────────────────
+// Drawn in local coordinates (centered at origin, radii (rx, ry)). The caller
+// applies the affine transform so the local axes map to the world axes.
+
+function drawSmoothEllipse(
+  ctx: CanvasRenderingContext2D,
+  rx: number, ry: number,
+  opts: SmoothShapeOptions,
+) {
+  if (rx < 0.1 || ry < 0.1) return;
+  ctx.save();
+  if (opts.fillColor.a > 0.002) {
+    ctx.fillStyle = rgba(opts.fillColor);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (opts.strokeColor.a > 0.002 && opts.strokeWidth > 0.01) {
+    ctx.strokeStyle = rgba(opts.strokeColor);
+    ctx.lineWidth = opts.strokeWidth;
+    ctx.lineJoin = 'round';
+    ctx.setLineDash(getDashPattern(opts.lineStyle, opts.strokeWidth));
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawSmoothRect(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, w: number, h: number,
@@ -335,6 +364,104 @@ function drawRoughRectCell(
   }
   for (const p of svgPaths) { if (p.stroke) { ctx.strokeStyle = p.stroke; ctx.lineWidth = opts.strokeWidth * 1.8; ctx.stroke(new Path2D(p.d)); } }
   ctx.restore();
+}
+
+// ── Rough ellipse ───────────────────────────────────────────────────────────
+// Mirrors the rough-rectangle pattern but with one critical difference:
+// rough.js's rc.ellipse() generates paths that extend FAR beyond the smooth
+// ellipse boundary (bezier approximation + roughness), so we do NOT clip the
+// stroke/outline — only clip the custom dot fill.
+//
+//   1. Generate / cache rough.js SVG paths
+//   2. Draw all paths (fill + stroke) WITHOUT clipping so the rough outline
+//      is fully visible
+//   3. Clip to smooth ellipse, then draw dots via drawDotsFill
+// The local bbox is (-rx, -ry) to (rx, ry); the caller applies the affine.
+
+function drawRoughEllipse(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, rx: number, ry: number,
+  opts: RoughShapeOptions,
+  isPreview = false,
+) {
+  if (rx < 0.1 || ry < 0.1) return;
+  const w = rx * 2, h = ry * 2;
+
+  // Cache key (prefix 'e|' to avoid collision with rectangle cache)
+  const kx = isPreview ? Math.round(x * 2) / 2 : x;
+  const ky = isPreview ? Math.round(y * 2) / 2 : y;
+  const kw = isPreview ? Math.round(w * 2) / 2 : w;
+  const kh = isPreview ? Math.round(h * 2) / 2 : h;
+  const key = `e|${pathCacheKey(opts, kx, ky, kw, kh)}`;
+  let svgPaths = pathCache.get(key);
+
+  if (!svgPaths) {
+    // rc.ellipse(cx, cy, w, h) uses (cx,cy) as the CENTER and (w,h) as
+    // full width/height, NOT a bounding-box corner like rc.rectangle does.
+    // The caller passes the bbox origin (x,y) = (-rx, -ry), so the center
+    // is (x + rx, y + ry) = (0, 0).
+    const cx = x + rx, cy = y + ry;
+    if (opts.fillStyle === 'dots' && opts.fillColor.a > 0.002) {
+      const rc = rough.generator({
+        options: {
+          roughness: 1, bowing: 1, strokeWidth: opts.strokeWidth, seed: opts.seed ?? 1,
+          disableMultiStroke: true, disableMultiStrokeFill: true,
+        },
+      });
+      svgPaths = rc.toPaths(
+        rc.ellipse(cx, cy, w, h, { stroke: rgba(opts.strokeColor), strokeWidth: opts.strokeWidth }),
+      ) as RoughPathData;
+    } else {
+      const rc = rough.generator({
+        options: {
+          roughness: 1, bowing: 1, strokeWidth: opts.strokeWidth, seed: opts.seed ?? 1,
+          disableMultiStroke: true, disableMultiStrokeFill: true,
+        },
+      });
+      const drawOpts: Record<string, unknown> = {};
+      if (opts.strokeColor.a > 0.002 && opts.strokeWidth > 0.01) {
+        drawOpts.stroke = rgba(opts.strokeColor);
+        drawOpts.strokeWidth = opts.strokeWidth;
+      }
+      if (opts.fillColor.a > 0.002) {
+        drawOpts.fill = rgba(opts.fillColor);
+        drawOpts.fillStyle = roughFillStyle(opts.fillStyle);
+        drawOpts.hachureAngle = opts.hachureAngle;
+      }
+      svgPaths = rc.toPaths(rc.ellipse(cx, cy, w, h, drawOpts)) as RoughPathData;
+    }
+    if (pathCache.size >= PATH_CACHE_MAX) pathCache.delete(pathCache.keys().next().value!);
+    pathCache.set(key, svgPaths);
+  }
+
+  // Draw ALL rough.js paths unclipped — the rough outline extends far beyond
+  // the smooth ellipse (28-48 px for typical sizes), so a smooth-ellipse clip
+  // would destroy the outline and make the ellipse look like meaningless
+  // curves. The dot fill (below) is the only thing that needs clipping.
+  for (const p of svgPaths) {
+    if (p.fill && p.fill !== 'none') {
+      ctx.fillStyle = p.fill;
+      ctx.fill(new Path2D(p.d));
+    }
+  }
+  for (const p of svgPaths) {
+    if (p.stroke && p.stroke !== 'none') {
+      ctx.strokeStyle = p.stroke;
+      ctx.lineWidth = opts.strokeWidth * 1.8;
+      ctx.stroke(new Path2D(p.d));
+    }
+  }
+
+  // Custom dot fill — clipped to the smooth ellipse so dots don't bleed
+  // outside the shape.
+  if (opts.fillStyle === 'dots' && opts.fillColor.a > 0.002) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(x + rx, y + ry, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+    drawDotsFill(ctx, x, y, w, h, opts);
+    ctx.restore();
+  }
 }
 
 // ── Rough rectangle ─────────────────────────────────────────────────────────
@@ -480,6 +607,15 @@ export function renderShapeStroke(
     drawCubBez(ctx, c.start[0], c.start[1], c.cp1[0], c.cp1[1], c.cp2[0], c.cp2[1], c.end[0], c.end[1],
       opts.strokeColor, opts.strokeWidth, opts.lineStyle, opts.lineCap,
       opts.fillColor.a > 0.002 ? opts.fillColor : undefined);
+  } else if ('ellipse' in shape) {
+    const e = shape.ellipse;
+    const aff = e.transform.affine;
+    const rx = Math.abs(e.radii[0]);
+    const ry = Math.abs(e.radii[1]);
+    ctx.save();
+    ctx.transform(aff[0], aff[3], aff[1], aff[4], aff[6], aff[7]);
+    drawSmoothEllipse(ctx, rx, ry, opts);
+    ctx.restore();
   }
 }
 
@@ -519,6 +655,15 @@ export function renderShapeStrokeRough(
   } else if ('line' in shape) {
     const l = shape.line;
     drawLine(ctx, l.start[0], l.start[1], l.end[0], l.end[1], opts.strokeColor, opts.strokeWidth, 'solid', 'straight');
+  } else if ('ellipse' in shape) {
+    const e = shape.ellipse;
+    const aff = e.transform.affine;
+    const rx = Math.abs(e.radii[0]);
+    const ry = Math.abs(e.radii[1]);
+    ctx.save();
+    ctx.transform(aff[0], aff[3], aff[1], aff[4], aff[6], aff[7]);
+    drawRoughEllipse(ctx, -rx, -ry, rx, ry, opts, isPreview);
+    ctx.restore();
   }
-  // quadbez / cubbez / ellipse / polyline / polygon: no rough rendering (TODO)
+  // quadbez / cubbez / polyline / polygon: no rough rendering (TODO)
 }

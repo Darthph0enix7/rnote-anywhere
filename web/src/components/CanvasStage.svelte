@@ -23,7 +23,7 @@
   import type { PenPath, StrokeLayer } from '@/types/rnote';
   import type { Shape } from '@/types/rnote';
   import { shaperStore } from '@/store/shaperStore';
-  import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, CoordSystem2DBuilder, CoordSystem3DBuilder, QuadrantCoordSystem2DBuilder, QuadBezBuilder, CubBezBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
+  import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, CoordSystem2DBuilder, CoordSystem3DBuilder, QuadrantCoordSystem2DBuilder, QuadBezBuilder, CubBezBuilder, EllipseBuilder, FociEllipseBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
   import type { ConstraintConfig } from '@/engine/constraints';
   import { snapToConstraints } from '@/engine/constraints';
 
@@ -533,6 +533,8 @@
       case 'line': shaperBuilder = new LineBuilder(); break;
       case 'arrow': shaperBuilder = new ArrowBuilder(); break;
       case 'rectangle': shaperBuilder = new RectangleBuilder(); break;
+      case 'ellipse': shaperBuilder = new EllipseBuilder(shaperStart); break;
+      case 'fociellipse': shaperBuilder = new FociEllipseBuilder(shaperStart); break;
       case 'grid': shaperBuilder = new GridBuilder(); break;
       case 'coordsystem2d': shaperBuilder = new CoordSystem2DBuilder(shaperStart); break;
       case 'coordsystem3d': shaperBuilder = new CoordSystem3DBuilder(shaperStart); break;
@@ -1094,15 +1096,22 @@
       const docPos = screenToDoc(canvasScreenPos(e));
       shaperCurrent = shaperBuilder.move(docPos, shaperStart, getConstraintConfig(e.ctrlKey || e.metaKey));
 
-      // Two-phase support: GridBuilder phase 1 doesn't commit yet
+      // Two-phase support: GridBuilder phase 1 doesn't commit yet.
+      // The builder may flip wantsCommit=true inside onPhaseComplete (e.g.
+      // FociEllipse clicks its 3rd point with no drag and wants to commit
+      // immediately, skipping edit mode). Re-check after the callback.
       if (shaperBuilder.wantsCommit === false && shaperBuilder.onPhaseComplete) {
         shaperBuilder.onPhaseComplete(shaperStart, shaperCurrent);
-        shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
-        shaperPreviewShapes = shaperBuilder.buildAll
-          ? shaperBuilder.buildAll(shaperStart, shaperCurrent)
-          : null;
-        staticDirty = true;
-        scheduleRedraw();
+        if (shaperBuilder.wantsCommit) {
+          commitShaper();
+        } else {
+          shaperShape = shaperBuilder.build(shaperStart, shaperCurrent);
+          shaperPreviewShapes = shaperBuilder.buildAll
+            ? shaperBuilder.buildAll(shaperStart, shaperCurrent)
+            : null;
+          staticDirty = true;
+          scheduleRedraw();
+        }
         return;
       }
 

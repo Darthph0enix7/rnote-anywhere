@@ -177,11 +177,15 @@ function shapeBounds(shape: Shape): Aabb {
     const rx = Math.abs(e.radii[0]);
     const ry = Math.abs(e.radii[1]);
     const cx = aff[6], cy = aff[7];
-    const maxD = Math.sqrt((aff[0] * rx) ** 2 + (aff[1] * ry) ** 2)
-               + Math.sqrt((aff[3] * rx) ** 2 + (aff[4] * ry) ** 2);
+    // Tight AABB of a rotated ellipse: the x-extremum of the transform
+    // (aff[0]*rx*cos(t) + aff[1]*ry*sin(t)) is at t where the derivative
+    // vanishes, giving the half-width sqrt((aff[0]*rx)^2 + (aff[1]*ry)^2).
+    // Similarly for the y-extremum.
+    const halfW = Math.sqrt((aff[0] * rx) ** 2 + (aff[1] * ry) ** 2);
+    const halfH = Math.sqrt((aff[3] * rx) ** 2 + (aff[4] * ry) ** 2);
     return ensureBounds({
-      mins: { x: cx - maxD, y: cy - maxD },
-      maxs: { x: cx + maxD, y: cy + maxD },
+      mins: { x: cx - halfW, y: cy - halfH },
+      maxs: { x: cx + halfW, y: cy + halfH },
     });
   }
   if ('grid' in shape) {

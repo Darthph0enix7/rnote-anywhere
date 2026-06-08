@@ -437,3 +437,170 @@ export class CubBezBuilder implements ShaperBuilder {
     };
   }
 }
+
+// ── Ellipse builders ─────────────────────────────────────────────────────────
+
+/**
+ * Standard ellipse — click and drag from center, or click center + click radius.
+ *
+ * Mirrors the Rust EllipseBuilder: center = click point, radii = abs(current - start).
+ *
+ * A drag from the first click commits immediately. A click without moving
+ * advances to a second phase where a second click sets the radius and commits.
+ */
+export class EllipseBuilder implements ShaperBuilder {
+  private _phase: 1 | 2 = 1;
+  private center: Vec2;
+  private lastStart: Vec2 | null = null;
+  private lastCursor: Vec2 | null = null;
+
+  constructor(origin: Vec2) {
+    this.center = { ...origin };
+  }
+
+  wantsCommit = false;
+
+  move(current: Vec2, _start: Vec2, constraints: ConstraintConfig): Vec2 {
+    const cd = constrainDelta({ x: current.x - this.center.x, y: current.y - this.center.y }, constraints);
+    const radius = { x: this.center.x + cd.x, y: this.center.y + cd.y };
+    this.lastStart = { ...this.center };
+    this.lastCursor = { ...radius };
+    return radius;
+  }
+
+  build(_start: Vec2, current: Vec2): Shape {
+    this.lastStart = { ...this.center };
+    this.lastCursor = { ...current };
+    const rx = Math.abs(current.x - this.center.x);
+    const ry = Math.abs(current.y - this.center.y);
+    return {
+      ellipse: {
+        radii: [rx, ry],
+        transform: { affine: [1, 0, 0, 0, 1, 0, this.center.x, this.center.y, 1] },
+      },
+    };
+  }
+
+  onPhaseComplete(_start: Vec2, _current: Vec2): void {
+    // Phase 1: if the user dragged, commit (the re-check below commits).
+    // If the user just clicked, advance to phase 2 for a second click.
+    if (this._phase === 1) {
+      const dx = Math.abs((this.lastCursor?.x ?? this.center.x) - this.center.x);
+      const dy = Math.abs((this.lastCursor?.y ?? this.center.y) - this.center.y);
+      if (dx > 0.5 || dy > 0.5) {
+        this.wantsCommit = true;
+      } else {
+        this._phase = 2;
+      }
+    } else {
+      this.wantsCommit = true;
+    }
+  }
+
+  getIndicators(): { lines: Array<{ start: Vec2; end: Vec2 }>; dots: Vec2[] } {
+    if (!this.lastStart || !this.lastCursor) return { lines: [], dots: [] };
+    return { lines: [], dots: [this.lastStart, this.lastCursor] };
+  }
+}
+
+/**
+ * Foci ellipse — click-or-drag for each of the 3 points.
+ *
+ *   Phase 1 (f1): click places the first focus. Drag tracks the cursor but
+ *                 doesn't move f1.  On pointerup → phase 2.
+ *   Phase 2 (f2): click places the second focus instantly; drag tracks the
+ *                 cursor (the line from f1 to f2 is drawn live).
+ *                 On pointerup → phase 3.
+ *   Phase 3 (point): click commits the ellipse immediately (no edit mode,
+ *                 no live preview — same as the Rust app). Drag shows the
+ *                 live ellipse preview and on release commits the shape
+ *                 (no edit mode).  Both flows go through the same pointerup
+ *                 handler.
+ *
+ * There is intentionally no post-commit edit mode.
+ */
+export class FociEllipseBuilder implements ShaperBuilder {
+  private _phase: 1 | 2 | 3 = 1;
+  private f1: Vec2;
+  private f2: Vec2;
+  private point: Vec2;
+
+  constructor(origin: Vec2) {
+    this.f1 = { ...origin };
+    this.f2 = { ...origin };
+    this.point = { ...origin };
+  }
+
+  get phase() { return this._phase; }
+  wantsCommit = false;
+
+  move(current: Vec2, _start: Vec2, constraints: ConstraintConfig): Vec2 {
+    if (this._phase === 1) return current;
+    if (this._phase === 2) {
+      const cd = constrainDelta({ x: current.x - this.f1.x, y: current.y - this.f1.y }, constraints);
+      this.f2 = { x: this.f1.x + cd.x, y: this.f1.y + cd.y };
+      return this.f2;
+    }
+    const cd = constrainDelta({ x: current.x - this.f1.x, y: current.y - this.f1.y }, constraints);
+    this.point = { x: this.f1.x + cd.x, y: this.f1.y + cd.y };
+    return this.point;
+  }
+
+  build(_start: Vec2, _current: Vec2): Shape {
+    if (this._phase === 1) {
+      return { ellipse: { radii: [0.001, 0.001], transform: { affine: [1, 0, 0, 0, 1, 0, this.f1.x, this.f1.y, 1] } } };
+    }
+    if (this._phase === 2) {
+      return { line: { start: [this.f1.x, this.f1.y], end: [this.f2.x, this.f2.y] } };
+    }
+    return this.computeEllipseShape(this.f1, this.f2, this.point);
+  }
+
+  onPhaseComplete(_start: Vec2, _current: Vec2): void {
+    if (this._phase === 1) {
+      this._phase = 2;
+      this.f2 = { ...this.f1 };
+    } else if (this._phase === 2) {
+      const d = Math.hypot(this.f2.x - this.f1.x, this.f2.y - this.f1.y);
+      if (d < 2) return;
+      this._phase = 3;
+      this.point = { ...this.f2 };
+    } else {
+      const d1 = Math.hypot(this.point.x - this.f1.x, this.point.y - this.f1.y);
+      const d2 = Math.hypot(this.point.x - this.f2.x, this.point.y - this.f2.y);
+      const fociDist = Math.hypot(this.f2.x - this.f1.x, this.f2.y - this.f1.y);
+      if (d1 + d2 <= fociDist + 2) return;
+      this.wantsCommit = true;
+    }
+  }
+
+  getIndicators(): { lines: Array<{ start: Vec2; end: Vec2 }>; dots: Vec2[] } {
+    if (this._phase === 1) return { lines: [], dots: [this.f1] };
+    if (this._phase === 2) return { lines: [], dots: [this.f1, this.f2] };
+    return {
+      lines: [{ start: this.f1, end: this.point }, { start: this.f2, end: this.point }],
+      dots: [this.f1, this.f2, this.point],
+    };
+  }
+
+  private computeEllipseShape(f1: Vec2, f2: Vec2, point: Vec2): Shape {
+    const fociDist = Math.hypot(f2.x - f1.x, f2.y - f1.y);
+    if (fociDist < 0.001) {
+      return { ellipse: { radii: [1, 1], transform: { affine: [1, 0, 0, 0, 1, 0, f1.x, f1.y, 1] } } };
+    }
+    const d1 = Math.hypot(point.x - f1.x, point.y - f1.y);
+    const d2 = Math.hypot(point.x - f2.x, point.y - f2.y);
+    const sum = d1 + d2;
+    const d = fociDist * 0.5;
+    let semimajor = sum * 0.5;
+    let semiminor = Math.sqrt(Math.max(0, semimajor * semimajor - d * d));
+    if (semimajor < 0.001) semimajor = 1;
+    if (semiminor < 0.001) semiminor = 1;
+    const cx = (f1.x + f2.x) * 0.5;
+    const cy = (f1.y + f2.y) * 0.5;
+    const angle = Math.atan2(f2.y - f1.y, f2.x - f1.x);
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return { ellipse: { radii: [semimajor, semiminor], transform: { affine: [c, -s, 0, s, c, 0, cx, cy, 1] } } };
+  }
+}
