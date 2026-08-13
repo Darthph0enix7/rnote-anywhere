@@ -171,12 +171,32 @@ function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, p
   } else if (tag === 'rect') {
     const r = shape.rect as unknown as Record<string, unknown> | undefined;
     const aff = (r as any)?.transform?.affine as number[] | undefined;
-    if (aff) {
-      aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
-      aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
-    }
     const he = (r as any)?.cuboid?.half_extents as number[] | undefined;
-    if (he) { he[0] *= sx; he[1] *= sy; }
+    if (aff && he) {
+      // The resize handler passes an AABB-corner pivot, which is correct
+      // only for axis-aligned shapes.  After rotation the AABB corners are
+      // *not* the rectangle's actual corners, so we map the AABB anchor
+      // back to the closest *actual* local corner and use its world-space
+      // position as the real anchor.
+      const hx = he[0], hy = he[1];
+      const lc: [number, number][] = [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]];
+      const wc = lc.map(([lx, ly]) => ({
+        x: aff[0] * lx + aff[1] * ly + aff[6],
+        y: aff[3] * lx + aff[4] * ly + aff[7],
+      }));
+      let bestD = Infinity, bestI = 0;
+      for (let i = 0; i < 4; i++) {
+        const d = (wc[i].x - pivotX) ** 2 + (wc[i].y - pivotY) ** 2;
+        if (d < bestD) { bestD = d; bestI = i; }
+      }
+      // Use the closest actual-corner world position as the anchor
+      const rpX = wc[bestI].x, rpY = wc[bestI].y;
+
+      he[0] *= sx; he[1] *= sy;
+      aff[6] = rpX + ((aff[6] || 0) - rpX) * sx;
+      aff[7] = rpY + ((aff[7] || 0) - rpY) * sy;
+    }
+  } else if (tag === 'ellipse') {
   } else if (tag === 'ellipse') {
     const e = shape.ellipse as unknown as Record<string, unknown> | undefined;
     const aff = (e as any)?.transform?.affine as number[] | undefined;
@@ -189,12 +209,25 @@ function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, p
   } else if (tag === 'grid') {
     const g = shape.grid as unknown as Record<string, unknown> | undefined;
     const aff = (g as any)?.transform?.affine as number[] | undefined;
-    if (aff) {
-      aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
-      aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
-    }
     const he = (g as any)?.cell_half_extents as number[] | undefined;
-    if (he) { he[0] *= sx; he[1] *= sy; }
+    if (aff && he) {
+      const hx = he[0], hy = he[1];
+      const lc: [number, number][] = [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]];
+      const wc = lc.map(([lx, ly]) => ({
+        x: aff[0] * lx + aff[1] * ly + aff[6],
+        y: aff[3] * lx + aff[4] * ly + aff[7],
+      }));
+      let bestD = Infinity, bestI = 0;
+      for (let i = 0; i < 4; i++) {
+        const d = (wc[i].x - pivotX) ** 2 + (wc[i].y - pivotY) ** 2;
+        if (d < bestD) { bestD = d; bestI = i; }
+      }
+      const rpX = wc[bestI].x, rpY = wc[bestI].y;
+
+      he[0] *= sx; he[1] *= sy;
+      aff[6] = rpX + ((aff[6] || 0) - rpX) * sx;
+      aff[7] = rpY + ((aff[7] || 0) - rpY) * sy;
+    }
   } else if (tag === 'quadbez') {
     const q = shape.quadbez as Record<string, unknown> | undefined;
     if (q?.start && Array.isArray(q.start)) { const [x, y] = q.start as number[]; q.start[0] = pivotX + (x - pivotX) * sx; q.start[1] = pivotY + (y - pivotY) * sy; }

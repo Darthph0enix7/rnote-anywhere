@@ -10,3 +10,6 @@
 .idea/
 .toggletasks.json
 *.flatpak
+
+# Local tool state (Magic Context etc.)
+.cortexkit/

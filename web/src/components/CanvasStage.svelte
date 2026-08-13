@@ -972,10 +972,10 @@
           case 'tr': offX = delta.x; offY = -delta.y; break;
           case 'bl': offX = -delta.x; offY = delta.y; break;
         }
-        const minW = manip.startExtents.x * 0.05;
-        const minH = manip.startExtents.y * 0.05;
-        const targetW = Math.max(Math.max(minW, 2), manip.startExtents.x + offX);
-        const targetH = Math.max(Math.max(minH, 2), manip.startExtents.y + offY);
+        const minW = Math.max(manip.startExtents.x * 0.05, 8);
+        const minH = Math.max(manip.startExtents.y * 0.05, 8);
+        const targetW = Math.max(minW, manip.startExtents.x + offX);
+        const targetH = Math.max(minH, manip.startExtents.y + offY);
         let absSx = manip.startExtents.x > 0.01 ? targetW / manip.startExtents.x : 1;
         let absSy = manip.startExtents.y > 0.01 ? targetH / manip.startExtents.y : 1;
         if (e.shiftKey) { const s = Math.max(absSx, absSy); absSx = absSy = s; }
