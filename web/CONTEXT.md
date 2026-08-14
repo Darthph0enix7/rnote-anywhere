@@ -371,11 +371,40 @@ In document space: outer rect + page separators (every formatHeight/formatWidth)
 
 ## 9. How To Run
 
+### Dev server (recommended — runs permanently as a systemd user service)
+
+The Vite dev server runs all the time as systemd user service `rnote-web-dev`
+(binds `0.0.0.0:5173`), so **no manual start is needed**:
+
+- Source edits hot-reload via Vite HMR (no restart).
+- `vite.config.ts` changes auto-restart Vite itself.
+- `package.json` / `package-lock.json` changes (e.g. `npm install`) auto-restart
+  via `rnote-web-dev.path` → one-shot `rnote-web-dev-restart.service`.
+- Survives reboots (user lingering enabled) and crashes (`Restart=always`).
+
+```bash
+journalctl --user -u rnote-web-dev -f    # live logs
+systemctl --user status rnote-web-dev    # health
+systemctl --user restart rnote-web-dev   # manual restart if ever needed
+```
+
+Reachable locally at `http://localhost:5173`, remotely over Tailscale at
+`http://serverlocal:5173` or `http://100.122.163.25:5173` (allowedHosts covers
+both). `web/start.sh` is redundant now.
+
+### Manual / one-off
+
 ```bash
 export PATH="$HOME/.nvm/versions/node/v22.22.3/bin:$PATH"
 cd /home/adam/rnote/web
 npm install && npm run dev
 ```
+
+### Working method
+
+After every implementation milestone (or risky WIP checkpoint), commit and push
+to GitHub (`origin/main`) so work can be reverted/backtracked:
+`git add -A && git commit -m "..." && git push`.
 
 ## 10. Bundle Size
 ~198 KB (gzipped ~64 KB)
