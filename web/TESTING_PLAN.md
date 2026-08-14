@@ -1,225 +1,633 @@
-# Manual Testing Plan — Rnote Web Client
+# Manual Testing Plan v2 — Rnote Web Client
 
-**Purpose:** Go through the ENTIRE app step by step, in dependency order (core → dependent),
-and give feedback per item: ✅ works / ❌ broken / ⚠️ works but feels bad / 💡 idea. Then we
-plan fixes, rebuilds, and only then continue implementation.
+**Purpose:** Verify the ENTIRE app — every feature, and crucially, every COMBINATION of
+features where instabilities hide (selection on imported images, textured brushes,
+rotated content, etc.). Adam tests each item personally and reports how it feels.
 
 **How to use:**
-1. Keep this open next to http://serverlocal:5173 (dev server).
-2. Go phase by phase, item by item. Each line = one experiment.
-3. For each item, copy the item ID and your verdict + notes (e.g. `3.4 — ⚠️ Solid brush feels
-   thin at width 2, preview is wider than the committed stroke`).
-4. Items marked **[KNOWN]** are known states — don't report them as new bugs, just confirm or
-   tell us your preference.
+1. Open http://serverlocal:5173 (dev server). Open this file beside it.
+2. Work top-to-bottom. Phase 1 first — everything depends on it.
+3. Every item lists the **exact UI location** (which bar/button/menu) so we verify the UI
+   itself works, not just the engine.
+4. Report per item: `ID — ✅/❌/⚠️/💡 — note`. `⚠️` = works but feels bad, `💡` = idea.
+5. Items marked **[KNOWN]** are accepted limitations — confirm or veto, don't re-report.
+6. At the end, Part 2 (Combinations) is the most important section. Instabilities appear
+   there, not in single-feature tests.
 
-**Test files:** `web/static/examples/*.rnote`, `misc/file-tests/*.rnote` (legacy versions),
-and files you save from the real Rust app (use "Open .rnote" or `?file=` URL).
+**Setup / fixtures:** `web/static/examples/*.rnote` and `misc/file-tests/*.rnote` (legacy)
+are in the repo. For text/image tests, use files saved from the real Rust Rnote app
+(one with text, one with a bitmap, one with an SVG).
 
 ---
 
-## Phase 1 — Document & Canvas Core (foundation)
+# PART 0 — UI MAP (where everything is)
 
-- [ ] **1.1 Default document**: fresh page = A3 portrait 1123×1587 px @96 DPI, white
-      background, dots pattern 32×32, infinite layout.
-- [ ] **1.2 Layouts** (ConfigPanel → Layout):
-  - `fixed_size`: exactly 1 page, auto-centered; pan disabled while it fits the screen.
-  - `continuous_vertical`: pages stacked vertically, auto-centered horizontally.
-  - `semi_infinite`: anchored top-left at origin; hard wall at origin; no overshoot
+This app is "desktop-like": a canvas in the center, a top toolbar, and side panels.
+
+## Top toolbar (App.svelte)
+| Button | Location | Shortcut |
+|---|---|---|
+| ↩ Undo | leftmost | Ctrl+Z |
+| ↪ Redo | next to Undo | Ctrl+Shift+Z |
+| **Eraser** | toolbar center | **E** |
+| **Brush** | next to Eraser | **B** |
+| **Shaper** | next to Brush | **S** |
+| Open .rnote | after Shaper | — (file dialog) |
+| Save | after Open | — (downloads .rnote) |
+| JSON | after Save | — (downloads raw JSON, debug) |
+| Default Doc | after JSON | — (restores default A3 doc) |
+| Reset | rightmost | — (resets everything) |
+
+**There is no "Select" button.** The *select* tool is the default state. E/B/S toggle
+between that tool and select (press B → brush; press B again → back to select).
+
+## Left sidebar (switches with active tool)
+- **Select active** → **Selector bar**: `View` `Single` `Rect` `Lasso` `Intersect` buttons.
+- **Eraser active** → **EraserBar**: Trash/Split toggles, width controls.
+- **Brush active** → **BrushBar**: Marker/Solid/Textured, ⚙ config popover, width, colors.
+- **Shaper active** → **ShaperBar**: builder picker, Smooth/Rough, ⚙ config popover,
+  stroke/fill colors + alpha, width.
+
+## Right sidebar (always visible) — ConfigPanel: "Document Settings"
+Layout, Format, Orientation, DPI, Pattern, Pattern Size (W×H), Background/Pattern/Border
+Color, Show Borders, Show Origin, Rows, Cols, Center View, Reset Camera, and a live
+size readout (`WxH px @ DPI`).
+
+## Canvas
+- Left-drag: draw / select / pan (depends on tool + mode).
+- **Middle-drag: ALWAYS pans** (any tool).
+- Scroll: pans. **Ctrl+Scroll: zooms** (0.2×–6×).
+- Right-click: nothing (context menu suppressed).
+
+---
+
+# PART 1 — PHASE-BY-PHASE TESTS
+
+## Phase 1 — Document & Canvas Core
+
+### 1.1 Default document
+- **Where:** fresh load (Default Doc button in toolbar if needed).
+- **Check:** A3 portrait 1123×1587 px @ 96 DPI, white background, dots pattern 32×32,
+  infinite layout.
+
+### 1.2 Layouts
+- **Where:** Right panel → **Layout** dropdown (fixed_size / continuous_vertical /
+  semi_infinite / infinite).
+- **Check each:**
+  - `fixed_size`: exactly 1 page, auto-centered; pan is disabled while it fits the window.
+  - `continuous_vertical`: pages stack vertically, auto-centered horizontally.
+  - `semi_infinite`: anchored at top-left (0,0); hard wall at origin; NO overshoot to
     right/bottom.
-  - `infinite`: grid centered on origin; free panning.
-- [ ] **1.3 Rows/Columns controls**:
-  - Buttons disable at count 1 (can't go below one page).
-  - Columns control hidden for `fixed_size` and `continuous_vertical`.
-  - Adding/removing pages changes the doc bounds but the CAMERA must not move.
-- [ ] **1.4 Format & orientation switch** (A6–UsLegal, portrait/landscape):
-  - Page count preserved when switching (3-page doc stays 3 pages).
-  - Auto-centers for fixed/continuous.
-- [ ] **1.5 DPI**: change DPI — display value changes, visible rendering must NOT change.
-- [ ] **1.6 Colors**: background color, pattern color, border color.
-- [ ] **1.7 All 6 patterns**: none / lines / grid / dots / isometric_grid / isometric_dots —
-      aligned to the document corner; zooming out below ~0.15 hides the pattern.
-- [ ] **1.8 Custom pattern size** (W×H inputs): pattern scales with it.
-- [ ] **1.9 Borders & origin**: "Show Borders" (outer rect + page separators),
-      "Show Origin" (crosshair at 0,0) — toggle both.
-- [ ] **1.10 Camera**:
-  - Pan: left-drag in View mode, middle-drag (any mode), scroll wheel.
-  - Zoom: Ctrl+scroll, clamped 0.2×–6.0×.
-  - Zoom pivot: viewport center while the doc fits; mouse cursor when it overflows;
-    semi_infinite pivots at top-left corner while it fits.
-  - Overshoot clamp: ±96 px beyond the doc edge.
-  - "Reset Camera" + "Center View" buttons.
-- [ ] **1.11 High-DPI**: rendering stays crisp on a HiDPI/Retina display.
+  - `infinite`: grid centered on origin; free panning everywhere.
+
+### 1.3 Rows & Columns
+- **Where:** Right panel → **Rows** (always) and **Cols** (only semi_infinite/infinite).
+- **Check:** − button disables at 1 (can't go below one page); + grows the page stack.
+  **Camera must NOT move when pages are added/removed.**
+
+### 1.4 Format & Orientation
+- **Where:** Right panel → **Format** (A6–UsLegal) + **Orientation** (portrait/landscape).
+- **Check:** switching format preserves page count (3-page doc stays 3 pages);
+  fixed/continuous re-center. Orientation flips W/H correctly.
+
+### 1.5 DPI
+- **Where:** Right panel → **DPI** input.
+- **Check:** change 96 → 300 → 5000: the size readout updates, **visible rendering must
+  NOT change** (DPI is metadata only).
+
+### 1.6 Colors
+- **Where:** Right panel → **Background Color / Pattern Color / Border Color**.
+- **Check:** each color picker updates the canvas live.
+
+### 1.7 All 6 patterns
+- **Where:** Right panel → **Pattern** dropdown (none/lines/grid/dots/isometric_grid/
+  isometric_dots).
+- **Check:** pattern aligns to the document corner (not the screen); spacing scales with
+  zoom; zooming out below ~0.15× hides the pattern (perf guard).
+
+### 1.8 Custom pattern size
+- **Where:** Right panel → **Pattern Size** (W and H inputs).
+- **Check:** e.g. dots 32→64 doubles the spacing; W and H work independently.
+
+### 1.9 Borders & Origin indicator
+- **Where:** Right panel → **Show Borders** and **Show Origin** checkboxes.
+- **Check:** borders draw the outer rect + page separators; origin draws a crosshair at
+  (0,0); both toggle cleanly.
+
+### 1.10 Camera navigation
+- **Where:** canvas.
+- **Check:**
+  - Pan: left-drag in View/select mode; middle-drag in ANY mode; scroll wheel.
+  - Zoom: Ctrl+scroll, clamped 0.2×–6× (can't zoom past).
+  - **Zoom pivot rules:** fixed/continuous → viewport center while doc fits, cursor when
+    overflowing; semi_infinite → top-left corner while fits; infinite → cursor always.
+  - Overshoot clamp: panning past a doc edge stops ~96 px beyond it.
+  - **Reset Camera** and **Center View** buttons (right panel) work.
+
+### 1.11 High-DPI
+- **Where:** any canvas.
+- **Check:** on a HiDPI/Retina screen lines stay crisp (no blur). If you only have a
+  1× screen, note "n/a".
+
+---
 
 ## Phase 2 — File Ingestion & Loaded Content (text + images)
 
-- [ ] **2.1 Open .rnote** via the file picker (examples, legacy `misc/file-tests/*`, and a
-      real file from the Rust app — ideally one containing text + images + shapes).
-- [ ] **2.2 Load via URL**: `?file=<url>` query param.
-- [ ] **2.3 Legacy layouts** (flat / old wrapper) load without error.
-- [ ] **2.4 Corrupt file**: shows the red error banner, no crash, app still usable.
-- [ ] **2.5 Document metadata restored**: page format, orientation, layout, background
-      color/pattern, border settings all come back from the file.
-- [ ] **2.6 Text strokes render**: font family/size/weight/italic; alignment
-      (start/center/end/fill); word wrap with `max_width`; underline + strikethrough.
-      **[KNOWN]** selection box on text uses an approximate fixed size (200×40) — may not
-      hug the text tightly.
-- [ ] **2.7 Bitmap images** (PNG/JPEG): render correctly, follow affine transform, can be
-      selected.
-- [ ] **2.8 Vector images (SVG)** ⭐: this was broken before — SVG strokes must render,
-      select, translate, resize, rotate. **[KNOWN]** some SVG hitbox issues were reported
-      previously — test thoroughly (small + large SVGs, rotated, in a multi-stroke doc).
-- [ ] **2.9 Images without explicit size**: fall back to intrinsic dimensions cleanly.
-- [ ] **2.10 Image first render**: no flicker or infinite repaint loop while SVG/blob
-      decodes asynchronously.
-- [ ] **2.11 Image-heavy file**: loads (note: very large files may still crash —
-      **[KNOWN]** deferred Web Worker fix).
+### 2.1 Open .rnote (file picker)
+- **Where:** toolbar **Open .rnote** button.
+- **Check:** loads `web/static/examples/*` and `misc/file-tests/*` (legacy) files without
+  error. Try a file from the real Rust app containing text + images + shapes.
 
-## Phase 3 — Brush Tool
+### 2.2 Load via URL
+- **Where:** browser address bar — `http://serverlocal:5173/?file=<url-to-.rnote>`.
+- **Check:** document loads on page load. (No local file → host one or use a raw GitHub
+  URL.)
 
-- [ ] **3.1 Styles**:
-  - Marker: translucent, straight caps, lives on the highlighter layer (under other
-    strokes).
-  - Solid: opaque, rounded caps.
-  - Textured: scattered dots.
-- [ ] **3.2 Path builders** (⚙ config): Simple (straight segments) / Curved (smoothed) /
-      Modeled (EMA smoothing + velocity prediction — default). Judge the FEEL of each.
-- [ ] **3.3 Width & color**: +/− buttons, presets (2/8/16), 8 color swatches, custom color
-      picker, alpha slider.
-- [ ] **3.4 Pressure curves** (const/linear/sqrt/cbrt/pow2/pow3) — with a stylus, width must
-      vary mid-stroke (just fixed). With a mouse everything is constant 1.0 pressure.
-- [ ] **3.5 Pressure input config**: sensitivity + min/max (⚙ popover).
-- [ ] **3.6 Textured options**: density + 4 distributions (Uniform/Normal/Exponential/
-      ReverseExponential) — redraw stability (same stroke = same dots, no jitter between
-      frames).
-- [ ] **3.7 Line cap** (solid): rounded vs straight.
-- [ ] **3.8 Preview fidelity**: the live preview must look identical to the committed stroke
-      (width, caps, texture).
-- [ ] **3.9 Performance**: drawing stays smooth (static-cache path), no flicker.
-- [ ] **3.10 Mouse-leaves-canvas mid-stroke**: stroke commits cleanly, no stuck drag state,
-      no ghost preview.
+### 2.3 Corrupt file
+- **Where:** Open .rnote → pick a renamed/truncated file (or type garbage into a `.txt`
+  and rename to `.rnote`).
+- **Check:** red error banner appears, app stays usable, no crash/freeze.
 
-## Phase 4 — Eraser Tool
+### 2.4 Metadata restore
+- **Where:** after opening any real file.
+- **Check:** format, orientation, layout, background color/pattern, border settings all
+  come back from the file (right panel reflects the file's document).
 
-- [ ] **4.1 Trash mode**: touching any part of a stroke deletes the whole stroke (brush,
-      shapes, text, images).
-- [ ] **4.2 Trash + rotated shapes**: rotated rect/ellipse/grid erased correctly (just
-      fixed — previously missed).
-- [ ] **4.3 Split mode**: slicing a brush stroke cuts it into separate strokes (also test on
-      a Curved/Modeled stroke). Shapes are trashed whole in split mode.
-- [ ] **4.4 Eraser UI**: red square matches the exact eraser size; native cursor hidden;
-      width via +/−, presets (4/12/24), and direct typing.
-- [ ] **4.5 Eraser history**: erasing on EMPTY canvas creates no undo step (just fixed);
-      a real erase = exactly 1 undo step.
+### 2.5 Text strokes
+- **Where:** open a file with text.
+- **Check:** font family/size/weight/italic; alignment (start/center/end/fill); word wrap
+  with `max_width`; underline + strikethrough.
+  **[KNOWN]** the selection box around text uses an approximate fixed size (200×40) — may
+  not hug the text. Confirm it doesn't bother you.
 
-## Phase 5 — Shaper Tool (shapes & builders)
+### 2.6 Bitmap images (PNG/JPEG)
+- **Where:** open a file with a bitmap image.
+- **Check:** renders correctly; follows affine (rotate/resize via selection); can be
+  selected, moved, rotated, resized.
 
-- [ ] **5.1 One-drag builders**: Line, Arrow (styled `<` head), Rectangle, Ellipse (drag
-      from center, or click-click for center+radius).
-- [ ] **5.2 Multi-phase builders**:
-  - Grid: phase 1 drag = cell size → move cursor to expand rows/cols (no drag needed) →
-    click commits. **[KNOWN]** Escape mid-grid cancels (just added).
-  - FociEllipse: 3 clicks (f1, f2, circumference point) — ellipse must pass through all 3.
-- [ ] **5.3 Coord systems**: 2D = 4 axes, 3D = 6 axes (isometric), Quadrant 2D = 2 axes —
-      each axis is a separate stroke.
-- [ ] **5.4 Beziers + edit mode**: QuadBez (3 clicks) and CubBez (4 clicks) — after commit,
-      click a handle to drag it; click outside to finish editing.
-- [ ] **5.5 Unimplemented builders** **[KNOWN]**: selecting Polyline or Polygon currently
-      draws a LINE (builder + renderer not implemented yet — this is expected, not a bug).
-      Note if you want them prioritized.
-- [ ] **5.6 Constraints**: with "Enable by default" on, check H/V, 1:1, 3:2, Golden; Ctrl
-      (or Cmd) inverts snapping on/off. Test on line/rect/ellipse/beziers.
-- [ ] **5.7 Smooth style**: stroke width, stroke color + alpha, fill color + alpha; line
-      caps straight/rounded; line styles solid/dotted/dashed_narrow/dashed_equidistant/
-      dashed_wide. Check which shapes accept fills (rect/grid/ellipse/beziers yes;
-      line/arrow/coord systems no) and that dashed styles apply to lines/arrows/beziers.
-- [ ] **5.8 Rough style (rect/grid/ellipse)**: stroke width/color, fill color, 7 fill styles
-      (solid/hachure/zig_zag/zig_zag_line/crosshatch/dots/dashed), hachure angle slider.
-      **[KNOWN]** hachure/crosshatch lines darken at intersections (Canvas2D alpha
-      limitation) — check if it bothers you.
-- [ ] **5.9 Rough seed stability**: preview must look like the committed stroke (same dots/
-      jitter); redraws (pan/zoom) must not change the stroke.
-- [ ] **5.10 Rough missing shapes** **[KNOWN]**: rough style on quadbez/cubbez is silently
-      skipped (renders nothing) — expected, not a bug.
-- [ ] **5.11 Brush↔Shaper color sync**: change shaper stroke color → brush color follows;
-      switch to shaper → it uses the brush color.
+### 2.7 Vector images (SVG) ⭐
+- **Where:** open a file with an SVG stroke.
+- **Check (this was broken before):** renders; can be **selected** (does the selection
+  box match the image?); translate; resize; rotate. Test small + large SVGs, and an SVG
+  inside a doc with other strokes.
 
-## Phase 6 — Selection & Manipulation ⭐ (heavy testing — candidate for rewrite)
+### 2.8 Image size fallback
+- **Where:** open a file whose image has no explicit size in the JSON.
+- **Check:** renders at intrinsic size without crashing.
 
-- [ ] **6.1 Selection modes** (selector bar when Select tool active): View (pan; click
-      selects), Single, Rect (marquee), Lasso (polygon), Intersect (freeform line
-      crossing). Test each with Shift+click add/remove.
-- [ ] **6.2 Selection visuals**: dashed blue box, 4 corner handles, rotate handle on right
-      midpoint; thin strokes get an expanded clickable area.
-- [ ] **6.3 Translate**: drag inside the box — strokes follow the cursor 1:1, bounds box
-      tracks in real time, no drift after release.
-- [ ] **6.4 Resize**: drag corner handles:
-  - Opposite corner stays fixed (anchoring).
-  - Shrink to the minimum then grow back — must not collapse (just rewritten).
-  - Shift = uniform scale preserving aspect ratio.
-  - Test on: axis-aligned rect, pre-rotated rect/ellipse, multi-selection, image, text.
-  - Selection box must stay glued to the cursor, no jumps on release.
-- [ ] **6.5 Rotate**: drag the circle handle around the box center; then resize the rotated
-      shape — must not "randomly rotate" or drift (just rewritten).
-- [ ] **6.6 Heterogeneous selection**: select brush + shape + image + text together and
-      translate/resize/rotate as a group.
-- [ ] **6.7 Handles at zoom extremes**: handles stay clickable at 0.2× and 6.0× zoom.
-- [ ] **6.8 Keys**: Delete/Backspace deletes; Escape clears; clicking empty canvas clears.
-- [ ] **6.9 Selection memory** **[KNOWN]**: switching tools clears the selection (no memory).
-      Tell us if this bothers you.
-- [ ] **6.10 Overall feel**: report anything that feels off — this area is a rewrite
-      candidate, so raw feedback is the point.
+### 2.9 Async image first render
+- **Where:** open an image-heavy file, watch the first frames.
+- **Check:** no flicker, no infinite repaint loop while the SVG/blob decodes.
 
-## Phase 7 — Layer Ordering & Compositing
-
-- [ ] **7.1 Z-stack**: document background < image strokes < marker/highlighter <
-      solid brush/shapes/text (bottom→top). Draw marker, then solid over it, then check
-      ordering with an image stroke from a file.
-- [ ] **7.2 Translucency**: marker over image highlights it; solid over marker covers it
-      cleanly.
-
-## Phase 8 — History & Undo/Redo
-
-- [ ] **8.1 Multi-tool chains**: draw → shape → erase → move → delete, then Ctrl+Z through
-      everything and Ctrl+Shift+Z back — each step must be one logical action.
-- [ ] **8.2 No-op prevention**: clicks that change nothing must not add undo steps (just
-      fixed).
-- [ ] **8.3 Branching**: undo twice, do a NEW action — redo must be disabled (history
-      truncates).
-- [ ] **8.4 Undo after load**: loading a file, then undo, must not crash and must restore
-      the loaded state.
-- [ ] **8.5 Images across undo**: undoing past actions on documents with images must not
-      break image rendering (shared image refs).
-
-## Phase 9 — UI Shell & Controls
-
-- [ ] **9.1 Toolbar**: Undo, Redo, Eraser, Brush, Shaper, Open, Save, JSON, Default Doc,
-      Reset — all work; active tool highlighted.
-- [ ] **9.2 Shortcuts**: E / B / S toggle tools; Ctrl+Z undo; Ctrl+Shift+Z redo.
-- [ ] **9.3 ConfigPanel**: collapse/expand (◀ Config / ▶) without disturbing the canvas or
-      camera.
-- [ ] **9.4 JSON debug download**: downloads readable snapshot JSON.
-- [ ] **9.5 Save (.rnote)** **[KNOWN]**: download works but the file may not open in the
-      Rust app yet (gzip/format compat deferred) — confirm current behavior, we'll fix
-      later.
-- [ ] **9.6 Error/loading banners**: appear and disappear correctly.
-
-## Phase 10 — Robustness & Performance
-
-- [ ] **10.1 Console**: zero errors/warnings during a full session (F12 → Console).
-- [ ] **10.2 Big doc**: 100+ strokes — pan/zoom/draw stays smooth (viewport culling,
-      rough-path cache).
-- [ ] **10.3 Touch**: single-finger pan; tap clears selection.
-- [ ] **10.4 Cursors**: crosshair (draw/shape), move (inside selection), nwse-resize
-      (handles), grab (rotate), none (eraser).
-- [ ] **10.5 Window resize**: canvas resizes; fixed/continuous re-center.
+### 2.10 Image-heavy file
+- **Where:** open a file with many images.
+- **Check:** loads (note: very large files can still crash — **[KNOWN]** deferred Web
+  Worker fix).
 
 ---
 
-## Feedback sheet (copy per item)
+## Phase 3 — Brush Tool
+
+### 3.1 Styles
+- **Where:** left sidebar **BrushBar** → **Marker / Solid / Textured**.
+- **Check:**
+  - Marker: translucent, straight caps, lives on the highlighter layer (below other
+    strokes).
+  - Solid: opaque, rounded caps.
+  - Textured: scattered dots.
+
+### 3.2 Path builders (feel test)
+- **Where:** BrushBar → **⚙** → Builder (Simple / Curved / Modeled).
+- **Check each by drawing several strokes:** Simple = straight segments; Curved =
+  smoothed; Modeled = EMA + velocity prediction (default). Judge the FEEL of each —
+  this is the core drawing experience.
+
+### 3.3 Width & color
+- **Where:** BrushBar → width **− / +** buttons, presets **2 / 8 / 16**; color swatches
+  (8), custom color picker, alpha slider.
+- **Check:** live width change between strokes; alpha visible on canvas.
+
+### 3.4 Pressure curves
+- **Where:** BrushBar → **⚙** → Pressure Curve (const/linear/sqrt/cbrt/pow2/pow3).
+- **Check with a stylus (if available):** width varies along the stroke per curve. With a
+  mouse everything is constant (no pressure) — that's expected.
+
+### 3.5 Pressure input config
+- **Where:** BrushBar → **⚙** → Pressure input: Enabled checkbox, Sensitivity (0.1–3),
+  Min (0–1), Max (0–1).
+- **Check (stylus):** sensitivity scales response; min/max clamp the width range.
+
+### 3.6 Textured options
+- **Where:** BrushBar → ⚙ (textured style) → Density (0.1–10), Distribution (Uniform /
+  Normal / Exponential / ReverseExponential).
+- **Check:** dot density changes; distribution changes the scatter pattern.
+  **Redraw stability:** pan/zoom away and back — the stroke's dots must NOT change.
+
+### 3.7 Line cap (solid)
+- **Where:** BrushBar → ⚙ → Line Cap (rounded / straight).
+- **Check:** stroke ends rounded vs flat.
+
+### 3.8 Preview fidelity
+- **Where:** draw slowly, compare the live preview vs the committed stroke.
+- **Check:** identical (width, caps, texture). No sudden change on release.
+
+### 3.9 Performance
+- **Where:** draw quickly.
+- **Check:** smooth, no flicker, no lag (static-cache path).
+
+### 3.10 Mouse-leaves-canvas mid-stroke
+- **Where:** start a stroke, drag the pointer out of the browser window, release.
+- **Check:** stroke commits cleanly; no stuck drag state; no ghost preview; next stroke
+  works normally.
+
+---
+
+## Phase 4 — Eraser Tool
+
+### 4.1 Trash mode
+- **Where:** press **E** (or toolbar Eraser) → **Trash** toggle.
+- **Check:** touching any part of a stroke deletes the whole stroke — brush, shapes,
+  text, bitmap image, SVG.
+
+### 4.2 Trash + rotated shapes ⭐ (recently fixed)
+- **Where:** shaper → create a rect/ellipse → select + rotate ~30° → switch to Eraser.
+- **Check:** the eraser now catches rotated rect/ellipse/grid (it used to miss them).
+
+### 4.3 Split mode
+- **Where:** EraserBar → **Split**.
+- **Check:** slicing a brush stroke cuts it into separate, independently selectable/
+  movable sub-strokes. Test on Simple, Curved AND Modeled strokes.
+  Slicing a SHAPE (rect/ellipse) trashes it whole (expected).
+
+### 4.4 Eraser UI & cursor
+- **Where:** canvas with Eraser active.
+- **Check:** a red square shows the exact eraser footprint; the native cursor is hidden;
+  square disappears when pointer leaves the canvas. Width via **− / +**, presets
+  **4 / 12 / 24**, and **direct numeric typing** (click the number, type, Enter/blur).
+
+### 4.5 Eraser history
+- **Where:** canvas, then Ctrl+Z.
+- **Check:** erasing on EMPTY canvas creates NO undo step (recently fixed). A real erase
+  = exactly ONE undo step that restores the stroke.
+
+---
+
+## Phase 5 — Shaper Tool (shapes & builders)
+
+### 5.1 One-drag builders
+- **Where:** press **S** → ShaperBar → builder picker (top button shows current builder).
+- **Check:**
+  - **Line:** drag start→end.
+  - **Arrow:** shaft + styled `<` head.
+  - **Rectangle:** drag from center (first point = center).
+  - **Ellipse:** drag from center, OR click-click (center then radius).
+
+### 5.2 Grid (2-phase)
+- **Where:** ShaperBar → Grid.
+- **Check:** drag = cell size; then MOVE the cursor (no drag) to grow rows/cols; click to
+  commit. **[KNOWN]** Escape mid-grid cancels (recently added) — verify it.
+
+### 5.3 FociEllipse (3-click)
+- **Where:** ShaperBar → FociEllipse.
+- **Check:** 3 clicks (focus 1, focus 2, circumference point); ellipse must pass through
+  all 3 points.
+
+### 5.4 Coordinate systems
+- **Where:** ShaperBar → CoordSystem2D / CoordSystem3D / QuadrantCoordSystem2D.
+- **Check:** 2D emits 4 axes, 3D emits 6 (isometric), Quadrant 2D emits 2 — each axis is
+  a SEPARATE stroke (selectable/movable individually).
+
+### 5.5 Beziers + edit mode
+- **Where:** ShaperBar → QuadBez (3 clicks: start, cp, end) / CubBez (4 clicks: start,
+  cp1, cp2, end).
+- **Check:** after commit, click a control point → drag it to reshape; click empty space
+  → exits edit mode. All handles clickable.
+
+### 5.6 Unimplemented builders **[KNOWN]**
+- **Where:** ShaperBar → Polyline / Polygon.
+- **Check:** selecting these currently draws a LINE (builder + renderer not implemented —
+  expected, not a bug). Tell us if you want them prioritized.
+
+### 5.7 Constraints
+- **Where:** ShaperBar → ⚙ → Constraints: Enable by default, 1:1, 3:2, Golden.
+- **Check:** with enabled: line/rect/ellipse/beziers snap to H/V, square/circle (1:1),
+  3:2, and 1.618 ratios. Holding **Ctrl** (or Cmd) inverts snapping on/off mid-drag.
+
+### 5.8 Smooth style — caps & line styles
+- **Where:** ShaperBar → ⚙ (Smooth style) → Line Cap (straight/rounded), Line Style
+  (solid/dotted/dashed_narrow/dashed_equidistant/dashed_wide).
+- **Check:** dashed styles on line/arrow/quadbez/cubbez; caps on line/arrow. Which shapes
+  accept a fill (rect/grid/ellipse/beziers yes; line/arrow/coord systems no).
+
+### 5.9 Smooth style — fill + alpha
+- **Where:** ShaperBar → Fill color + fill alpha slider (below stroke color).
+- **Check:** independent stroke alpha and fill alpha on rect/grid/ellipse.
+
+### 5.10 Rough style (rect/grid/ellipse)
+- **Where:** ShaperBar → **Rough** toggle → ⚙ → Fill Style (solid/hachure/zig_zag/
+  zig_zag_line/crosshatch/dots/dashed) + Hachure Angle (−180..180).
+- **Check each fill style** on a rect, a grid, and an ellipse. Hachure angle changes the
+  fill line direction.
+  **[KNOWN]** hachure/crosshatch lines darken where they cross (Canvas2D alpha
+  accumulation) — confirm whether it bothers you.
+
+### 5.11 Rough seed stability ⭐
+- **Where:** rough rect/ellipse → pan/zoom away and back; also commit vs preview.
+- **Check:** the jitter/dots must be IDENTICAL every redraw and identical between the
+  live preview and the committed stroke (stable seed).
+
+### 5.12 Rough missing shapes **[KNOWN]**
+- **Where:** ShaperBar → Rough + quadbez/cubbez.
+- **Check:** renders nothing (silently skipped) — expected, not a bug.
+
+### 5.13 Brush↔Shaper color sync
+- **Where:** set brush color, switch to Shaper (S) — stroke color matches; set shaper
+  color, switch to Brush (B) — matches. Check both directions.
+
+---
+
+## Phase 6 — Selection & Manipulation ⭐ (heavy testing — rewrite candidate)
+
+### 6.1 Selection modes
+- **Where:** select tool (default) → left sidebar Selector bar: **View / Single / Rect /
+  Lasso / Intersect**.
+- **Check each:**
+  - **View:** pan-only on canvas; click still selects a stroke under the cursor.
+  - **Single:** click selects one stroke.
+  - **Rect:** drag a rectangle marquee — selects all strokes fully inside.
+  - **Lasso:** drag a freeform polygon — selects strokes fully inside.
+  - **Intersect:** drag a line through strokes — selects strokes the line crosses.
+  - **Shift+click** adds/removes strokes from the selection in all modes.
+
+### 6.2 Selection visuals
+- **Where:** select a stroke.
+- **Check:** dashed blue box, 4 corner resize handles, rotate handle on the right
+  midpoint. Thin strokes get an expanded clickable area. Handles stay clickable at
+  zoom 0.2× and 6×.
+
+### 6.3 Translate
+- **Where:** drag inside the selection box.
+- **Check:** strokes follow the cursor 1:1; bounds box tracks in real time; NO drift
+  after release.
+
+### 6.4 Resize ⭐ (rewritten)
+- **Where:** drag corner handles.
+- **Check:**
+  - Opposite corner stays fixed (anchoring).
+  - Shrink to the minimum, then grow back — must NOT collapse (recently fixed).
+  - **Shift** = uniform scale preserving aspect ratio.
+  - Selection box stays glued to the cursor; no jump on release.
+  - Test on: plain rect, PRE-ROTATED rect/ellipse, multi-selection, image, text.
+
+### 6.5 Rotate
+- **Where:** drag the circle handle on the right side of the box.
+- **Check:** rotates around the box center. Then RESIZE the rotated shape — it must not
+  "randomly rotate" or drift (recently rewritten).
+
+### 6.6 Heterogeneous selection ⭐
+- **Where:** select a brush stroke + a shape + an image + text together (Shift+click /
+  Rect mode).
+- **Check:** translate, resize (incl. Shift), rotate the whole group; bounds stay
+  correct; nothing flips/inverts.
+
+### 6.7 Keys
+- **Where:** with selection.
+- **Check:** Delete / Backspace deletes selected strokes; Escape clears selection;
+  clicking empty canvas clears it.
+
+### 6.8 Selection memory **[KNOWN]**
+- **Where:** select a stroke, press B (brush).
+- **Check:** selection is cleared on tool switch (no memory). Confirm if that bothers
+  you — it's a candidate for change.
+
+### 6.9 Overall feel
+- **Report raw impressions:** does selection feel precise? Are handles easy to grab? Any
+  jitter, lag, or wrong anchoring? This area may be rebuilt based on your feedback.
+
+---
+
+## Phase 7 — Layer Ordering & Compositing
+
+### 7.1 Z-stack
+- **Where:** canvas.
+- **Check:** bottom→top = document background < image strokes < marker/highlighter <
+  solid brush/shapes/text. Draw marker, then solid over it, add an image from a file.
+
+### 7.2 Translucency
+- **Where:** marker over an image; solid pen over marker.
+- **Check:** marker highlights the image beneath; solid covers marker cleanly (no
+  blending artifacts).
+
+---
+
+## Phase 8 — History & Undo/Redo
+
+### 8.1 Multi-tool chains
+- **Where:** draw → shape → erase → move → delete, then Ctrl+Z (all the way) and
+  Ctrl+Shift+Z (all the way back).
+- **Check:** each step is one logical action; order is correct; no state loss.
+
+### 8.2 No-op prevention
+- **Where:** click eraser on empty space; click a selection without moving.
+- **Check:** Ctrl+Z does NOTHING after these (recently fixed — no duplicate entries).
+
+### 8.3 Branching
+- **Where:** undo twice, then do a NEW action.
+- **Check:** redo is disabled (history truncates at the branch).
+
+### 8.4 Undo after load
+- **Where:** open a file, press Ctrl+Z immediately.
+- **Check:** no crash; restores the loaded state (or does nothing if nothing changed).
+
+### 8.5 Images across undo
+- **Where:** file with images → manipulate → undo several steps.
+- **Check:** images keep rendering (shared refs preserved, no broken images).
+
+---
+
+## Phase 9 — UI Shell & Controls
+
+### 9.1 Toolbar
+- **Where:** all toolbar buttons.
+- **Check:** Undo/Redo/Eraser/Brush/Shaper/Open/Save/JSON/Default Doc/Reset each work;
+  active tool highlighted; tool buttons toggle back to select on second press.
+
+### 9.2 Shortcuts
+- **Where:** keyboard.
+- **Check:** E / B / S toggle tools; Ctrl+Z / Ctrl+Shift+Z undo/redo; Escape clears
+  selection; Delete/Backspace deletes.
+
+### 9.3 Sidebar collapse
+- **Where:** the Config/◀ button in the top-right area.
+- **Check:** collapse/expand does not disturb canvas or camera.
+
+### 9.4 Error/loading banners
+- **Where:** open a corrupt file (banner) / large file (loading banner).
+- **Check:** banners appear and disappear correctly.
+
+### 9.5 Save (.rnote) **[KNOWN]**
+- **Where:** toolbar **Save**.
+- **Check:** downloads a file. **Note:** it may not open in the Rust app yet (gzip/format
+  compat deferred). JSON button downloads readable debug JSON (works).
+
+---
+
+## Phase 10 — Robustness & Performance
+
+### 10.1 Console
+- **Where:** F12 → Console.
+- **Check:** zero errors/warnings during a full session.
+
+### 10.2 Big document
+- **Where:** open/import a doc with 100+ strokes (or draw many).
+- **Check:** pan/zoom/draw stays smooth (viewport culling, rough-path cache).
+
+### 10.3 Touch
+- **Where:** touch screen or DevTools device mode.
+- **Check:** single-finger pan; tap clears selection.
+
+### 10.4 Cursors
+- **Where:** canvas.
+- **Check:** crosshair (brush/shaper), move (inside selection), nwse-resize (handles),
+  grab (rotate), none (eraser).
+
+### 10.5 Window resize
+- **Where:** resize the browser window.
+- **Check:** canvas resizes; fixed/continuous re-center.
+
+---
+
+# PART 2 — COMBINATION MATRIX ⭐⭐⭐
+
+**This is the most important part.** Individual features can each work while their
+combinations break. Test each row against each relevant column. Use the ID scheme
+`RWP-Cn.m`. Report even small oddities — this is where we find real bugs.
+
+## C1 — Selection × content type
+*Select each content type, then check translate / resize / rotate / delete works.*
+
+| # | Content | Notes |
+|---|---------|-------|
+| C1.1 | Solid brush stroke | baseline |
+| C1.2 | **Textured brush stroke** | does the selection box fit the dot scatter? |
+| C1.3 | Marker stroke | |
+| C1.4 | Smooth rect / grid / ellipse (filled) | |
+| C1.5 | **Rough filled shape** | rough jitter overflows the box? does resize keep seeds stable? |
+| C1.6 | Line / arrow (thin) | expanded hit area grabs the line? |
+| C1.7 | Quad/cubic bezier | |
+| C1.8 | **Text stroke** | box is approximate ([KNOWN]); resize/rotate still fine? |
+| C1.9 | **Bitmap image** | |
+| C1.10 | **SVG image** ⭐ | selection box matches the SVG? |
+| C1.11 | Grid / coord system | select ONE axis of a coord system; then all |
+| C1.12 | Rotated rect/ellipse | select AFTER rotating |
+
+## C2 — Resize/rotate × content
+| # | Content | Check |
+|---|---------|-------|
+| C2.1 | Rough filled rect | shrink/grow keeps rough seed; stroke width changes with resize? |
+| C2.2 | Textured brush | resize scales the dot density or the whole stroke? |
+| C2.3 | SVG image | non-uniform resize (drag one axis more than other) |
+| C2.4 | Bitmap image | as above |
+| C2.5 | Text | resize changes font size or just the box? |
+| C2.6 | Rotated rect | resize AFTER rotation (parallax/stability) |
+| C2.7 | Rotated SVG | rotate then resize, both non-uniform |
+| C2.8 | Multi-select: rough + image | |
+| C2.9 | Shift-aspect resize on mixed group | |
+
+## C3 — Eraser × content
+| # | Content | Check |
+|---|---------|-------|
+| C3.1 | Textured brush (trash + split) | |
+| C3.2 | Rough filled rect | trash whole (split trashes whole too) |
+| C3.3 | SVG image | trash deletes; split trashes |
+| C3.4 | Bitmap image | |
+| C3.5 | Text stroke | |
+| C3.6 | Rotated shapes (all) | eraser catches them now? |
+| C3.7 | Curved/Modeled brush split | clean cut? sub-strokes independent? |
+| C3.8 | Eraser at zoom 0.2× and 6× | footprint matches red square |
+
+## C4 — Camera × gestures
+| # | Gesture | Check |
+|---|---------|-------|
+| C4.1 | Middle-drag during brush stroke | pans, doesn't draw (fixed) |
+| C4.2 | Middle-drag during eraser sweep | |
+| C4.3 | Zoom (Ctrl+scroll) during Grid phase 2 | grid preview stays glued to cursor? |
+| C4.4 | Zoom during bezier construction | |
+| C4.5 | Zoom during selection drag | selection follows correctly |
+| C4.6 | Scroll-pan during resize drag | no jump |
+| C4.7 | Mouse leaves window during shaper phase | no stuck state |
+
+## C5 — Undo/redo × content
+| # | Content | Check |
+|---|---------|-------|
+| C5.1 | Textured brush stroke | undo restores exact dots |
+| C5.2 | Rough shape | undo restores exact jitter (same seed) |
+| C5.3 | SVG image manipulation | undo restores image |
+| C5.4 | Multi-select transform | undo restores group |
+| C5.5 | Erase then undo (all content types) | |
+| C5.6 | Ctrl+Z DURING a drag | does it cancel the drag cleanly? |
+
+## C6 — Tool switching × selection
+| # | Action | Check |
+|---|--------|-------|
+| C6.1 | Select → press B mid-selection | selection cleared ([KNOWN]); draw works |
+| C6.2 | B then S mid-stroke | no crash, no stuck tool |
+| C6.3 | E then B immediately | eraser state doesn't leak into brush |
+| C6.4 | Color sync: set shaper color → draw brush stroke | correct color |
+
+## C7 — Layers/alpha × content
+| # | Stack | Check |
+|---|-------|-------|
+| C7.1 | Rough hachure OVER image | darkening acceptable? |
+| C7.2 | Marker OVER SVG | highlight effect works |
+| C7.3 | Solid OVER rough hachure | no weird blend |
+| C7.4 | Text OVER rough shape | readable? |
+
+## C8 — Interruptions & edge sequences
+| # | Sequence | Check |
+|---|----------|-------|
+| C8.1 | Grid phase 2 → Escape | cancels cleanly (no partial grid) |
+| C8.2 | Bezier edit → Escape | exits edit cleanly |
+| C8.3 | FociEllipse click 2 → Escape | cancels |
+| C8.4 | Double-click quickly | no double strokes, no crash |
+| C8.5 | Draw → Ctrl+Z → redo → draw | history stays sane |
+| C8.6 | Rapid tool key spam (EBSESBE) | no crash, sensible state |
+| C8.7 | Open file → immediately erase | works on loaded content |
+| C8.8 | Open file → select all → rotate | mixed-content group rotate |
+
+## C9 — Boundaries & zooms
+| # | Check |
+|---|-------|
+| C9.1 | Shrink selection to min, release, resize again (collapse regression) |
+| C9.2 | Zoom to 0.2×, select a stroke, resize | handles clickable, math correct |
+| C9.3 | Zoom to 6×, rotate a large shape | pivot correct |
+| C9.4 | Pan far right/bottom (semi_infinite) | wall holds |
+| C9.5 | Pan infinitely (infinite layout) | no drift, no NaN |
+| C9.6 | Overshoot clamp at 0.2× and 6× | sane |
+
+---
+
+# PART 3 — FEEDBACK SHEET
+
+Copy this format for each item (works best in a list you paste back):
 
 ```
-<item> — <✅/❌/⚠️> <one-line note, or paste the details>
+<ID> — ✅ works / ❌ broken / ⚠️ works-but-feels-bad / 💡 idea
+<one or two lines: what you did, what happened, what you expected>
 ```
 
-After you finish all phases (or as you go), I'll compile your feedback, we plan the fixes
-with Oracle (including the selection rewrite if you want it), and only then implement.
+Example:
+```
+6.4 — ⚠️ Resizing a rotated rect feels ok but the box lags one frame behind the cursor.
+C2.3 — ❌ Non-uniform resize of an SVG flips it horizontally when dragging left past the pivot.
+```
+
+Also note at the end:
+- Anything that made you lose work or get stuck (top priority).
+- The 3 things that feel best and the 3 that feel worst.
+- Any feature you want added/removed/redesigned.
+
+---
+
+*After your feedback: we compile everything, plan fixes with Oracle (including the
+selection rewrite if you want it), and only then continue implementation.*
