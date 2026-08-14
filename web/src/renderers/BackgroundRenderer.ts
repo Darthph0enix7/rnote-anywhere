@@ -1,7 +1,14 @@
 import type { Background, Color } from '@/types/rnote';
 import { colorToRgba } from '@/utils/color';
 
-const DOTS_RADIUS = 1.5;
+// Rust DOTS_WIDTH = 1.5 (dot diameter in doc units). The web previously
+// misused this value as a radius, doubling the dot size to 3.0, and
+// compensated for zoom by growing the radius (`max(1.5, 1.5/zoom)`) which
+// made dots merge into a solid fill when zoomed out. Rust draws a fixed
+// doc-space dot with NO zoom compensation — the pattern scales with the
+// document. Match that: radius = DOTS_WIDTH / 2.
+const DOTS_WIDTH = 1.5;
+const DOTS_RADIUS = DOTS_WIDTH * 0.5; // 0.75 doc units
 const SQRT_THREE = 1.7320508075688772;
 
 function visibleDocArea(
@@ -94,11 +101,10 @@ function drawDotsPattern(
   visMaxY: number,
   ps: [number, number],
   color: string,
-  zoom: number,
 ) {
   if (ps[0] <= 0 || ps[1] <= 0) return;
   ctx.fillStyle = color;
-  const r = Math.max(DOTS_RADIUS, DOTS_RADIUS / zoom);
+  const r = DOTS_RADIUS;
   const firstX = docX + Math.ceil((visMinX - docX) / ps[0]) * ps[0];
   const lastX = Math.min(visMaxX, docX + docW);
   const firstY = docY + Math.ceil((visMinY - docY) / ps[1]) * ps[1];
@@ -116,42 +122,70 @@ function drawIsoGridPattern(
   ctx: CanvasRenderingContext2D,
   docX: number,
   docY: number,
-  docW: number,
-  _docH: number,
-  visMinX: number,
-  visMinY: number,
-  visMaxX: number,
-  visMaxY: number,
+  clipMinX: number,
+  clipMinY: number,
+  clipMaxX: number,
+  clipMaxY: number,
   spacing: number,
   color: string,
   lineW: number,
 ) {
+  // Rust gen_iso_grid_pattern: a tile of width `spacing * sqrt(3)` and height
+  // `spacing` containing two diagonal lines (slopes ±1/sqrt(3)) and two
+  // vertical lines (at x and x + width/2). Tiled, this is the classic
+  // isometric/triangular grid: verticals every colW/2 and two continuous
+  // diagonal families. There are NO horizontal lines.
   if (spacing <= 0) return;
   const colW = spacing * SQRT_THREE;
   ctx.strokeStyle = color;
   ctx.lineWidth = lineW;
   ctx.beginPath();
 
-  const firstRow = Math.floor((visMinY - docY) / spacing) - 1;
-  const lastRow = Math.ceil((visMaxY - docY) / spacing) + 1;
-
-  for (let row = firstRow; row <= lastRow; row++) {
-    const y = docY + row * spacing;
-    if (y < visMinY - spacing || y > visMaxY + spacing) continue;
-    const xBase = docX + row * colW * 0.5;
-
-    // Left-leaning diagonal
-    ctx.moveTo(xBase, y + spacing);
-    ctx.lineTo(xBase + colW, y);
-
-    // Right-leaning diagonal
-    ctx.moveTo(xBase - colW * 0.5 + colW, y + spacing);
-    ctx.lineTo(xBase - colW * 0.5 + colW - colW, y);
-
-    // Horizontal line
-    ctx.moveTo(Math.max(docX, visMinX), y);
-    ctx.lineTo(Math.min(docX + docW, visMaxX), y);
+  // 1. Vertical family: x = docX + k * (colW / 2)
+  const firstK = Math.ceil((clipMinX - docX) / (colW * 0.5));
+  const lastK = Math.floor((clipMaxX - docX) / (colW * 0.5));
+  for (let k = firstK; k <= lastK; k++) {
+    const x = docX + k * colW * 0.5;
+    ctx.moveTo(x, clipMinY);
+    ctx.lineTo(x, clipMaxY);
   }
+
+  // 2. Diagonal family D1 (slope +1/sqrt(3)):
+  //    (x - docX) - sqrt(3) * (y - docY) = k * colW
+  //    Project the visible AABB corners onto that axis to bound k so the
+  //    lines keep appearing no matter how far the view is scrolled.
+  const uMin = (clipMinX - docX) - SQRT_THREE * (clipMaxY - docY);
+  const uMax = (clipMaxX - docX) - SQRT_THREE * (clipMinY - docY);
+  const firstK1 = Math.floor(uMin / colW);
+  const lastK1 = Math.ceil(uMax / colW);
+  for (let k = firstK1; k <= lastK1; k++) {
+    const yStart = Math.max(clipMinY, docY + (clipMinX - docX - k * colW) / SQRT_THREE);
+    const yEnd = Math.min(clipMaxY, docY + (clipMaxX - docX - k * colW) / SQRT_THREE);
+    if (yStart < yEnd) {
+      const xStart = docX + k * colW + SQRT_THREE * (yStart - docY);
+      const xEnd = docX + k * colW + SQRT_THREE * (yEnd - docY);
+      ctx.moveTo(xStart, yStart);
+      ctx.lineTo(xEnd, yEnd);
+    }
+  }
+
+  // 3. Diagonal family D2 (slope -1/sqrt(3)):
+  //    (x - docX) + sqrt(3) * (y - docY) = k * colW
+  const vMin = (clipMinX - docX) + SQRT_THREE * (clipMinY - docY);
+  const vMax = (clipMaxX - docX) + SQRT_THREE * (clipMaxY - docY);
+  const firstK2 = Math.floor(vMin / colW);
+  const lastK2 = Math.ceil(vMax / colW);
+  for (let k = firstK2; k <= lastK2; k++) {
+    const yStart = Math.max(clipMinY, docY + (k * colW - (clipMaxX - docX)) / SQRT_THREE);
+    const yEnd = Math.min(clipMaxY, docY + (k * colW - (clipMinX - docX)) / SQRT_THREE);
+    if (yStart < yEnd) {
+      const xStart = docX + k * colW - SQRT_THREE * (yStart - docY);
+      const xEnd = docX + k * colW - SQRT_THREE * (yEnd - docY);
+      ctx.moveTo(xStart, yStart);
+      ctx.lineTo(xEnd, yEnd);
+    }
+  }
+
   ctx.stroke();
 }
 
@@ -167,11 +201,10 @@ function drawIsoDotsPattern(
   visMaxY: number,
   spacing: number,
   color: string,
-  zoom: number,
 ) {
   if (spacing <= 0) return;
   const colW = spacing * SQRT_THREE;
-  const r = Math.max(DOTS_RADIUS, DOTS_RADIUS / zoom);
+  const r = DOTS_RADIUS;
   ctx.fillStyle = color;
 
   const firstRow = Math.floor((visMinY - docY) / (spacing * 0.5)) - 1;
@@ -237,13 +270,13 @@ export function drawBackground(
           drawGridPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, lineW);
           break;
         case 'dots':
-          drawDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, cameraZoom);
+          drawDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor);
           break;
         case 'isometric_grid':
-          drawIsoGridPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, lineW);
+          drawIsoGridPattern(ctx, docX, docY, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, lineW);
           break;
         case 'isometric_dots':
-          drawIsoDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, cameraZoom);
+          drawIsoDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor);
           break;
       }
     }
