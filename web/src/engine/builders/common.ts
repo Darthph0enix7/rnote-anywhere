@@ -1,11 +1,8 @@
-import type { Segment, PenPath } from '@/types/rnote';
+import type { Segment } from '@/types/rnote';
+import type { Element } from '@/types/rnote';
 
 export type { Segment };
-
-export interface Element {
-  pos: [number, number];
-  pressure: number;
-}
+export type { Element };
 
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -36,6 +33,4 @@ export interface PathBuilder {
   start(element: Element): void;
   addElement(element: Element, isUp: boolean): BuilderResult;
   cancel(): void;
-  /** Returns the full in-progress path (start + segments) for live preview. */
-  getPreviewPath(): PenPath | null;
 }

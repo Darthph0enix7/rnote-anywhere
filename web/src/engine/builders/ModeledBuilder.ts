@@ -1,6 +1,6 @@
 import type { Element, PathBuilder, BuilderResult } from './common';
 import { lerp } from './common';
-import type { PenPath, Segment } from '@/types/rnote';
+import type { Segment } from '@/types/rnote';
 
 export class ModeledBuilder implements PathBuilder {
   private buffer: Element[] = [];
@@ -8,12 +8,10 @@ export class ModeledBuilder implements PathBuilder {
   private prediction: Element[] = [];
   private lastTime = 0;
   private speeds: number[] = [];
-  private first: Element | null = null;
   private readonly smoothingAlpha = 0.3;
   private readonly predictMax = 6;
 
   start(element: Element): void {
-    this.first = element;
     this.buffer = [element];
     this.smoothed = [element];
     this.prediction = [];
@@ -61,18 +59,6 @@ export class ModeledBuilder implements PathBuilder {
     this.buffer = [];
     this.smoothed = [];
     this.prediction = [];
-    this.first = null;
-  }
-
-  getPreviewPath(): PenPath | null {
-    if (!this.first) return null;
-    const allPts = [...this.buffer, ...this.prediction];
-    if (allPts.length < 2) return null;
-    const segs: Segment[] = [];
-    for (let i = 1; i < allPts.length; i++) {
-      segs.push({ lineto: { end: allPts[i] } });
-    }
-    return { start: this.first, segments: segs };
   }
 
   private genPrediction(): void {

@@ -1,5 +1,5 @@
 import type { Element, PathBuilder, BuilderResult } from './common';
-import type { PenPath, Segment } from '@/types/rnote';
+import type { Segment } from '@/types/rnote';
 
 function catmullRomToBezier(
   p0: [number, number], p1: [number, number],
@@ -15,10 +15,8 @@ function catmullRomToBezier(
 export class CurvedBuilder implements PathBuilder {
   private buffer: Element[] = [];
   private consumed = 0;
-  private first: Element | null = null;
 
   start(element: Element): void {
-    this.first = element;
     this.buffer = [element];
     this.consumed = 0;
   }
@@ -58,16 +56,6 @@ export class CurvedBuilder implements PathBuilder {
 
   cancel(): void {
     this.buffer = [];
-    this.first = null;
     this.consumed = 0;
-  }
-
-  getPreviewPath(): PenPath | null {
-    if (!this.first || this.buffer.length < 2) return null;
-    const segs: Segment[] = [];
-    for (let i = 1; i < this.buffer.length; i++) {
-      segs.push({ lineto: { end: this.buffer[i] } });
-    }
-    return { start: this.first, segments: segs };
   }
 }

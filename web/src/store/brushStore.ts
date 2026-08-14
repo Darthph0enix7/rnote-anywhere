@@ -1,5 +1,5 @@
 import { createStore } from 'zustand/vanilla';
-import type { Color, PressureCurve, StrokeLayer, TexturedDotsDistribution, LineStyle, LineCap } from '@/types/rnote';
+import type { Color, PressureCurve, StrokeLayer, TexturedDotsDistribution, LineCap } from '@/types/rnote';
 
 export type BrushStyleKind = 'marker' | 'solid' | 'textured';
 export type BuilderType = 'simple' | 'curved' | 'modeled';
@@ -23,7 +23,6 @@ export interface BrushConfig {
   solidWidth: number;
   solidColor: Color;
   solidPressureCurve: PressureCurve;
-  solidLineStyle: LineStyle;
   solidLineCap: LineCap;
 
   // Textured options
@@ -52,7 +51,6 @@ function createBrushStore() {
     solidWidth: 2,
     solidColor: { r: 0, g: 0, b: 0, a: 1 },
     solidPressureCurve: 'const',
-    solidLineStyle: 'solid',
     solidLineCap: 'rounded',
 
     texturedWidth: 6,

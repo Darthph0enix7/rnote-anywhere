@@ -54,6 +54,8 @@
   // ── Eraser state ──────────────────────────────────────────────────────────
   let eraserActive = false;
   let eraserPos: Vec2 | null = null;
+  let eraserChanged = false; // history recording: only when the eraser actually modified strokes
+  let manipChanged = false;  // history recording: only when a manipulation actually applied
   let eraserDown = false;
 
   // ── Brush state ───────────────────────────────────────────────────────────
@@ -692,6 +694,17 @@
       selPoints = [];
       selectionStore.getState().setPreview(null, null);
       manip = null;
+      manipChanged = false;
+      // Cancel an in-progress shaper (multi-phase grid/bezier/foci/edit)
+      if (shaperActive) {
+        shaperBuilder = null;
+        shaperActive = false;
+        shaperStart = null;
+        shaperCurrent = null;
+        shaperShape = null;
+        shaperPreviewShapes = null;
+        staticDirty = true;
+      }
       scheduleRedraw();
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       const keys = [...selectionStore.getState().selectedKeys];
@@ -736,6 +749,7 @@
     if (e.button === 0 && toolStore.getState().current === 'eraser') {
       const aabb = eraserAabb(docPos.x, docPos.y, eraserStore.getState().width);
       documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport());
+      eraserChanged = false;
       eraserDown = true;
       eraserPos = docPos;
       isDragging = true;
@@ -798,6 +812,7 @@
         const handle = hitTestHandle(docPos, bounds, cameraStore.getState().zoom);
     if (handle) {
       const isRotate = handle === 'rotate';
+      manipChanged = false;
       manip = {
         type: isRotate ? 'rotate' : 'resize',
         handle,
@@ -812,6 +827,7 @@
         }
         if (docPos.x >= bounds.mins.x && docPos.x <= bounds.maxs.x &&
             docPos.y >= bounds.mins.y && docPos.y <= bounds.maxs.y) {
+          manipChanged = false;
           manip = {
             type: 'translate',
             handle: '',
@@ -917,15 +933,17 @@
       const docPos = screenToDoc(canvasScreenPos(e));
       eraserPos = docPos;
       const aabb = eraserAabb(docPos.x, docPos.y, eraserStore.getState().width);
-      documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport());
+      if (documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport())) {
+        eraserChanged = true;
+      }
       staticDirty = true;
       scheduleRedraw();
       return;
     }
 
-    if (brushActive && brushBuilder && brushPath) {
+    if (brushActive && brushBuilder && brushPath && dragButton === 0) {
       const docPos = screenToDoc(canvasScreenPos(e));
-      const el = makeElement(docPos.x, docPos.y, 1.0);
+      const el = makeElement(docPos.x, docPos.y, mapPressure(lastPointerPressure));
       if (Math.abs(el.pressure - 1.0) > 0.001) brushHasPressure = true;
       const result = brushBuilder.addElement(el, false);
       if (result.segments.length > 0) {
@@ -958,7 +976,7 @@
         const ddx = docPos.x - manip.startDocPos.x;
         const ddy = docPos.y - manip.startDocPos.y;
         if (Math.abs(ddx) > 0.1 || Math.abs(ddy) > 0.1) {
-          documentStore.getState().translateStrokes(selKeys, ddx, ddy);
+          if (documentStore.getState().translateStrokes(selKeys, ddx, ddy)) manipChanged = true;
           selectionStore.getState().recomputeBounds();
           manip.startDocPos = docPos;
           staticDirty = true;
@@ -994,7 +1012,7 @@
         const curH = Math.max(curBounds.maxs.y - curBounds.mins.y, minExt);
         const relSx = targetW / curW;
         const relSy = targetH / curH;
-        documentStore.getState().scaleStrokes(selKeys, relSx, relSy, pivot.x, pivot.y);
+        if (documentStore.getState().scaleStrokes(selKeys, relSx, relSy, pivot.x, pivot.y)) manipChanged = true;
         // Update selection bounds mathematically: curBounds · scale about pivot
         const nb: Aabb = {
           mins: {
@@ -1068,8 +1086,11 @@
     if (eraserDown) {
       const docPos = screenToDoc(canvasScreenPos(e));
       const aabb = eraserAabb(docPos.x, docPos.y, eraserStore.getState().width);
-      documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport());
-      documentStore.getState().recordHistory();
+      if (documentStore.getState().applyEraser(aabb, eraserStore.getState().style, getViewport())) {
+        eraserChanged = true;
+      }
+      if (eraserChanged) documentStore.getState().recordHistory();
+      eraserChanged = false;
       eraserDown = false;
       staticDirty = true;
       return;
@@ -1077,7 +1098,7 @@
 
     if (brushActive && brushBuilder && brushPath) {
       const docPos = screenToDoc(canvasScreenPos(e));
-      const el = makeElement(docPos.x, docPos.y, lastPointerPressure);
+      const el = makeElement(docPos.x, docPos.y, mapPressure(lastPointerPressure));
       if (Math.abs(el.pressure - 1.0) > 0.001) brushHasPressure = true;
       const result = brushBuilder.addElement(el, true);
       if (result.segments.length > 0) {
@@ -1135,15 +1156,18 @@
         const docPos = screenToDoc(canvasScreenPos(e));
         const curAngle = Math.atan2(docPos.y - cy, docPos.x - cx);
         const startAngle = Math.atan2(manip.startDocPos.y - cy, manip.startDocPos.x - cx);
-        const finalAngle = curAngle - startAngle;
-        const fixAngle = finalAngle - manip.lastApplied.x;
-        if (Math.abs(fixAngle) > 0.0005) {
-          documentStore.getState().rotateStrokes(selKeys, fixAngle, cx, cy);
+        const newAngle = curAngle - startAngle;
+        const angleDelta = newAngle - manip.lastApplied.x;
+        if (Math.abs(angleDelta) > 0.002) {
+          if (documentStore.getState().rotateStrokes(selKeys, angleDelta, cx, cy)) manipChanged = true;
+          manip.lastApplied.x = newAngle;
+          staticDirty = true;
         }
       }
       // Resize needs no fix pass: the relative per-frame scale (target/current
       // bounds) is self-correcting. Bounds are recomputed from stroke data here.
-      documentStore.getState().recordHistory();
+      if (manipChanged) documentStore.getState().recordHistory();
+      manipChanged = false;
       selectionStore.getState().recomputeBounds();
       manip = null;
       staticDirty = true;
@@ -1196,7 +1220,8 @@
 
   function onMouseLeave() {
     if (eraserDown) {
-      documentStore.getState().recordHistory();
+      if (eraserChanged) documentStore.getState().recordHistory();
+      eraserChanged = false;
       eraserDown = false;
       staticDirty = true;
     }

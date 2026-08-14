@@ -33,11 +33,11 @@ export interface DocumentActions {
   updateConfig: (partial: Partial<DocumentConfig>) => void;
   setRows: (rows: number) => void;
   setCols: (cols: number) => void;
-  translateStrokes: (keys: number[], dx: number, dy: number) => void;
-  scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => void;
-  rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => void;
-  removeStrokes: (keys: number[]) => void;
-  applyEraser: (eraserBounds: Aabb, style: EraserStyle, viewport?: Aabb) => void;
+  translateStrokes: (keys: number[], dx: number, dy: number) => boolean;
+  scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => boolean;
+  rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => boolean;
+  removeStrokes: (keys: number[]) => boolean;
+  applyEraser: (eraserBounds: Aabb, style: EraserStyle, viewport?: Aabb) => boolean;
   insertStroke: (data: StrokeData, layer: import('@/types/rnote').StrokeLayer) => number;
   extendStroke: (key: number, segments: import('@/types/rnote').Segment[]) => void;
   undo: () => void;
@@ -390,66 +390,83 @@ export function createDocumentStore() {
       const state = documentStore.getState();
       const comps = state.stroke_components ? [...state.stroke_components] : [];
       const keySet = new Set(keys);
+      let applied = false;
       for (let i = 0; i < comps.length; i++) {
         if (keySet.has(i) && comps[i].value) {
           translateStroke(comps[i].value!, dx, dy);
+          applied = true;
         }
       }
+      if (!applied) return false;
       set({ stroke_components: comps });
       cachedMerged = null;
       cachedComponentsRef = null;
       cachedChronoRef = null;
+      return true;
     },
 
     scaleStrokes: (keys: number[], sx: number, sy: number, pivotX: number, pivotY: number) => {
       const state = documentStore.getState();
       const comps = state.stroke_components ? [...state.stroke_components] : [];
       const keySet = new Set(keys);
+      let applied = false;
       for (let i = 0; i < comps.length; i++) {
         if (keySet.has(i) && comps[i].value) {
           scaleStroke(comps[i].value!, sx, sy, pivotX, pivotY);
+          applied = true;
         }
       }
+      if (!applied) return false;
       set({ stroke_components: comps });
       cachedMerged = null;
       cachedComponentsRef = null;
       cachedChronoRef = null;
+      return true;
     },
 
     rotateStrokes: (keys: number[], angle: number, cx: number, cy: number) => {
       const state = documentStore.getState();
       const comps = state.stroke_components ? [...state.stroke_components] : [];
       const keySet = new Set(keys);
+      let applied = false;
       for (let i = 0; i < comps.length; i++) {
         if (keySet.has(i) && comps[i].value) {
           rotateStroke(comps[i].value!, angle, cx, cy);
+          applied = true;
         }
       }
+      if (!applied) return false;
       set({ stroke_components: comps });
       cachedMerged = null;
       cachedComponentsRef = null;
       cachedChronoRef = null;
+      return true;
     },
 
     removeStrokes: (keys: number[]) => {
       const state = documentStore.getState();
       const comps = state.stroke_components ? [...state.stroke_components] : [];
       const keySet = new Set(keys);
+      let applied = false;
       for (let i = 0; i < comps.length; i++) {
         if (keySet.has(i) && comps[i].value) {
           comps[i] = { ...comps[i], value: null };
+          applied = true;
         }
       }
+      if (!applied) return false;
       set({ stroke_components: comps });
       cachedMerged = null;
       cachedComponentsRef = null;
       cachedChronoRef = null;
+      return true;
     },
 
     applyEraser: (eraserBounds: Aabb, style: EraserStyle, viewport?: Aabb) => {
       const state = documentStore.getState();
       if (style === 'trash_colliding_strokes') {
         const newComps = trashCollidingStrokes(eraserBounds, state.stroke_components, viewport);
+        if (newComps === state.stroke_components) return false;
         set({ stroke_components: newComps });
       } else {
         const result = splitCollidingStrokes(
@@ -459,6 +476,7 @@ export function createDocumentStore() {
           state.chrono_counter,
           viewport,
         );
+        if (result.stroke_components === state.stroke_components && result.chrono_components === state.chrono_components) return false;
         set({
           stroke_components: result.stroke_components,
           chrono_components: result.chrono_components,
@@ -468,6 +486,7 @@ export function createDocumentStore() {
       cachedMerged = null;
       cachedComponentsRef = null;
       cachedChronoRef = null;
+      return true;
     },
 
     insertStroke: (data: StrokeData, layer: import('@/types/rnote').StrokeLayer): number => {

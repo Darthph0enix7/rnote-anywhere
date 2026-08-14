@@ -106,12 +106,11 @@
     const cfg = getConfig();
     if (!cfg) return;
     const [width, height] = formatSizePx(name, cfg.format.orientation);
+    // updateConfig recomputes doc bounds via computeDocBounds (preserving
+    // the current row/col page count) — no manual setDocument needed.
     updateConfig({
       format: { ...cfg.format, width, height },
     });
-    if (doc) {
-      documentStore.getState().setDocument({ ...doc, width, height });
-    }
     // Re-centre after format change for fixed/continuous layouts
     const d = documentStore.getState().document;
     if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
@@ -126,9 +125,6 @@
     updateConfig({
       format: { ...cfg.format, orientation, width, height },
     });
-    if (doc) {
-      documentStore.getState().setDocument({ ...doc, width, height });
-    }
     const d = documentStore.getState().document;
     if (d && (d.config.layout === 'fixed_size' || d.config.layout === 'continuous_vertical')) {
       cameraStore.getState().centerOnDocument(d);

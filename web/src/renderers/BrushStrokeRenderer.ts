@@ -9,6 +9,7 @@
 
 import type { PenPath, Segment, Element, PressureCurve } from '@/types/rnote';
 import type { Vec2 } from '@/utils/geometry';
+import { lerp, applyPressureCurve } from '@/engine/builders/common';
 import rough from 'roughjs';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -43,10 +44,6 @@ function v2normalize(v: Vec2): Vec2 {
 
 function v2perpendicular(v: Vec2): Vec2 {
   return { x: -v.y, y: v.x };
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 // ── Bezier evaluation ──────────────────────────────────────────────────────
@@ -95,19 +92,7 @@ function subsegmentCount(arcLen: number, maxSegments: number = MAX_SUBSEGMENTS, 
   return maxSegments;
 }
 
-// ── Pressure curve ─────────────────────────────────────────────────────────
-
-function pressureCurveApply(baseWidth: number, pressure: number, curve: PressureCurve): number {
-  switch (curve) {
-    case 'const': return baseWidth;
-    case 'linear': return baseWidth * pressure;
-    case 'sqrt': return baseWidth * Math.sqrt(pressure);
-    case 'cbrt': return baseWidth * Math.cbrt(pressure);
-    case 'pow2': return baseWidth * pressure * pressure;
-    case 'pow3': return baseWidth * pressure * pressure * pressure;
-    default: return baseWidth * pressure;
-  }
-}
+// ── Pressure curve (shared with path builders via builders/common) ─────────
 
 // ── Sample point ───────────────────────────────────────────────────────────
 
@@ -128,7 +113,7 @@ function flattenPenPath(
   if (!path || !path.segments) return samples;
 
   let prevElem: Element = path.start;
-  let prevWidth = pressureCurveApply(baseWidth, prevElem.pressure, pressureCurve);
+  let prevWidth = applyPressureCurve(baseWidth, prevElem.pressure, pressureCurve);
   samples.push({ pos: pos(prevElem.pos), width: prevWidth });
 
   for (const seg of path.segments) {
@@ -138,7 +123,7 @@ function flattenPenPath(
 
     const endElem = segData.end as Element;
     const endPos = pos(endElem.pos);
-    const endWidth = pressureCurveApply(baseWidth, endElem.pressure, pressureCurve);
+    const endWidth = applyPressureCurve(baseWidth, endElem.pressure, pressureCurve);
 
     if (tag === 'lineto') {
       samples.push({ pos: endPos, width: endWidth });
@@ -268,12 +253,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Advance a seed deterministically (matching Rust's seed_advance). */
-function seedAdvance(seed: number): number {
-  const rng = mulberry32(seed);
-  return (rng() * 4294967296) >>> 0;
-}
-
 function drawTexturedPath(
   ctx: CanvasRenderingContext2D,
   path: PenPath,
@@ -291,7 +270,7 @@ function drawTexturedPath(
   const density = opts.density ?? 5;
   const distr = opts.distribution ?? 'Uniform';
   const pcurve = opts.pressure_curve ?? 'linear';
-  let seed = opts.seed ?? Math.floor(Math.random() * 4294967296);
+  const seed = opts.seed ?? Math.floor(Math.random() * 4294967296);
   const rng = mulberry32(seed);
 
   const samples = flattenPenPath(path, opts.stroke_width, pcurve);
@@ -361,8 +340,6 @@ function drawTexturedPath(
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-
-      seed = seedAdvance(seed);
     }
   }
 }

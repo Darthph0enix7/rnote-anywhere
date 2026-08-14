@@ -115,7 +115,7 @@ function affineRectBounds(aff: number[], hx: number, hy: number): Aabb {
   return ensureBounds({ mins: { x: minX, y: minY }, maxs: { x: maxX, y: maxY } });
 }
 
-function penPathBounds(path: PenPath): Aabb {
+export function penPathBounds(path: PenPath): Aabb {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 
   const add = (x: number, y: number) => {

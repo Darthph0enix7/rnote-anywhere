@@ -2,6 +2,7 @@ import { aabbFromCenterHalfExtents, aabbIntersects } from '@/utils/geometry';
 import type { Aabb } from '@/utils/geometry';
 import type { PenPath, Segment, Element } from '@/types/rnote';
 import type { SlotMapEntry, StrokeData, ChronoComponent } from '@/types/engine';
+import { computeStrokeBounds, penPathBounds } from '@/engine/strokes';
 
 // ── Eraser AABB ────────────────────────────────────────────────────────────
 
@@ -73,97 +74,8 @@ export function hittestPathSegments(
 }
 
 // ── Stroke bounds & hitboxes (for trash mode) ──────────────────────────────
-
-function strokeBounds(data: StrokeData): Aabb | null {
-  if (data.brushstroke) {
-    const bs = data.brushstroke as Record<string, unknown>;
-    const path = bs.path as PenPath | undefined;
-    if (!path) return null;
-    return penPathBounds(path);
-  }
-  if (data.shapestroke) {
-    const ss = data.shapestroke as Record<string, unknown>;
-    const shape = ss.shape as Record<string, unknown> | undefined;
-    if (!shape) return null;
-    return shapeBounds(shape);
-  }
-  return null;
-}
-
-function penPathBounds(path: PenPath): Aabb {
-  let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
-  const add = (x: number, y: number) => { if (x < xMin) xMin = x; if (y < yMin) yMin = y; if (x > xMax) xMax = x; if (y > yMax) yMax = y; };
-  add(path.start.pos[0], path.start.pos[1]);
-  for (const seg of path.segments) {
-    if ('lineto' in seg) { add(seg.lineto.end.pos[0], seg.lineto.end.pos[1]); }
-    else if ('quadbezto' in seg) {
-      add(seg.quadbezto.cp[0], seg.quadbezto.cp[1]);
-      add(seg.quadbezto.end.pos[0], seg.quadbezto.end.pos[1]);
-    } else {
-      add(seg.cubbezto.cp1[0], seg.cubbezto.cp1[1]);
-      add(seg.cubbezto.cp2[0], seg.cubbezto.cp2[1]);
-      add(seg.cubbezto.end.pos[0], seg.cubbezto.end.pos[1]);
-    }
-  }
-  return { mins: { x: xMin, y: yMin }, maxs: { x: xMax, y: yMax } };
-}
-
-function shapeBounds(shape: Record<string, unknown>): Aabb {
-  if ('line' in shape) {
-    const l = shape.line as { start: [number, number]; end: [number, number] };
-    return { mins: { x: Math.min(l.start[0], l.end[0]), y: Math.min(l.start[1], l.end[1]) }, maxs: { x: Math.max(l.start[0], l.end[0]), y: Math.max(l.start[1], l.end[1]) } };
-  }
-  if ('arrow' in shape) {
-    const a = shape.arrow as { start: [number, number]; tip: [number, number] };
-    return { mins: { x: Math.min(a.start[0], a.tip[0]), y: Math.min(a.start[1], a.tip[1]) }, maxs: { x: Math.max(a.start[0], a.tip[0]), y: Math.max(a.start[1], a.tip[1]) } };
-  }
-  if ('rect' in shape) {
-    const r = shape.rect as { cuboid: { half_extents: [number, number] }; transform: { affine: number[] } };
-    const cx = r.transform.affine[6], cy = r.transform.affine[7];
-    const hx = r.cuboid.half_extents[0], hy = r.cuboid.half_extents[1];
-    return { mins: { x: cx - hx, y: cy - hy }, maxs: { x: cx + hx, y: cy + hy } };
-  }
-  if ('ellipse' in shape) {
-    const e = shape.ellipse as { radii: [number, number]; transform: { affine: number[] } };
-    const cx = e.transform.affine[6], cy = e.transform.affine[7];
-    const rx = e.radii[0], ry = e.radii[1];
-    return { mins: { x: cx - rx, y: cy - ry }, maxs: { x: cx + rx, y: cy + ry } };
-  }
-  if ('grid' in shape) {
-    const g = shape.grid as { cell_half_extents: [number, number]; rows: number; cols: number; col_sign?: number; row_sign?: number; transform: { affine: number[] } };
-    const aff = g.transform.affine;
-    const hx = g.cell_half_extents[0], hy = g.cell_half_extents[1];
-    const cSign = g.col_sign ?? 1;
-    const rSign = g.row_sign ?? 1;
-    const ox = aff[6], oy = aff[7];
-    const left = (cSign > 0) ? -hx : -hx - (g.cols - 1) * hx * 2;
-    const top = (rSign > 0) ? -hy : -hy - (g.rows - 1) * hy * 2;
-    const w = g.cols * hx * 2, h = g.rows * hy * 2;
-    const minX = ox + left, minY = oy + top;
-    return { mins: { x: minX, y: minY }, maxs: { x: minX + w, y: minY + h } };
-  }
-  if ('quadbez' in shape) {
-    const q = shape.quadbez as { start: [number, number]; cp: [number, number]; end: [number, number] };
-    return { mins: { x: Math.min(q.start[0], q.cp[0], q.end[0]), y: Math.min(q.start[1], q.cp[1], q.end[1]) }, maxs: { x: Math.max(q.start[0], q.cp[0], q.end[0]), y: Math.max(q.start[1], q.cp[1], q.end[1]) } };
-  }
-  if ('cubbez' in shape) {
-    const c = shape.cubbez as { start: [number, number]; cp1: [number, number]; cp2: [number, number]; end: [number, number] };
-    return { mins: { x: Math.min(c.start[0], c.cp1[0], c.cp2[0], c.end[0]), y: Math.min(c.start[1], c.cp1[1], c.cp2[1], c.end[1]) }, maxs: { x: Math.max(c.start[0], c.cp1[0], c.cp2[0], c.end[0]), y: Math.max(c.start[1], c.cp1[1], c.cp2[1], c.end[1]) } };
-  }
-  if ('polyline' in shape) {
-    const pl = shape.polyline as { path: [number, number][] };
-    let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
-    for (const p of pl.path) { if (p[0] < xMin) xMin = p[0]; if (p[1] < yMin) yMin = p[1]; if (p[0] > xMax) xMax = p[0]; if (p[1] > yMax) yMax = p[1]; }
-    return { mins: { x: xMin, y: yMin }, maxs: { x: xMax, y: yMax } };
-  }
-  if ('polygon' in shape) {
-    const pg = shape.polygon as { path: [number, number][] };
-    let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
-    for (const p of pg.path) { if (p[0] < xMin) xMin = p[0]; if (p[1] < yMin) yMin = p[1]; if (p[0] > xMax) xMax = p[0]; if (p[1] > yMax) yMax = p[1]; }
-    return { mins: { x: xMin, y: yMin }, maxs: { x: xMax, y: yMax } };
-  }
-  return { mins: { x: 0, y: 0 }, maxs: { x: 0, y: 0 } };
-}
+// Bounds come from strokes.ts computeStrokeBounds (rotation-aware, all 5
+// stroke types — matching the selection hit-testing model).
 
 function segmentHitboxes(path: PenPath): Aabb[] {
   const hitboxes: Aabb[] = [];
@@ -196,7 +108,7 @@ export function trashCollidingStrokes(
 
     if (!data.brushstroke && !data.shapestroke) continue;
 
-    const bounds = strokeBounds(data);
+    const bounds = computeStrokeBounds(data);
     if (!bounds) continue;
     if (!aabbIntersects(eraser, bounds)) continue;
     if (viewport && !aabbIntersects(viewport, bounds)) continue;
@@ -335,7 +247,7 @@ export function splitCollidingStrokes(
       }
 
     } else if (data.shapestroke) {
-      const bounds = strokeBounds(data);
+      const bounds = computeStrokeBounds(data);
       if (bounds && aabbIntersects(eraser, bounds)) {
         if (viewport && !aabbIntersects(viewport, bounds)) continue;
         if (!compsChanged) { outComps = [...comps]; compsChanged = true; }
