@@ -13,3 +13,6 @@
 
 # Local tool state (Magic Context etc.)
 .cortexkit/
+
+# Tier state (local, not committed)
+.slim/tier_state/

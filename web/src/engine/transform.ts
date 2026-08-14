@@ -122,6 +122,15 @@ function translateImageStroke(s: Record<string, unknown>, dx: number, dy: number
 
 // ── Per-stroke-type scalers ─────────────────────────────────────────────────
 
+/** Rust: style.stroke_width *= sqrt(sx*sy) on scale (geometric mean). */
+function scaleStrokeWidthByGeometricMean(style: Record<string, unknown> | undefined, sx: number, sy: number): void {
+  if (!style) return;
+  const tag = Object.keys(style)[0];
+  const st = tag ? (style[tag] as Record<string, unknown> | undefined) : undefined;
+  if (!st || typeof st.stroke_width !== 'number') return;
+  st.stroke_width = st.stroke_width * Math.sqrt(Math.abs(sx * sy));
+}
+
 function scaleBrushStroke(bs: Record<string, unknown>, sx: number, sy: number, pivotX: number, pivotY: number): void {
   const path = bs.path as Record<string, unknown> | undefined;
   if (!path) return;
@@ -151,6 +160,7 @@ function scaleBrushStroke(bs: Record<string, unknown>, sx: number, sy: number, p
     if (s.cp1 && Array.isArray(s.cp1)) { const [x, y] = s.cp1 as number[]; s.cp1[0] = pivotX + (x - pivotX) * sx; s.cp1[1] = pivotY + (y - pivotY) * sy; }
     if (s.cp2 && Array.isArray(s.cp2)) { const [x, y] = s.cp2 as number[]; s.cp2[0] = pivotX + (x - pivotX) * sx; s.cp2[1] = pivotY + (y - pivotY) * sy; }
   }
+  scaleStrokeWidthByGeometricMean(bs.style as Record<string, unknown> | undefined, sx, sy);
 }
 
 function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, pivotX: number, pivotY: number): void {
@@ -169,64 +179,35 @@ function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, p
     if (a?.start && Array.isArray(a.start)) { const [x, y] = a.start as number[]; a.start[0] = pivotX + (x - pivotX) * sx; a.start[1] = pivotY + (y - pivotY) * sy; }
     if (a?.tip && Array.isArray(a.tip)) { const [x, y] = a.tip as number[]; a.tip[0] = pivotX + (x - pivotX) * sx; a.tip[1] = pivotY + (y - pivotY) * sy; }
   } else if (tag === 'rect') {
+    // Rust: Rectangle::scale() scales ONLY the transform (world-axis scale
+    // pre-multiplied into the affine linear part). half_extents stay fixed.
     const r = shape.rect as unknown as Record<string, unknown> | undefined;
     const aff = (r as any)?.transform?.affine as number[] | undefined;
-    const he = (r as any)?.cuboid?.half_extents as number[] | undefined;
-    if (aff && he) {
-      // The resize handler passes an AABB-corner pivot, which is correct
-      // only for axis-aligned shapes.  After rotation the AABB corners are
-      // *not* the rectangle's actual corners, so we map the AABB anchor
-      // back to the closest *actual* local corner and use its world-space
-      // position as the real anchor.
-      const hx = he[0], hy = he[1];
-      const lc: [number, number][] = [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]];
-      const wc = lc.map(([lx, ly]) => ({
-        x: aff[0] * lx + aff[1] * ly + aff[6],
-        y: aff[3] * lx + aff[4] * ly + aff[7],
-      }));
-      let bestD = Infinity, bestI = 0;
-      for (let i = 0; i < 4; i++) {
-        const d = (wc[i].x - pivotX) ** 2 + (wc[i].y - pivotY) ** 2;
-        if (d < bestD) { bestD = d; bestI = i; }
-      }
-      // Use the closest actual-corner world position as the anchor
-      const rpX = wc[bestI].x, rpY = wc[bestI].y;
-
-      he[0] *= sx; he[1] *= sy;
-      aff[6] = rpX + ((aff[6] || 0) - rpX) * sx;
-      aff[7] = rpY + ((aff[7] || 0) - rpY) * sy;
-    }
-  } else if (tag === 'ellipse') {
-  } else if (tag === 'ellipse') {
-    const e = shape.ellipse as unknown as Record<string, unknown> | undefined;
-    const aff = (e as any)?.transform?.affine as number[] | undefined;
     if (aff) {
+      aff[0] *= sx; aff[1] *= sx;
+      aff[3] *= sy; aff[4] *= sy;
       aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
       aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
     }
-    const radii = e?.radii as number[] | undefined;
-    if (radii) { radii[0] *= sx; radii[1] *= sy; }
+  } else if (tag === 'ellipse') {
+    // Rust: Ellipse::scale() scales ONLY the transform. radii stay fixed.
+    const e = shape.ellipse as unknown as Record<string, unknown> | undefined;
+    const aff = (e as any)?.transform?.affine as number[] | undefined;
+    if (aff) {
+      aff[0] *= sx; aff[1] *= sx;
+      aff[3] *= sy; aff[4] *= sy;
+      aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
+      aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
+    }
   } else if (tag === 'grid') {
+    // Grid uses the same affine-based model as Rectangle.
     const g = shape.grid as unknown as Record<string, unknown> | undefined;
     const aff = (g as any)?.transform?.affine as number[] | undefined;
-    const he = (g as any)?.cell_half_extents as number[] | undefined;
-    if (aff && he) {
-      const hx = he[0], hy = he[1];
-      const lc: [number, number][] = [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]];
-      const wc = lc.map(([lx, ly]) => ({
-        x: aff[0] * lx + aff[1] * ly + aff[6],
-        y: aff[3] * lx + aff[4] * ly + aff[7],
-      }));
-      let bestD = Infinity, bestI = 0;
-      for (let i = 0; i < 4; i++) {
-        const d = (wc[i].x - pivotX) ** 2 + (wc[i].y - pivotY) ** 2;
-        if (d < bestD) { bestD = d; bestI = i; }
-      }
-      const rpX = wc[bestI].x, rpY = wc[bestI].y;
-
-      he[0] *= sx; he[1] *= sy;
-      aff[6] = rpX + ((aff[6] || 0) - rpX) * sx;
-      aff[7] = rpY + ((aff[7] || 0) - rpY) * sy;
+    if (aff) {
+      aff[0] *= sx; aff[1] *= sx;
+      aff[3] *= sy; aff[4] *= sy;
+      aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
+      aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
     }
   } else if (tag === 'quadbez') {
     const q = shape.quadbez as Record<string, unknown> | undefined;
@@ -249,32 +230,29 @@ function scaleShapeStroke(ss: Record<string, unknown>, sx: number, sy: number, p
       }
     }
   }
+  // Rust ShapeStroke::scale also scales the stroke width by sqrt(sx*sy).
+  scaleStrokeWidthByGeometricMean(ss.style as Record<string, unknown> | undefined, sx, sy);
 }
 
 function scaleImageStroke(s: Record<string, unknown>, sx: number, sy: number, pivotX: number, pivotY: number): void {
+  // Rust: BitmapImage/VectorImage scale via rectangle.scale() = affine linear
+  // part only; half_extents (cuboid) stay fixed.
   const rect = (s as any).rectangle as Record<string, unknown> | undefined;
   const aff = (rect as any)?.transform?.affine as number[] | undefined;
   if (aff) {
+    aff[0] *= sx; aff[1] *= sx;
+    aff[3] *= sy; aff[4] *= sy;
     aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
     aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
   }
-  let he = (rect as any)?.cuboid?.half_extents as number[] | undefined;
-  // Fallback to intrinsic_size / pixel_dimensions if half_extents is 0/missing
-  if (!he || (he[0] < 0.5 && he[1] < 0.5)) {
-    he = ((s as any).intrinsic_size as number[] | undefined)
-      ?? ((s as any).image ? ((s as any).image.pixel_width as number | undefined) : undefined) as any;
-    if (he && Array.isArray(he) && he.length >= 2) {
-      he = [he[0] / 2, he[1] / 2];
-    } else {
-      he = undefined;
-    }
-  }
-  if (he) { he[0] *= sx; he[1] *= sy; }
 }
 
 function scaleTextStroke(ts: Record<string, unknown>, sx: number, sy: number, pivotX: number, pivotY: number): void {
+  // Rust: TextStroke::scale = transform.append_scale_mut (affine linear part).
   const aff = (ts.transform as Record<string, unknown> | undefined)?.affine as number[] | undefined;
   if (aff) {
+    aff[0] *= sx; aff[1] *= sx;
+    aff[3] *= sy; aff[4] *= sy;
     aff[6] = pivotX + ((aff[6] || 0) - pivotX) * sx;
     aff[7] = pivotY + ((aff[7] || 0) - pivotY) * sy;
   }

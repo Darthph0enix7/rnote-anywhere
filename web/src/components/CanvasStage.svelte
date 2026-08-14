@@ -964,6 +964,11 @@
           staticDirty = true;
         }
       } else if (manip.type === 'resize') {
+        // Rust-matching relative resize (selector/penevents.rs):
+        // pivot = opposite corner of start_bounds (fixed for the drag);
+        // target = max(startExtents + offset, minExt) with minExt = 2 screen px;
+        // scale = target / CURRENT bounds extents, applied every frame
+        // (self-correcting — no threshold, no lastApplied, no mouseup fix).
         const pivot = resizePivot(manip.handle, manip.startBounds);
         const delta = { x: docPos.x - manip.startDocPos.x, y: docPos.y - manip.startDocPos.y };
         let offX = delta.x, offY = delta.y;
@@ -972,38 +977,40 @@
           case 'tr': offX = delta.x; offY = -delta.y; break;
           case 'bl': offX = -delta.x; offY = delta.y; break;
         }
-        const minW = Math.max(manip.startExtents.x * 0.05, 8);
-        const minH = Math.max(manip.startExtents.y * 0.05, 8);
-        const targetW = Math.max(minW, manip.startExtents.x + offX);
-        const targetH = Math.max(minH, manip.startExtents.y + offY);
-        let absSx = manip.startExtents.x > 0.01 ? targetW / manip.startExtents.x : 1;
-        let absSy = manip.startExtents.y > 0.01 ? targetH / manip.startExtents.y : 1;
-        if (e.shiftKey) { const s = Math.max(absSx, absSy); absSx = absSy = s; }
-        // Only apply to strokes when relative change exceeds 1.5%
-        const relSx = manip.lastApplied.x > 0.001 ? absSx / manip.lastApplied.x : 1;
-        const relSy = manip.lastApplied.y > 0.001 ? absSy / manip.lastApplied.y : 1;
-        const threshold = 0.015;
-        if (Math.abs(relSx - 1) > threshold || Math.abs(relSy - 1) > threshold) {
-          documentStore.getState().scaleStrokes(selKeys, relSx, relSy, pivot.x, pivot.y);
-          manip.lastApplied = { x: absSx, y: absSy };
-          staticDirty = true;
+        const minExt = 2 / cameraStore.getState().zoom;
+        let targetW = Math.max(manip.startExtents.x + offX, minExt);
+        let targetH = Math.max(manip.startExtents.y + offY, minExt);
+        if (e.shiftKey) {
+          // Lock aspect ratio: uniform scale preserving the original ratio.
+          const ratio = Math.max(
+            targetW / manip.startExtents.x,
+            targetH / manip.startExtents.y,
+          );
+          targetW = manip.startExtents.x * ratio;
+          targetH = manip.startExtents.y * ratio;
         }
-        // Always update selection bounds mathematically
-        const sb = manip.startBounds;
+        const curBounds = selectionStore.getState().bounds ?? manip.startBounds;
+        const curW = Math.max(curBounds.maxs.x - curBounds.mins.x, minExt);
+        const curH = Math.max(curBounds.maxs.y - curBounds.mins.y, minExt);
+        const relSx = targetW / curW;
+        const relSy = targetH / curH;
+        documentStore.getState().scaleStrokes(selKeys, relSx, relSy, pivot.x, pivot.y);
+        // Update selection bounds mathematically: curBounds · scale about pivot
         const nb: Aabb = {
           mins: {
-            x: pivot.x + (sb.mins.x - pivot.x) * absSx,
-            y: pivot.y + (sb.mins.y - pivot.y) * absSy,
+            x: pivot.x + (curBounds.mins.x - pivot.x) * relSx,
+            y: pivot.y + (curBounds.mins.y - pivot.y) * relSy,
           },
           maxs: {
-            x: pivot.x + (sb.maxs.x - pivot.x) * absSx,
-            y: pivot.y + (sb.maxs.y - pivot.y) * absSy,
+            x: pivot.x + (curBounds.maxs.x - pivot.x) * relSx,
+            y: pivot.y + (curBounds.maxs.y - pivot.y) * relSy,
           },
         };
         selectionStore.getState().setBounds({
           mins: { x: Math.min(nb.mins.x, nb.maxs.x), y: Math.min(nb.mins.y, nb.maxs.y) },
-          maxs: { x: Math.max(nb.mins.x, nb.maxs.x), y: Math.max(nb.mins.y, nb.maxs.y) },
+          maxs: { x: Math.max(nb.mins.x, nb.maxs.x), y: Math.max(nb.maxs.y, nb.maxs.y) },
         });
+        staticDirty = true;
       } else if (manip.type === 'rotate') {
         const cx = (manip.startBounds.mins.x + manip.startBounds.maxs.x) / 2;
         const cy = (manip.startBounds.mins.y + manip.startBounds.maxs.y) / 2;
@@ -1122,22 +1129,7 @@
 
     if (manip) {
       const selKeys = [...selectionStore.getState().selectedKeys];
-      if (manip.type === 'resize' && selKeys.length > 0) {
-        const pivot = resizePivot(manip.handle, manip.startBounds);
-        const curBounds = selectionStore.getState().bounds;
-        if (curBounds) {
-          const sb = manip.startBounds;
-          const finalSx = sb.maxs.x > sb.mins.x + 0.001
-            ? (curBounds.maxs.x - curBounds.mins.x) / (sb.maxs.x - sb.mins.x) : 1;
-          const finalSy = sb.maxs.y > sb.mins.y + 0.001
-            ? (curBounds.maxs.y - curBounds.mins.y) / (sb.maxs.y - sb.mins.y) : 1;
-          const fixSx = manip.lastApplied.x > 0.001 ? finalSx / manip.lastApplied.x : 1;
-          const fixSy = manip.lastApplied.y > 0.001 ? finalSy / manip.lastApplied.y : 1;
-          if (Math.abs(fixSx - 1) > 0.001 || Math.abs(fixSy - 1) > 0.001) {
-            documentStore.getState().scaleStrokes(selKeys, fixSx, fixSy, pivot.x, pivot.y);
-          }
-        }
-      } else if (manip.type === 'rotate' && selKeys.length > 0) {
+      if (manip.type === 'rotate' && selKeys.length > 0) {
         const cx = (manip.startBounds.mins.x + manip.startBounds.maxs.x) / 2;
         const cy = (manip.startBounds.mins.y + manip.startBounds.maxs.y) / 2;
         const docPos = screenToDoc(canvasScreenPos(e));
@@ -1148,9 +1140,9 @@
         if (Math.abs(fixAngle) > 0.0005) {
           documentStore.getState().rotateStrokes(selKeys, fixAngle, cx, cy);
         }
-      } else if (manip.type === 'translate' && selKeys.length > 0) {
-        // Record after translate is complete
       }
+      // Resize needs no fix pass: the relative per-frame scale (target/current
+      // bounds) is self-correcting. Bounds are recomputed from stroke data here.
       documentStore.getState().recordHistory();
       selectionStore.getState().recomputeBounds();
       manip = null;
