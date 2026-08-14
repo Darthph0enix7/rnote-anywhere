@@ -64,6 +64,7 @@ export const defaultDocument: Document = {
       pattern: 'dots',
       pattern_size: [32, 32],
       pattern_color: { r: 0.8, g: 0.9, b: 1, a: 1 },
+      pattern_width: 1,
     },
     layout: 'infinite',
   },

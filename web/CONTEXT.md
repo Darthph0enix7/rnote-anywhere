@@ -283,6 +283,14 @@ Fast-path for constant-width brush: `ctx.stroke()` directly instead of contour f
 2. Solid fill color over entire document rect.
 3. If `pattern !== 'none'` and `cameraZoom >= 0.15`: dispatch to pattern drawer.
 4. Six patterns: none, lines (horizontal), grid (H+V), dots (grid of circles), isometric_grid (triangular), isometric_dots (staggered).
+5. Dots draw at a **fixed 0.75 doc-unit radius** (Rust `DOTS_WIDTH = 1.5` diameter) — no
+   zoom compensation, so the pattern scales with the document and never merges into a
+   solid fill when zooming out. Iso grid tessellation matches Rust exactly (verticals
+   every `colW/2` + two continuous ±1/√3 diagonal families, no horizontal lines).
+6. **Web extension `pattern_width`** (optional `Background` field, default `1.0`):
+   multiplies pattern line thickness (`lineW = pw/zoom`) and dot radius (`0.75 * pw`).
+   Rust files lack the field → treated as `1.0`; set via ConfigPanel "Pattern Width"
+   slider (0.25×–4×).
 
 ### Borders (`drawDocumentBorders`)
 In document space: outer rect + page separators (every formatHeight/formatWidth) + origin crosshair at (0,0).

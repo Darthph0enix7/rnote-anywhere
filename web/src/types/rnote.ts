@@ -126,4 +126,10 @@ export interface Background {
   pattern: PatternStyle;
   pattern_size: [number, number];
   pattern_color: Color;
+  /**
+   * Web-port extension (not in the Rust schema): multiplier for pattern line
+   * thickness and dot size. Default 1.0 = exact original look. Absent in
+   * files saved by the Rust app → treated as 1.0.
+   */
+  pattern_width?: number;
 }

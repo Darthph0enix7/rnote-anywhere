@@ -101,6 +101,14 @@
     });
   }
 
+  function setPatternWidth(v: number) {
+    const cfg = getConfig();
+    if (!cfg) return;
+    updateConfig({
+      background: { ...cfg.background, pattern_width: v },
+    });
+  }
+
   function setFormat(name: string) {
     selectedFormatName = name;
     const cfg = getConfig();
@@ -283,6 +291,23 @@
               oninput={(e) => setPatternSize(cfg.background.pattern_size[0], Number(e.currentTarget.value))}
               style="width: 60px;"
             />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="pattern-width">Pattern Width</label>
+          <div class="row">
+            <input
+              id="pattern-width"
+              type="range"
+              min="0.25"
+              max="4"
+              step="0.25"
+              value={cfg.background.pattern_width ?? 1}
+              oninput={(e) => setPatternWidth(Number(e.currentTarget.value))}
+              style="flex: 1;"
+            />
+            <span style="width: 34px; text-align: right;">{(cfg.background.pattern_width ?? 1).toFixed(2)}×</span>
           </div>
         </div>
 

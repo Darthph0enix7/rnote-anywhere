@@ -101,10 +101,10 @@ function drawDotsPattern(
   visMaxY: number,
   ps: [number, number],
   color: string,
+  r: number,
 ) {
   if (ps[0] <= 0 || ps[1] <= 0) return;
   ctx.fillStyle = color;
-  const r = DOTS_RADIUS;
   const firstX = docX + Math.ceil((visMinX - docX) / ps[0]) * ps[0];
   const lastX = Math.min(visMaxX, docX + docW);
   const firstY = docY + Math.ceil((visMinY - docY) / ps[1]) * ps[1];
@@ -201,10 +201,10 @@ function drawIsoDotsPattern(
   visMaxY: number,
   spacing: number,
   color: string,
+  r: number,
 ) {
   if (spacing <= 0) return;
   const colW = spacing * SQRT_THREE;
-  const r = DOTS_RADIUS;
   ctx.fillStyle = color;
 
   const firstRow = Math.floor((visMinY - docY) / (spacing * 0.5)) - 1;
@@ -260,7 +260,11 @@ export function drawBackground(
     if (clipMinX < clipMaxX && clipMinY < clipMaxY) {
       const ps = bg.pattern_size;
       const pColor = colorToRgba(bg.pattern_color);
-      const lineW = 1 / cameraZoom;
+      // Web extension: pattern_width multiplies line thickness / dot size
+      // (default 1.0 = original look).
+      const pw = bg.pattern_width ?? 1;
+      const lineW = pw / cameraZoom;
+      const dotR = DOTS_RADIUS * pw;
 
       switch (bg.pattern) {
         case 'lines':
@@ -270,13 +274,13 @@ export function drawBackground(
           drawGridPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, lineW);
           break;
         case 'dots':
-          drawDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor);
+          drawDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps, pColor, dotR);
           break;
         case 'isometric_grid':
           drawIsoGridPattern(ctx, docX, docY, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, lineW);
           break;
         case 'isometric_dots':
-          drawIsoDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor);
+          drawIsoDotsPattern(ctx, docX, docY, docW, docH, clipMinX, clipMinY, clipMaxX, clipMaxY, ps[1], pColor, dotR);
           break;
       }
     }

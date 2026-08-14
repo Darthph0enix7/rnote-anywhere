@@ -4,6 +4,19 @@
 features where instabilities hide (selection on imported images, textured brushes,
 rotated content, etc.). Adam tests each item personally and reports how it feels.
 
+> **Status log (updated as we go):**
+> - **2026-08-14 — Phase 1 round 1:** doc/canvas basics verified (layouts, rows/cols,
+>   formats, DPI, colors, borders, camera). Two bugs found & fixed (commit `cb8883b7`):
+>   1. *Dots pattern merged into a solid fill when zoomed out* — the dot radius grew
+>      with `1/zoom` compensation; now fixed 0.75 doc-units (Rust parity), never merges.
+>   2. *Isometric grid was completely broken* — rewritten to the exact Rust tessellation
+>      (verticals every colW/2 + two ±1/√3 diagonal families, no horizontals).
+>   New feature added: **Pattern Width** slider (right panel) — scales pattern line
+>   thickness / dot size (1.0× = original look; web-only extension, absent from Rust
+>   files → 1.0×).
+> - **Phase 1 status:** 1.1–1.6 ✅, 1.7 ✅ (after fix), 1.8 ✅, 1.9–1.10 ✅, 1.11 n/a
+>   (no HiDPI test yet), 2.x–10.x pending. Combinations (Part 2) pending.
+
 **How to use:**
 1. Open http://serverlocal:5173 (dev server). Open this file beside it.
 2. Work top-to-bottom. Phase 1 first — everything depends on it.
@@ -108,6 +121,10 @@ size readout (`WxH px @ DPI`).
 ### 1.8 Custom pattern size
 - **Where:** Right panel → **Pattern Size** (W and H inputs).
 - **Check:** e.g. dots 32→64 doubles the spacing; W and H work independently.
+- **New — Pattern Width** (right panel, below Pattern Size): slider 0.25×–4× scales the
+  pattern line thickness / dot size live (1.0× = original look). Try 0.5× (thin,
+  subtle) and 2× (bold) on dots, grid, and isometric grid. Note: Rust files don't
+  have this field — defaults to 1.0× (web-only extension).
 
 ### 1.9 Borders & Origin indicator
 - **Where:** Right panel → **Show Borders** and **Show Origin** checkboxes.
