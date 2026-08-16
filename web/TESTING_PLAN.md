@@ -36,8 +36,17 @@ rotated content, etc.). Adam tests each item personally and reports how it feels
 >      also intended (no prediction in Rust either).
 >   ⚠️ Pressure sensitivity still needs a stylus test (user's tablet is unavailable —
 >      deferred, not broken).
-> - **Phase status:** 1.x ✅, 2.x ✅, 3.x in progress (re-verify after fixes), 4.x–10.x pending.
->   Combinations (Part 2) pending.
+> - **2026-08-16 — Phase 3 round 2 (Textured brush REDO):** the batched-ellipse fix was
+>   broken (Canvas2D chained subpaths → lasso-like filled region + worse perf). Complete
+>   redo per user mandate (our own design, diverging from Rust): **sprite-stamp renderer**
+>   (one drawImage per dot, cached soft dot sprites) + **incremental preview** (only new
+>   segments stamped per frame — O(ΔN), fixes quadratic lag on fast drawing). Commit
+>   `8585a36c`, Oracle SHIP IT ×2. **Re-verify:** draw fast at density 5–10 (must stay
+>   smooth), pan while drawing (must stay smooth), pause mid-stroke (stroke must stay
+>   visible — canvas-clear bug fixed), dots should now be soft/round (new look — expected,
+>   user-authorized divergence).
+> - **Phase status:** 1.x ✅, 2.x ✅, 3.x in progress (textured redo needs re-verify),
+>   4.x–10.x pending. Combinations (Part 2) pending.
 
 **How to use:**
 1. Open http://serverlocal:5173 (dev server). Open this file beside it.
