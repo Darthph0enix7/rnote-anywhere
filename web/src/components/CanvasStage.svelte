@@ -14,7 +14,7 @@
   import { makeElement } from '@/engine/builders/common';
   import { hitTest } from '@/engine/hitTest';
   import { renderDocument } from '@/renderers/Renderer';
-  import { renderBrushStroke, type BrushStrokeData } from '@/renderers/BrushStrokeRenderer';
+  import { renderBrushStroke, stampTexturedStroke, type BrushStrokeData } from '@/renderers/BrushStrokeRenderer';
   import { drawBackground, drawDocumentBorders } from '@/renderers/BackgroundRenderer';
   import { renderStrokes } from '@/renderers/StrokeRenderer';
   import { renderShapeStroke, renderShapeStrokeRough, type SmoothShapeOptions, type RoughShapeOptions } from '@/renderers/ShapeStrokeRenderer';
@@ -66,6 +66,16 @@
   let brushLayer: StrokeLayer | null = null;
   let brushPreviewStroke: BrushStrokeData | null = null;
   let brushHasPressure = false;
+
+  // Incremental texture preview: an offscreen canvas that accumulates the
+  // in-progress textured stroke's dots (sprite stamps). Each frame only the
+  // NEW segments are stamped (O(ΔN)), so fast drawing stays smooth. The
+  // canvas is camera-baked: on pan/zoom mid-stroke it is cleared and all
+  // segments are replayed with the new transform.
+  let texturePreviewCanvas: HTMLCanvasElement | null = null;
+  let texturePreviewCtx: CanvasRenderingContext2D | null = null;
+  let textureStampedTo = 0;
+  let textureCamKey = '';
 
   // Last pressure from pointer events (for stylus/tablet) - updated in pointer handlers below
 
@@ -179,6 +189,46 @@
         }
 
         const isMarkerLayer = brushLayer === 'highlighter';
+
+        // ── Incremental textured preview ──────────────────────────────
+        // Accumulate dots for the in-progress textured stroke into an
+        // offscreen canvas: only NEW segments are stamped per frame.
+        // Camera-baked: if pan/zoom changed mid-stroke, clear + replay all.
+        const texturedOpts = brushStyle?.textured;
+        if (texturedOpts && brushPath && !isMarkerLayer) {
+          if (!texturePreviewCanvas) {
+            texturePreviewCanvas = document.createElement('canvas');
+            texturePreviewCtx = texturePreviewCanvas.getContext('2d');
+          }
+          if (texturePreviewCanvas && texturePreviewCtx) {
+            // IMPORTANT: setting canvas.width/height UNCONDITIONALLY clears the
+            // bitmap (spec: any assignment resets it). Only resize when the
+            // dimensions actually changed, and then replay from segment 0.
+            let needsReplay = false;
+            if (texturePreviewCanvas.width !== targetW || texturePreviewCanvas.height !== targetH) {
+              texturePreviewCanvas.width = targetW;
+              texturePreviewCanvas.height = targetH;
+              needsReplay = true;
+            }
+            const camKey = `${cam.zoom.toFixed(6)}|${cam.offset.x.toFixed(3)}|${cam.offset.y.toFixed(3)}|${dpr}`;
+            if (needsReplay || camKey !== textureCamKey) {
+              // Canvas resized or camera changed → clear and replay from segment 0
+              texturePreviewCtx.setTransform(1, 0, 0, 1, 0, 0);
+              texturePreviewCtx.clearRect(0, 0, targetW, targetH);
+              textureStampedTo = 0;
+              textureCamKey = camKey;
+            }
+            if (textureStampedTo < brushPath.segments.length) {
+              texturePreviewCtx.setTransform(
+                dpr * cam.zoom, 0, 0, dpr * cam.zoom,
+                -cam.offset.x * dpr, -cam.offset.y * dpr,
+              );
+              stampTexturedStroke(texturePreviewCtx, brushPath, texturedOpts, textureStampedTo);
+              textureStampedTo = brushPath.segments.length;
+            }
+          }
+        }
+
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
         ctx.fillStyle = '#f6f5f4';
@@ -198,7 +248,10 @@
 
         if (!isMarkerLayer) {
           const allowFast = brushPath && brushStyle && brushStyle.smooth && (brushStyle.smooth.pressure_curve === 'const' || !brushHasPressure);
-          if (!allowFast) {
+          if (brushStyle?.textured && texturePreviewCanvas) {
+            // Textured: blit the incrementally-accumulated dot canvas
+            ctx.drawImage(texturePreviewCanvas, 0, 0);
+          } else if (!allowFast) {
             ctx.save();
             ctx.scale(dpr, dpr);
             ctx.translate(-cam.offset.x, -cam.offset.y);
@@ -483,6 +536,14 @@
     const curve = currentPressureCurve(cfg);
     const layer = currentLayer(cfg);
     const style = cfg.brushStyle;
+
+    // Fresh incremental texture preview state for this stroke
+    textureStampedTo = 0;
+    textureCamKey = '';
+    if (texturePreviewCanvas && texturePreviewCtx) {
+      texturePreviewCtx.setTransform(1, 0, 0, 1, 0, 0);
+      texturePreviewCtx.clearRect(0, 0, texturePreviewCanvas.width, texturePreviewCanvas.height);
+    }
 
     // Build the brushstroke style object (must match Rnote serialized format)
     let styleWrapper: Record<string, unknown>;

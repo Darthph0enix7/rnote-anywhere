@@ -241,6 +241,14 @@ function strokePenPath(ctx: CanvasRenderingContext2D, path: PenPath) {
 }
 
 // ── Textured brush rendering ───────────────────────────────────────────────
+// Our own redo (diverges from Rust): soft radial-gradient dot sprites stamped
+// via drawImage — the fastest Canvas2D op (GPU-composited, no path
+// tessellation). Each stroke segment gets its own PRNG (seeded per segment,
+// like Rust) so segments are INDEPENDENT: dots for segment N depend only on
+// segment N + the stroke seed. This enables INCREMENTAL rendering during
+// drawing (only new segments are stamped per frame — O(ΔN), not O(N²)),
+// deterministic redraws (same seed → same dots), and full redraws for the
+// static cache that are cheap enough for smooth panning.
 
 /** Mulberry32: fast 32-bit seeded PRNG. */
 function mulberry32(seed: number): () => number {
@@ -251,6 +259,197 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Per-segment seed: stroke seed scrambled by the segment index. */
+function segmentSeed(seed: number, index: number): number {
+  return (seed + index * 0x9e3779b9) >>> 0;
+}
+
+// Sprite cache: one soft radial-gradient dot per (color, pixel size).
+const dotSpriteCache = new Map<string, HTMLCanvasElement>();
+
+function getOrCreateDotSprite(
+  r: number, g: number, b: number, a: number,
+  sourcePx: number,
+): HTMLCanvasElement {
+  const key = `${sourcePx}_${r.toFixed(3)},${g.toFixed(3)},${b.toFixed(3)},${a.toFixed(3)}`;
+  let sprite = dotSpriteCache.get(key);
+  if (sprite) return sprite;
+
+  sprite = document.createElement('canvas');
+  sprite.width = sourcePx;
+  sprite.height = sourcePx;
+  const sctx = sprite.getContext('2d');
+  if (sctx) {
+    // Soft radial gradient: ~50% alpha center fading to 0 at the edge.
+    // Overlapping dots naturally build tone (organic texture).
+    const half = sourcePx / 2;
+    const grad = sctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0, `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${0.5 * a})`);
+    grad.addColorStop(0.7, `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${0.22 * a})`);
+    grad.addColorStop(1, `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},0)`);
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, sourcePx, sourcePx);
+  }
+  dotSpriteCache.set(key, sprite);
+  return sprite;
+}
+
+interface TexturedOpts {
+  stroke_width: number;
+  stroke_color: { r: number; g: number; b: number; a: number };
+  seed?: number;
+  density?: number;
+  distribution?: string;
+  pressure_curve?: PressureCurve;
+}
+
+/** Samples for ONE segment, including the junction point (prev) first. */
+function flattenSegmentSamples(
+  prev: Element,
+  seg: Segment,
+  baseWidth: number,
+  pcurve: PressureCurve,
+): SamplePoint[] {
+  const samples: SamplePoint[] = [];
+  const prevWidth = applyPressureCurve(baseWidth, prev.pressure, pcurve);
+  const tag = Object.keys(seg)[0];
+  const segData = seg[tag as keyof Segment] as Record<string, unknown>;
+  if (!segData || !segData.end) return samples;
+
+  const endElem = segData.end as Element;
+  const endPos = pos(endElem.pos);
+  const endWidth = applyPressureCurve(baseWidth, endElem.pressure, pcurve);
+
+  if (tag === 'lineto') {
+    samples.push({ pos: pos(prev.pos), width: prevWidth });
+    samples.push({ pos: endPos, width: endWidth });
+  } else if (tag === 'quadbezto') {
+    const cp = pos((segData as unknown as { cp: [number, number] }).cp);
+    const arcLen = quadBezLength(pos(prev.pos), cp, endPos);
+    const n = Math.max(2, subsegmentCount(arcLen));
+    samples.push({ pos: pos(prev.pos), width: prevWidth });
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      samples.push({ pos: evalQuadBez(pos(prev.pos), cp, endPos, t), width: lerp(prevWidth, endWidth, t) });
+    }
+  } else if (tag === 'cubbezto') {
+    const d = segData as unknown as { cp1: [number, number]; cp2: [number, number] };
+    const cp1 = pos(d.cp1);
+    const cp2 = pos(d.cp2);
+    const arcLen = cubicBezLength(pos(prev.pos), cp1, cp2, endPos);
+    const n = Math.max(2, subsegmentCount(arcLen));
+    samples.push({ pos: pos(prev.pos), width: prevWidth });
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      samples.push({ pos: evalCubicBez(pos(prev.pos), cp1, cp2, endPos, t), width: lerp(prevWidth, endWidth, t) });
+    }
+  }
+  return samples;
+}
+
+/**
+ * Stamp dots for path segments [fromIndex, segments.length) onto ctx.
+ * ctx must already carry the camera transform (doc space). Each segment uses
+ * its own PRNG (segmentSeed(seed, absIndex)) so segments are independent —
+ * callers may resume at any fromIndex (incremental preview) or stamp the
+ * whole path (committed strokes / static cache rebuilds).
+ */
+export function stampTexturedStroke(
+  ctx: CanvasRenderingContext2D,
+  path: PenPath,
+  opts: TexturedOpts,
+  fromIndex = 0,
+): void {
+  if (!path || !path.segments) return;
+  const nSegs = path.segments.length;
+  if (fromIndex >= nSegs) return;
+
+  const density = opts.density ?? 5;
+  const distr = opts.distribution ?? 'Uniform';
+  const pcurve = opts.pressure_curve ?? 'linear';
+  const seed = opts.seed ?? Math.floor(Math.random() * 4294967296);
+  const color = opts.stroke_color;
+  if (!color || color.a <= 0.001) return;
+
+  // One sprite per stroke: sized for the max dot radius, supersampled 2×.
+  const baseR = 1.2 * (1 + opts.stroke_width * 0.1);
+  const maxR = baseR * 1.25;
+  const sourcePx = Math.max(16, Math.min(64, Math.ceil(maxR * 2 * 2)));
+  const sprite = getOrCreateDotSprite(color.r, color.g, color.b, color.a, sourcePx);
+
+  let prev: Element = path.start;
+  for (let i = 0; i < fromIndex; i++) {
+    const tag = Object.keys(path.segments[i])[0];
+    const end = (path.segments[i][tag as keyof Segment] as { end?: Element })?.end;
+    if (end) prev = end;
+  }
+
+  for (let i = fromIndex; i < nSegs; i++) {
+    const seg = path.segments[i];
+    const samples = flattenSegmentSamples(prev, seg, opts.stroke_width, pcurve);
+
+    // Advance prev unconditionally (even for degenerate segments) so the next
+    // segment starts from this one's end point.
+    const tag = Object.keys(seg)[0];
+    const end = (seg[tag as keyof Segment] as { end?: Element })?.end;
+    if (end) prev = end;
+
+    if (samples.length < 2) continue;
+    const rng = mulberry32(segmentSeed(seed, i));
+
+    for (let s = 0; s < samples.length - 1; s++) {
+      const a = samples[s];
+      const b = samples[s + 1];
+      const dx = b.pos.x - a.pos.x;
+      const dy = b.pos.y - a.pos.y;
+      const segLen = Math.sqrt(dx * dx + dy * dy);
+      if (segLen < 0.1) continue; // degenerate guard
+
+      const segDir = { x: dx / segLen, y: dy / segLen };
+      const perp = { x: -segDir.y, y: segDir.x };
+      const avgW = (a.width + b.width) / 2;
+
+      const area = avgW * segLen;
+      const nDots = Math.min(50, Math.round(area * 0.1 * density));
+      if (nDots <= 0) continue;
+
+      const halfW = avgW / 2;
+
+      for (let d = 0; d < nDots; d++) {
+        const xOffset = (rng() * 2 - 1) * halfW;
+        let yFrac: number;
+        switch (distr) {
+          case 'Normal': {
+            const u1 = Math.max(0.0001, rng());
+            const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * rng());
+            yFrac = 0.5 + z / 6;
+            break;
+          }
+          case 'Exponential': {
+            const sign = rng() > 0.5 ? 1 : -1;
+            yFrac = 0.5 + sign * 0.5 * (-Math.log(Math.max(0.0001, rng())));
+            break;
+          }
+          case 'ReverseExponential': {
+            const sign = rng() > 0.5 ? 1 : -1;
+            yFrac = 0.5 + sign * 0.5 * (1 + Math.log(Math.max(0.0001, rng())));
+            break;
+          }
+          default:
+            yFrac = rng();
+        }
+        yFrac = Math.max(0, Math.min(1, yFrac));
+
+        const dotX = a.pos.x + segDir.x * yFrac * segLen + perp.x * xOffset;
+        const dotY = a.pos.y + segDir.y * yFrac * segLen + perp.y * xOffset;
+        const r = baseR * (0.8 + rng() * 0.45);
+
+        ctx.drawImage(sprite, dotX - r, dotY - r, r * 2, r * 2);
+      }
+    }
+  }
 }
 
 function drawTexturedPath(
@@ -265,86 +464,7 @@ function drawTexturedPath(
     pressure_curve?: PressureCurve;
   },
 ) {
-  if (!path || !path.segments) return;
-
-  const density = opts.density ?? 5;
-  const distr = opts.distribution ?? 'Uniform';
-  const pcurve = opts.pressure_curve ?? 'linear';
-  const seed = opts.seed ?? Math.floor(Math.random() * 4294967296);
-  const rng = mulberry32(seed);
-
-  const samples = flattenPenPath(path, opts.stroke_width, pcurve);
-  if (samples.length < 2) return;
-
-  const colorStr = `rgba(${Math.round(opts.stroke_color.r * 255)},${Math.round(opts.stroke_color.g * 255)},${Math.round(opts.stroke_color.b * 255)},${opts.stroke_color.a})`;
-  ctx.fillStyle = colorStr;
-
-  const baseRx = 1.2 * (1 + opts.stroke_width * 0.1);
-  const baseRy = 0.3 * (1 + opts.stroke_width * 0.1);
-
-  // Batch all dots into a single path with ONE fill (Rust parity:
-  // compose_textured_line_path builds one kurbo::BezPath, fills once).
-  // ctx.ellipse takes the rotation as a direct parameter, so no per-dot
-  // save/translate/rotate needed — 7 canvas ops per dot became 1.
-  ctx.beginPath();
-  for (let i = 0; i < samples.length - 1; i++) {
-    const a = samples[i];
-    const b = samples[i + 1];
-    const dx = b.pos.x - a.pos.x;
-    const dy = b.pos.y - a.pos.y;
-    const segLen = Math.sqrt(dx * dx + dy * dy);
-    if (segLen < 0.01) continue;
-
-    const segDir = { x: dx / segLen, y: dy / segLen };
-    const perp = { x: -segDir.y, y: segDir.x };
-    const segAngle = Math.atan2(segDir.y, segDir.x);
-    const avgW = (a.width + b.width) / 2;
-
-    const area = avgW * segLen;
-    // Rust: n_dots = (area * 0.1 * options.density).round() — can be 0 for
-    // tiny segments (no forced minimum, avoids dot explosions on dense moves).
-    const nDots = Math.round(area * 0.1 * density);
-    if (nDots <= 0) continue;
-
-    const halfW = avgW / 2;
-
-    for (let d = 0; d < nDots; d++) {
-      const xOffset = (rng() * 2 - 1) * halfW;
-      let yFrac: number;
-      switch (distr) {
-        case 'Normal': {
-          const u1 = Math.max(0.0001, rng());
-          const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * rng());
-          yFrac = 0.5 + z / 6;
-          break;
-        }
-        case 'Exponential': {
-          const sign = rng() > 0.5 ? 1 : -1;
-          yFrac = 0.5 + sign * 0.5 * (-Math.log(Math.max(0.0001, rng())));
-          break;
-        }
-        case 'ReverseExponential': {
-          const sign = rng() > 0.5 ? 1 : -1;
-          yFrac = 0.5 + sign * 0.5 * (1 + Math.log(Math.max(0.0001, rng())));
-          break;
-        }
-        default:
-          yFrac = rng();
-      }
-      yFrac = Math.max(0, Math.min(1, yFrac));
-
-      const dotPos = {
-        x: a.pos.x + segDir.x * yFrac * segLen + perp.x * xOffset,
-        y: a.pos.y + segDir.y * yFrac * segLen + perp.y * xOffset,
-      };
-      const rx = baseRx * (0.8 + rng() * 0.45);
-      const ry = baseRy * (0.8 + rng() * 0.45);
-      const rot = segAngle + (rng() * 2 - 1) * Math.PI / 8;
-
-      ctx.ellipse(dotPos.x, dotPos.y, rx, ry, rot, 0, Math.PI * 2);
-    }
-  }
-  ctx.fill();
+  stampTexturedStroke(ctx, path, opts, 0);
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────
