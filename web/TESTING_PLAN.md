@@ -21,7 +21,22 @@ rotated content, etc.). Adam tests each item personally and reports how it feels
 >   combos), eraser on images (Phase 4/C3). Deferred future todo: large/heavy
 >   image-heavy files — stress/limit testing + streaming for very large files once
 >   everything is stable (tracked as RWP-10.1 stress + RWP-11.2 streaming).
-> - **Phase status:** 1.1–1.10 ✅, 1.11 n/a (HiDPI), 2.1–2.10 ✅, 3.x–10.x pending.
+> - **2026-08-16 — Phase 3 round 1 (Brush):** Adam tested and reported. Fixes (commit `f6e9a52c`, Oracle SHIP IT ×2):
+>   1. *Textured brush performance tanked* (lag on fast drawing + dead panning) — dots were
+>      drawn with 7 canvas ops each; now batched into one path + one fill (Rust parity).
+>      Re-verify drawing fast at density 5–10 + panning.
+>   2. *Line cap setting was missing from the UI* — added (⚙ popover, Rounded/Straight).
+>      Defaults are ROUNDED for marker + solid (plan text previously said marker=straight —
+>      corrected). Marker pressure curve correctly locked to Constant (was inverted: solid
+>      only had Constant).
+>   3. *Simple vs Modeled felt identical + preview == committed* — the modeled builder's
+>      prediction was dead code. Now: speed-adaptive smoothing (Modeled clearly different
+>      from Simple), and the modeled PREVIEW shows a predicted tail that disappears on
+>      release (that's Rust's behavior — intended). Simple/Curved preview == commit is
+>      also intended (no prediction in Rust either).
+>   ⚠️ Pressure sensitivity still needs a stylus test (user's tablet is unavailable —
+>      deferred, not broken).
+> - **Phase status:** 1.x ✅, 2.x ✅, 3.x in progress (re-verify after fixes), 4.x–10.x pending.
 >   Combinations (Part 2) pending.
 
 **How to use:**
@@ -217,16 +232,17 @@ size readout (`WxH px @ DPI`).
 ### 3.1 Styles
 - **Where:** left sidebar **BrushBar** → **Marker / Solid / Textured**.
 - **Check:**
-  - Marker: translucent, straight caps, lives on the highlighter layer (below other
-    strokes).
-  - Solid: opaque, rounded caps.
+  - Marker: translucent, **rounded caps** (default — plan text previously said straight,
+    corrected), lives on the highlighter layer (below other strokes).
+  - Solid: opaque, rounded caps (default).
   - Textured: scattered dots.
 
 ### 3.2 Path builders (feel test)
 - **Where:** BrushBar → **⚙** → Builder (Simple / Curved / Modeled).
-- **Check each by drawing several strokes:** Simple = straight segments; Curved =
-  smoothed; Modeled = EMA + velocity prediction (default). Judge the FEEL of each —
-  this is the core drawing experience.
+- **Check each by drawing strokes SLOWLY and FAST:** Simple = straight segments; Curved =
+  Catmull-Rom smoothing; Modeled = speed-adaptive smoothing (follows slowly, damps fast
+  flicks) + a **predicted tail ahead of the cursor while drawing** that disappears on
+  release (intended — matches Rust). Judge the FEEL of each.
 
 ### 3.3 Width & color
 - **Where:** BrushBar → width **− / +** buttons, presets **2 / 8 / 16**; color swatches
@@ -234,7 +250,8 @@ size readout (`WxH px @ DPI`).
 - **Check:** live width change between strokes; alpha visible on canvas.
 
 ### 3.4 Pressure curves
-- **Where:** BrushBar → **⚙** → Pressure Curve (const/linear/sqrt/cbrt/pow2/pow3).
+- **Where:** BrushBar → **⚙** → Pressure Curve (const/linear/sqrt/cbrt/pow2/pow3) —
+  Solid shows all curves; Marker is correctly locked to Constant.
 - **Check with a stylus (if available):** width varies along the stroke per curve. With a
   mouse everything is constant (no pressure) — that's expected.
 
@@ -248,14 +265,18 @@ size readout (`WxH px @ DPI`).
   Normal / Exponential / ReverseExponential).
 - **Check:** dot density changes; distribution changes the scatter pattern.
   **Redraw stability:** pan/zoom away and back — the stroke's dots must NOT change.
+  **Performance (recently fixed):** draw FAST at density 5–10, then pan — must be smooth
+  (was extremely laggy; dots now batched into a single canvas path).
 
-### 3.7 Line cap (solid)
-- **Where:** BrushBar → ⚙ → Line Cap (rounded / straight).
-- **Check:** stroke ends rounded vs flat.
+### 3.7 Line cap (solid + marker)
+- **Where:** BrushBar → **⚙** → Line Cap (Rounded / Straight) — shown for Solid and
+  Marker. Default Rounded.
+- **Check:** stroke ends rounded vs flat, on both marker and solid.
 
 ### 3.8 Preview fidelity
 - **Where:** draw slowly, compare the live preview vs the committed stroke.
-- **Check:** identical (width, caps, texture). No sudden change on release.
+- **Check:** identical (width, caps, texture). No sudden change on release — EXCEPT the
+  modeled builder, where the predicted tail disappears on release (intended).
 
 ### 3.9 Performance
 - **Where:** draw quickly.
