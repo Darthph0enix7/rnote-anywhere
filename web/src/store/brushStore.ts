@@ -34,7 +34,7 @@ export interface BrushConfig {
   texturedPressureCurve: PressureCurve;
   texturedSeed: number | null;
   /** Prototype renderer selector (web-only, A/B testing the new look) */
-  texturedPrototype: 'bristles' | 'drybrush' | 'chalk' | 'rake' | 'hull' | 'sprite';
+  texturedPrototype: 'dryrake' | 'charcoal' | 'roughbristle' | 'sumirake' | 'hull' | 'sprite' | 'bristles' | 'drybrush' | 'chalk' | 'rake';
 }
 
 export const WIDTH_MIN = 0.1;
@@ -62,7 +62,7 @@ function createBrushStore() {
     texturedDensity: 5,
     texturedDistribution: 'Normal',
     texturedPressureCurve: 'linear',
-    texturedPrototype: 'bristles',
+    texturedPrototype: 'dryrake',
     pressureEnabled: false,
     pressureMin: 0.2,
     pressureMax: 1.0,

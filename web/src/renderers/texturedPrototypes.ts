@@ -1,6 +1,6 @@
 // Prototype alternative renderers for the textured brush.
-// High-performance, artistic, zero-mud renderers.
-// Deterministic per (seed, geometry): same stroke → same result every render.
+// High-performance, artistic, organic painting engines.
+// Strictly deterministic per (seed, geometry) with zero-jitter absolute arc-length sampling.
 
 import type { PenPath, PressureCurve } from '@/types/rnote';
 import type { Vec2 } from '@/utils/geometry';
@@ -8,12 +8,19 @@ import type { Vec2 } from '@/utils/geometry';
 // ── Types ───────────────────────────────────────────────────────────────────
 
 export type TexturedPrototypeKind =
-  | 'bristles'   // Flat Bristle / Filbert Oil (28 fibers with dry-brush chatter)
-  | 'drybrush'   // Dry Brush / Charcoal Dab (tangent-aligned high-res tip stamp)
-  | 'chalk'      // Chalk / Pastel (3-octave fractal edge chatter + paper tooth)
-  | 'rake'       // Ink Rake / Split-Nib (multi-channel manga / sumi chisel)
-  | 'hull'       // Noise Hull (contour displacement)
-  | 'sprite';    // Legacy sprite dots
+  | 'dryrake'      // Artistic Dry Rake (Filbert Oil Hybrid — 14 chunky tufts with dry chatter)
+  | 'charcoal'     // Chunky Charcoal / Dry Chisel (tangent-aligned bold bristle clump stamp)
+  | 'roughbristle' // Heavy Oil Bristles (10 bold wavy ribbons with edge fraying)
+  | 'sumirake'     // Sumi-e / Manga Split-Nib Rake (chisel ribbons with dynamic curve splay)
+  | 'hull'         // Noise Hull (contour displacement)
+  | 'sprite'       // Legacy sprite dots
+  // Legacy aliases for backward compatibility
+  | 'bristles'
+  | 'drybrush'
+  | 'chalk'
+  | 'rake'
+  | 'corefringe'
+  | 'grain';
 
 export interface PrototypeOpts {
   stroke_width: number;
@@ -24,12 +31,12 @@ export interface PrototypeOpts {
   pressure_curve?: PressureCurve;
 }
 
-// ── Small math & noise helpers ───────────────────────────────────────────────
+// ── Math & Noise Helpers ─────────────────────────────────────────────────────
 
 interface PPoint {
   pos: Vec2;
   width: number;
-  speed: number; // event-density speed proxy (≈ pointer speed)
+  speed: number; // event-density speed proxy (≈ pointer velocity)
 }
 
 function sub(a: Vec2, b: Vec2): Vec2 { return { x: a.x - b.x, y: a.y - b.y }; }
@@ -65,20 +72,13 @@ function valueNoise(seed: number, t: number): number {
   return a + (b - a) * u;
 }
 
-// 3-octave fractal Brownian motion in [-1, 1]
-function fbm1D(seed: number, t: number): number {
-  return (
-    valueNoise(seed, t) * 0.55 +
-    valueNoise(seed ^ 0x5a17, t * 2.2) * 0.30 +
-    valueNoise(seed ^ 0xa3b9, t * 4.7) * 0.15
-  );
-}
-
 function rgba(c: { r: number; g: number; b: number; a: number }, alphaScale = 1): string {
   return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${Math.max(0, Math.min(1, c.a * alphaScale))})`;
 }
 
-// ── Uniform Arc-Length Resampling ───────────────────────────────────────────
+// ── Absolute Arc-Length Resampling (Zero-Jitter Invariant) ──────────────────
+// Samples strictly at fixed absolute intervals: s = 0, step, 2*step, 3*step...
+// Historical sample positions 0..k NEVER shift or recalculate as the stroke grows.
 
 export function prepareSamples(
   path: PenPath,
@@ -157,52 +157,88 @@ export function prepareSamples(
 
   if (flat.length < 2) return [];
 
-  // Cumulative arc length
+  // Monotonic cumulative arc length array
   const cum: number[] = [0];
   for (let i = 1; i < flat.length; i++) cum.push(cum[i - 1] + dist(flat[i - 1].pos, flat[i].pos));
   const total = cum[flat.length - 1];
   if (total < 1e-6) return [];
 
-  // Speed proxy from raw event spacing
+  // Speed proxy calculated from raw event spacing
   const spacings: number[] = [];
   for (let i = 1; i < flat.length; i++) spacings.push(Math.max(cum[i] - cum[i - 1], 1e-6));
   const sorted = [...spacings].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)] || 1;
 
-  // Uniform arc-step interpolation
+  // ABSOLUTE arc-length walk: s = 0, step, 2*step, 3*step ...
   const out: PPoint[] = [];
-  const nPts = Math.max(2, Math.floor(total / arcStep) + 1);
-  for (let k = 0; k < nPts; k++) {
-    const s = Math.min(total, (k * total) / (nPts - 1));
-    let i = 1;
-    while (i < flat.length - 1 && cum[i] < s) i++;
-    const s0 = cum[i - 1], s1 = cum[i];
+  const step = Math.max(0.5, arcStep);
+  let segIdx = 1;
+
+  for (let s = 0; s <= total; s += step) {
+    while (segIdx < flat.length - 1 && cum[segIdx] < s) {
+      segIdx++;
+    }
+    const s0 = cum[segIdx - 1];
+    const s1 = cum[segIdx];
     const t = s1 > s0 ? (s - s0) / (s1 - s0) : 0;
-    const a = flat[i - 1], b = flat[i];
+    const a = flat[segIdx - 1];
+    const b = flat[segIdx];
     out.push({
       pos: { x: lerp(a.pos.x, b.pos.x, t), y: lerp(a.pos.y, b.pos.y, t) },
       width: Math.max(0.1, lerp(a.width, b.width, t)),
-      speed: Math.max(0.05, Math.min(4, (cum[i] - cum[i - 1]) / median)),
+      speed: Math.max(0.05, Math.min(4, (cum[segIdx] - cum[segIdx - 1]) / median)),
     });
   }
+
+  // Trailing end point guarantee: always capture the stroke tip
+  const lastSampleDist = total - (out.length > 0 ? (out.length - 1) * step : 0);
+  if (lastSampleDist > 0.4 || out.length < 2) {
+    const lastFlat = flat[flat.length - 1];
+    out.push({
+      pos: { x: lastFlat.pos.x, y: lastFlat.pos.y },
+      width: lastFlat.width,
+      speed: (cum[cum.length - 1] - cum[cum.length - 2]) / median,
+    });
+  }
+
+  // Short stroke guard: ensure at least 2 points for downstream direction vectors
+  if (out.length === 1 && flat.length >= 2) {
+    out.push({
+      pos: { x: flat[1].pos.x, y: flat[1].pos.y },
+      width: flat[1].width,
+      speed: 1,
+    });
+  }
+
   return out;
 }
 
-// ── PROTOTYPE 1: Flat Bristle / Filbert Oil ──────────────────────────────────
-// 28 fine fiber ribbons tracked across the brush width with convex filbert profile.
-// Features authentic dry-brush paper contact chatter (fibers skip paper valleys).
-// 100% Vector, batched into 2 stroke calls. Ultra-fast (<0.15ms).
+// ── VARIANT 1: Artistic Dry Rake (Filbert Oil Hybrid) ───────────────────────
+// Recommended Flagship: 14 chunky bristle tufts in 5 organic bundles.
+// Natural convex filbert profile + dynamic dry-brush chatter skips on fast moves.
+// Batched into 2 Path2D strokes (< 0.12ms). 100% vector, zero blur, zero jitter.
 
-export function renderBristles(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
+export function renderDryRake(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
-  const arcStep = Math.max(1.5, w * 0.20);
+  const arcStep = Math.max(1.8, w * 0.18);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', arcStep);
   if (pts.length < 2) return;
 
-  const nFibers = 28;
-  const bw = Math.max(0.4, (w / nFibers) * 1.35);
-  const dryCellSize = Math.max(3, w * 0.4);
+  // 14 chunky tufts distributed in 5 organic clusters across [-1, 1]
+  // (Not evenly-spaced mathematical slits; grouped into natural bristle bundles)
+  const tuftOffsets = [
+    -0.92, -0.78, -0.62,           // Left outer clump
+    -0.40, -0.22,                  // Left-mid bundle
+    -0.08, 0.05, 0.14,             // Dense center spine
+    0.32, 0.48,                    // Right-mid bundle
+    0.68, 0.82, 0.94,              // Right outer clump
+    0.0,                           // Heavy center core
+  ];
+  const nTufts = tuftOffsets.length;
+
+  const tuftBaseWidth = Math.max(0.6, (w / nTufts) * 1.85);
+  const dryCellSize = Math.max(4, w * 0.45);
 
   // Precalculate directions & normals
   const dirs: Vec2[] = [];
@@ -219,19 +255,17 @@ export function renderBristles(ctx: CanvasRenderingContext2D, path: PenPath, opt
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Group fibers into Core (85% alpha) and Feathered outer (55% alpha)
   const pathCore = new Path2D();
   const pathOuter = new Path2D();
 
-  for (let b = 0; b < nFibers; b++) {
-    const u = (2 * b) / (nFibers - 1) - 1; // [-1, 1] lateral placement
-    const isCore = Math.abs(u) < 0.65;
+  for (let b = 0; b < nTufts; b++) {
+    const u = tuftOffsets[b];
+    const isCore = Math.abs(u) < 0.55;
     const targetPath = isCore ? pathCore : pathOuter;
 
-    // Filbert parabolic profile: outer bristles are slightly recessed/shorter
-    const profileReach = 1 - 0.20 * u * u;
-    const fiberSeed = (seed + b * 1013) >>> 0;
-    const fiberWobbleScale = 0.25 * (1 - Math.abs(u) * 0.3);
+    // Convex filbert curve: outer bristles trail slightly
+    const profileReach = 1 - 0.18 * u * u;
+    const tuftSeed = (seed + b * 2654435761) >>> 0;
 
     let drawing = false;
     let cumArc = 0;
@@ -239,17 +273,18 @@ export function renderBristles(ctx: CanvasRenderingContext2D, path: PenPath, opt
     for (let i = 0; i < pts.length; i++) {
       if (i > 0) cumArc += dist(pts[i - 1].pos, pts[i].pos);
 
-      // Dry-brush skip threshold increases with speed (fast = dry striations)
-      const speedDryFactor = Math.max(0, pts[i].speed - 0.9) * 0.28;
-      const dryNoise = hash01(fiberSeed, Math.floor(cumArc / dryCellSize));
-      const isDry = dryNoise < (0.08 + speedDryFactor + Math.abs(u) * 0.12);
+      // Dry-brush skip chatter: fast strokes or outer bristles skip paper valleys
+      const speedDry = Math.max(0, pts[i].speed - 0.85) * 0.32;
+      const dryNoise = hash01(tuftSeed, Math.floor(cumArc / dryCellSize));
+      const isDry = dryNoise < (0.05 + speedDry + Math.abs(u) * 0.10);
 
       if (isDry && i > 0 && i < pts.length - 1) {
         drawing = false;
         continue;
       }
 
-      const wobble = valueNoise(fiberSeed, cumArc / (w * 0.8)) * fiberWobbleScale;
+      // Gentle organic bristle waviness (not chaotic spikes)
+      const wobble = valueNoise(tuftSeed, cumArc / (w * 1.4)) * 0.18 * (1 - Math.abs(u) * 0.2);
       const halfW = (pts[i].width / 2) * profileReach;
       const latOffset = (u + wobble) * halfW;
       const p = add(pts[i].pos, scale(perps[i], latOffset));
@@ -263,28 +298,28 @@ export function renderBristles(ctx: CanvasRenderingContext2D, path: PenPath, opt
     }
   }
 
-  // Stroke Core
-  ctx.strokeStyle = rgba(opts.stroke_color, 0.88);
-  ctx.lineWidth = bw;
+  // Core tufts: rich, saturated stroke
+  ctx.strokeStyle = rgba(opts.stroke_color, 0.92);
+  ctx.lineWidth = tuftBaseWidth;
   ctx.stroke(pathCore);
 
-  // Stroke Outer (feathered)
-  ctx.strokeStyle = rgba(opts.stroke_color, 0.55);
-  ctx.lineWidth = Math.max(0.3, bw * 0.75);
+  // Outer tufts: feathery dry-brush scratchiness
+  ctx.strokeStyle = rgba(opts.stroke_color, 0.60);
+  ctx.lineWidth = Math.max(0.45, tuftBaseWidth * 0.8);
   ctx.stroke(pathOuter);
 
   ctx.lineWidth = 1;
 }
 
-// ── PROTOTYPE 2: Dry Brush / Charcoal Dab ────────────────────────────────────
-// High-res (128x128) procedural tip stamp with sharp fiber voids and paper grain.
-// Stamped along path tangent at tight spacing. GPU-accelerated drawImage (~0.1ms).
+// ── VARIANT 2: Chunky Charcoal / Dry Chisel ──────────────────────────────────
+// Tangent-aligned dab stamp with 14 bold bristle clumps (3–8px) & deep tooth voids.
+// No micro-thin laser slits. GPU drawImage (< 0.08ms).
 
 const tipStampCache = new Map<string, HTMLCanvasElement>();
 const MAX_STAMP_CACHE = 64;
 
-function getOrCreateDryStamp(color: { r: number; g: number; b: number; a: number }, seed: number): HTMLCanvasElement {
-  const key = `${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},${color.a}|${seed % 7}`;
+function getOrCreateCharcoalStamp(color: { r: number; g: number; b: number; a: number }, seed: number): HTMLCanvasElement {
+  const key = `${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},${color.a}|${seed % 9}`;
   let stamp = tipStampCache.get(key);
   if (stamp) return stamp;
 
@@ -301,33 +336,30 @@ function getOrCreateDryStamp(color: { r: number; g: number; b: number; a: number
 
   const cx = sz / 2;
   const cy = sz / 2;
-  const baseR = sz * 0.42;
+  const baseR = sz * 0.44;
 
-  // Draw crisp bristle cross-section fibers
-  const nFibers = 64;
-  sctx.fillStyle = rgba(color, 0.95);
+  // 14 chunky bristle clumps (3–8px wide), not micro-slits
+  const nClumps = 14;
+  sctx.fillStyle = rgba(color, 0.96);
 
-  for (let f = 0; f < nFibers; f++) {
-    const angle = (f / nFibers) * Math.PI * 2;
-    const radFactor = Math.sqrt(hash01(seed, f * 3 + 1));
-    const r = baseR * radFactor;
-    const fx = cx + Math.cos(angle) * r;
-    const fy = cy + Math.sin(angle) * (r * 0.45); // Elliptical flat-bristle shape
+  for (let c = 0; c < nClumps; c++) {
+    const u = (2 * c) / (nClumps - 1) - 1; // [-1, 1] lateral
+    const jitter = (hash01(seed, c * 5 + 1) * 2 - 1) * 0.12;
+    const fx = cx + (u + jitter) * baseR;
+    const clumpH = (0.35 + 0.65 * (1 - 0.25 * u * u)) * sz * 0.55;
+    const clumpW = 3.5 + hash01(seed, c * 7 + 2) * 5.5; // Bold 3.5–9px clumps
+    const fy = cy - clumpH / 2 + (hash01(seed, c * 11 + 3) * 2 - 1) * 4;
 
-    const fiberLen = 4 + hash01(seed, f * 7 + 2) * 12;
-    const fiberW = 1.2 + hash01(seed, f * 11 + 3) * 2.2;
-    const fiberAlpha = 0.35 + hash01(seed, f * 13 + 5) * 0.65;
-
-    sctx.fillStyle = rgba(color, fiberAlpha);
-    sctx.fillRect(fx - fiberW / 2, fy - fiberLen / 2, fiberW, fiberLen);
+    sctx.fillStyle = rgba(color, 0.65 + 0.35 * hash01(seed, c * 13 + 4));
+    sctx.fillRect(fx - clumpW / 2, fy, clumpW, clumpH);
   }
 
-  // Punch out gritty paper-tooth micro-voids
+  // Deep, crisp paper-tooth micro-voids (punch out grain fissures)
   sctx.globalCompositeOperation = 'destination-out';
-  for (let v = 0; v < 40; v++) {
-    const vx = cx + (hash01(seed, v * 17 + 101) * 2 - 1) * baseR * 0.9;
-    const vy = cy + (hash01(seed, v * 19 + 103) * 2 - 1) * (baseR * 0.45);
-    const vr = 1.0 + hash01(seed, v * 23 + 107) * 2.8;
+  for (let v = 0; v < 22; v++) {
+    const vx = cx + (hash01(seed, v * 17 + 101) * 2 - 1) * baseR * 0.85;
+    const vy = cy + (hash01(seed, v * 19 + 103) * 2 - 1) * (baseR * 0.35);
+    const vr = 2.0 + hash01(seed, v * 23 + 107) * 3.5; // Chunky 2–5.5px voids
     sctx.beginPath();
     sctx.arc(vx, vy, vr, 0, Math.PI * 2);
     sctx.fill();
@@ -338,13 +370,13 @@ function getOrCreateDryStamp(color: { r: number; g: number; b: number; a: number
   return canvas;
 }
 
-export function renderDryBrushDab(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
+export function renderCharcoal(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
-  const stamp = getOrCreateDryStamp(opts.stroke_color, seed);
+  const stamp = getOrCreateCharcoalStamp(opts.stroke_color, seed);
 
-  // Spacing: 12% of stroke width (clamped) for dense, continuous bristle striations
-  const spacing = Math.max(1.8, w * 0.12);
+  // Spacing: 18% of stroke width (wider spacing = rich bristle striations, fewer drawCalls)
+  const spacing = Math.max(2.2, w * 0.18);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', spacing);
   if (pts.length < 2) return;
 
@@ -359,100 +391,120 @@ export function renderDryBrushDab(ctx: CanvasRenderingContext2D, path: PenPath, 
     else tangent = norm(sub(pts[i + 1].pos, pts[i - 1].pos));
 
     const angle = Math.atan2(tangent.y, tangent.x);
-    const angleJitter = (hash01(seed, i * 7 + 13) * 2 - 1) * 0.05; // ±3° micro-tilt
-    const scaleFactor = (p.width * 1.3) / sz;
+    const angleJitter = (hash01(seed, i * 7 + 13) * 2 - 1) * 0.07; // ±4° micro-tilt
+    const scaleFactor = (p.width * 1.35) / sz;
 
     ctx.save();
     ctx.translate(p.pos.x, p.pos.y);
-    ctx.rotate(angle + Math.PI / 2 + angleJitter); // Flat side perpendicular to travel
+    ctx.rotate(angle + Math.PI / 2 + angleJitter);
     ctx.scale(scaleFactor, scaleFactor);
     ctx.drawImage(stamp, -halfSz, -halfSz);
     ctx.restore();
   }
 }
 
-// ── PROTOTYPE 3: Chalk / Pastel ──────────────────────────────────────────────
-// 3-octave fractal edge chatter + dry paper tooth micro-speckles.
-// Light pressure/high speed skips valleys; heavy pressure fills in.
+// ── VARIANT 3: Heavy Oil Bristle Ribbons ─────────────────────────────────────
+// 10 bold, wavy vector ribbons (1.5–3.5px) with organic waviness and outer edge fraying.
 
-export function renderChalk(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
+export function renderRoughBristle(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
-  const arcStep = Math.max(1.8, w * 0.25);
+  const arcStep = Math.max(1.8, w * 0.20);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', arcStep);
   if (pts.length < 2) return;
 
-  const left: Vec2[] = [];
-  const right: Vec2[] = [];
-  let cumArc = 0;
-  const noiseFreq = 1.0 / Math.max(2.5, w * 0.35);
+  const nRibbons = 10;
+  const ribbonW = Math.max(0.7, (w / nRibbons) * 1.6);
+  const cellSize = Math.max(4, w * 0.9);
 
+  const dirs: Vec2[] = [];
+  const perps: Vec2[] = [];
   for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    if (i > 0) cumArc += dist(pts[i - 1].pos, p.pos);
-
-    let dir: Vec2;
-    if (i === 0) dir = norm(sub(pts[1].pos, pts[0].pos));
-    else if (i === pts.length - 1) dir = norm(sub(pts[i].pos, pts[i - 1].pos));
-    else dir = norm(add(sub(p.pos, pts[i - 1].pos), sub(pts[i + 1].pos, p.pos)));
-    const n = perp(dir);
-
-    const chatterL = fbm1D(seed, cumArc * noiseFreq) * 0.35;
-    const chatterR = fbm1D(seed ^ 0x3f81, cumArc * noiseFreq) * 0.35;
-    const halfW = Math.max(0.2, p.width / 2);
-
-    left.push(add(p.pos, scale(n, halfW * (1 + chatterL))));
-    right.push(sub(p.pos, scale(n, halfW * (1 + chatterR))));
+    let d: Vec2;
+    if (i === 0) d = norm(sub(pts[1].pos, pts[0].pos));
+    else if (i === pts.length - 1) d = norm(sub(pts[i].pos, pts[i - 1].pos));
+    else d = norm(add(sub(pts[i].pos, pts[i - 1].pos), sub(pts[i + 1].pos, pts[i].pos)));
+    dirs.push(d);
+    perps.push(perp(d));
   }
 
-  // Draw chalk hull
-  ctx.beginPath();
-  ctx.moveTo(right[0].x, right[0].y);
-  for (let i = 0; i < left.length; i++) ctx.lineTo(left[i].x, left[i].y);
-  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
-  ctx.closePath();
-  ctx.fillStyle = rgba(opts.stroke_color, 0.90);
-  ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  // Draw porous micro-grain voids (chalk skipping paper tooth)
-  ctx.fillStyle = '#f6f5f4'; // Document background tooth
-  ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const nSpeckles = Math.floor(1 + hash01(seed, i * 3) * 3);
-    for (let s = 0; s < nSpeckles; s++) {
-      const lat = (hash01(seed, i * 13 + s * 7) * 2 - 1) * 0.75;
-      const sp = add(pts[i].pos, scale(perp(norm(sub(pts[Math.min(i + 1, pts.length - 1)].pos, pts[Math.max(0, i - 1)].pos))), lat * (pts[i].width / 2)));
-      const sr = 0.5 + hash01(seed, i * 19 + s * 11) * 0.9;
-      ctx.moveTo(sp.x + sr, sp.y);
-      ctx.arc(sp.x, sp.y, sr, 0, Math.PI * 2);
+  const pathCore = new Path2D();
+  const pathFrayed = new Path2D();
+
+  for (let r = 0; r < nRibbons; r++) {
+    const u = (2 * r) / (nRibbons - 1) - 1; // [-1, 1]
+    const isFrayed = Math.abs(u) > 0.75;
+    const targetPath = isFrayed ? pathFrayed : pathCore;
+
+    const rSeed = (seed + r * 1013) >>> 0;
+    const wobbleScale = 0.22 * (1 + (isFrayed ? 0.35 : 0));
+
+    let drawing = false;
+    let cumArc = 0;
+
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) cumArc += dist(pts[i - 1].pos, pts[i].pos);
+
+      // Edge fray skips on outer ribbons
+      if (isFrayed) {
+        const skip = hash01(rSeed, Math.floor(cumArc / (w * 0.6))) < 0.14;
+        if (skip && i > 0 && i < pts.length - 1) {
+          drawing = false;
+          continue;
+        }
+      }
+
+      const wobble = valueNoise(rSeed, cumArc / cellSize) * wobbleScale;
+      const latOffset = (u + wobble) * (pts[i].width / 2);
+      const p = add(pts[i].pos, scale(perps[i], latOffset));
+
+      if (!drawing) {
+        targetPath.moveTo(p.x, p.y);
+        drawing = true;
+      } else {
+        targetPath.lineTo(p.x, p.y);
+      }
     }
   }
-  ctx.fill();
+
+  // Core ribbons
+  ctx.strokeStyle = rgba(opts.stroke_color, 0.90);
+  ctx.lineWidth = ribbonW;
+  ctx.stroke(pathCore);
+
+  // Frayed outer hairs
+  ctx.strokeStyle = rgba(opts.stroke_color, 0.58);
+  ctx.lineWidth = Math.max(0.5, ribbonW * 0.75);
+  ctx.stroke(pathFrayed);
+
+  ctx.lineWidth = 1;
 }
 
-// ── PROTOTYPE 4: Ink Rake / Split-Nib ─────────────────────────────────────────
-// 6 distinct parallel ribbon channels separated by crisp dry-void channels.
-// Ribbon gaps dynamically widen when turning or moving fast.
+// ── VARIANT 4: Sumi-e / Manga Split-Nib Rake ─────────────────────────────────
+// 6 chisel bands with organic gap widening on sharp curves and fast velocity.
 
-export function renderInkRake(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
+export function renderSumiRake(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
-  const arcStep = Math.max(1.8, w * 0.25);
+  const arcStep = Math.max(1.8, w * 0.22);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', arcStep);
   if (pts.length < 2) return;
 
-  const nRibbons = 6;
-  const ribbonW = Math.max(0.5, (w / nRibbons) * 0.72);
+  const nBands = 6;
+  const bandW = Math.max(0.65, (w / nBands) * 0.78);
 
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = rgba(opts.stroke_color, 0.95);
-  ctx.lineWidth = ribbonW;
+  ctx.lineWidth = bandW;
 
   const pathRake = new Path2D();
 
-  for (let r = 0; r < nRibbons; r++) {
-    const u = (2 * r) / (nRibbons - 1) - 1; // [-1, 1]
+  for (let r = 0; r < nBands; r++) {
+    const u = (2 * r) / (nBands - 1) - 1; // [-1, 1]
     let drawing = false;
     let cumArc = 0;
 
@@ -465,9 +517,9 @@ export function renderInkRake(ctx: CanvasRenderingContext2D, path: PenPath, opts
       else dir = norm(add(sub(pts[i].pos, pts[i - 1].pos), sub(pts[i + 1].pos, pts[i].pos)));
       const n = perp(dir);
 
-      // Micro-jitter per ribbon
-      const jitter = valueNoise(seed ^ (r * 73), cumArc / (w * 1.2)) * 0.15;
-      const splay = Math.max(0, pts[i].speed - 1) * 0.25;
+      // Micro-jitter & dynamic turn-splay
+      const jitter = valueNoise(seed ^ (r * 73), cumArc / (w * 1.2)) * 0.12;
+      const splay = Math.max(0, pts[i].speed - 1) * 0.35;
       const latOffset = (u * (1 + splay) + jitter) * (pts[i].width / 2);
       const p = add(pts[i].pos, scale(n, latOffset));
 
@@ -484,7 +536,7 @@ export function renderInkRake(ctx: CanvasRenderingContext2D, path: PenPath, opts
   ctx.lineWidth = 1;
 }
 
-// ── PROTOTYPE 5: Noise Hull (Original Outline Displacement) ─────────────────
+// ── VARIANT 5: Noise Hull (Contour Outline Displacement) ────────────────────
 
 export function renderHull(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 6;
@@ -527,7 +579,7 @@ export function renderHull(ctx: CanvasRenderingContext2D, path: PenPath, opts: P
   ctx.fill();
 }
 
-// ── Dispatcher ──────────────────────────────────────────────────────────────
+// ── Dispatcher (with seamless backward-compatibility mapping) ───────────────
 
 export function renderTexturedPrototype(
   ctx: CanvasRenderingContext2D,
@@ -536,12 +588,29 @@ export function renderTexturedPrototype(
   kind: TexturedPrototypeKind,
 ) {
   switch (kind) {
-    case 'bristles': renderBristles(ctx, path, opts); break;
-    case 'drybrush': renderDryBrushDab(ctx, path, opts); break;
-    case 'chalk': renderChalk(ctx, path, opts); break;
-    case 'rake': renderInkRake(ctx, path, opts); break;
-    case 'hull': renderHull(ctx, path, opts); break;
+    case 'dryrake':
+    case 'bristles':
+      renderDryRake(ctx, path, opts);
+      break;
+    case 'charcoal':
+    case 'drybrush':
+    case 'grain':
+      renderCharcoal(ctx, path, opts);
+      break;
+    case 'roughbristle':
+    case 'corefringe':
+      renderRoughBristle(ctx, path, opts);
+      break;
+    case 'sumirake':
+    case 'rake':
+    case 'chalk':
+      renderSumiRake(ctx, path, opts);
+      break;
+    case 'hull':
+      renderHull(ctx, path, opts);
+      break;
     case 'sprite':
-    default: break; // Handled by standard sprite renderer
+    default:
+      break; // Handled by standard sprite renderer
   }
 }

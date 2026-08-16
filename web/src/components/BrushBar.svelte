@@ -158,10 +158,10 @@
             <div class="cfg-title">Textured Brush Style</div>
             <select class="cfg-select" value={cfg.texturedPrototype}
               onchange={e => brushStore.setState({ texturedPrototype: (e.target as HTMLSelectElement).value as BrushConfig['texturedPrototype'] })}>
-              <option value="bristles">Flat Bristle (Filbert Oil)</option>
-              <option value="drybrush">Dry Brush / Charcoal</option>
-              <option value="chalk">Chalk / Pastel (Rough Paper)</option>
-              <option value="rake">Ink Rake / Split-Nib</option>
+              <option value="dryrake">Artistic Dry Rake (Filbert Oil)</option>
+              <option value="charcoal">Chunky Charcoal / Dry Chisel</option>
+              <option value="roughbristle">Heavy Oil Bristles</option>
+              <option value="sumirake">Sumi / Manga Split-Nib</option>
               <option value="hull">Noise Hull (Contour)</option>
               <option value="sprite">Legacy Sprite Dots</option>
             </select>
