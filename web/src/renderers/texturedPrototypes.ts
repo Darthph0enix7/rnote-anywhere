@@ -1,6 +1,7 @@
 // Prototype alternative renderers for the textured brush.
 // High-performance, artistic, organic painting engines.
-// Strictly deterministic per (seed, geometry) with zero-jitter absolute arc-length sampling.
+// Strictly deterministic per (seed, geometry) with zero-jitter absolute arc-length sampling
+// and true Filbert Round Dome vs Flat Chisel Straight Line Caps.
 
 import type { PenPath, PressureCurve, LineCap } from '@/types/rnote';
 import type { Vec2 } from '@/utils/geometry';
@@ -10,7 +11,7 @@ import type { Vec2 } from '@/utils/geometry';
 export type TexturedPrototypeKind =
   | 'dryrake'      // Artistic Dry Rake (Filbert Oil Hybrid — 14 chunky tufts with dry chatter)
   | 'charcoal'     // Chunky Charcoal / Dry Chisel (tangent-aligned bold bristle clump stamp)
-  | 'roughbristle' // Heavy Oil Bristles (14 bold wavy ribbons with smooth parabolic gradient)
+  | 'roughbristle' // Heavy Oil Bristles (14 bold wavy ribbons with smooth gradient & filbert caps)
   | 'sumirake'     // Sumi-e / Manga Split-Nib Rake (chisel ribbons with dynamic curve splay)
   | 'hull'         // Noise Hull (contour displacement)
   | 'sprite'       // Legacy sprite dots
@@ -78,8 +79,6 @@ function rgba(c: { r: number; g: number; b: number; a: number }, alphaScale = 1)
 }
 
 // ── Absolute Arc-Length Resampling (Zero-Jitter Invariant) ──────────────────
-// Samples strictly at fixed absolute intervals: s = 0, step, 2*step, 3*step...
-// Historical sample positions 0..k NEVER shift or recalculate as the stroke grows.
 
 export function prepareSamples(
   path: PenPath,
@@ -214,34 +213,42 @@ export function prepareSamples(
   return out;
 }
 
+// ── Filbert Round Dome vs Flat Chisel Cap Helper ─────────────────────────────
+
+function filbertDomeOffset(u: number, w: number, totalArc: number, isStraight: boolean): number {
+  if (isStraight) return 0;
+  const effectiveDepth = Math.min(w * 0.5, totalArc / 2.2);
+  return (1 - Math.sqrt(Math.max(0, 1 - u * u))) * effectiveDepth;
+}
+
 // ── VARIANT 1: Artistic Dry Rake (Filbert Oil Hybrid) ───────────────────────
-// Recommended Flagship: 14 chunky bristle tufts in 5 organic bundles.
-// Natural convex filbert profile + dynamic dry-brush chatter skips on fast moves.
-// Batched into 2 Path2D strokes (< 0.12ms). 100% vector, zero blur, zero jitter.
 
 export function renderDryRake(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
+  const isStraight = opts.line_cap === 'straight';
   const arcStep = Math.max(1.8, w * 0.18);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', arcStep);
   if (pts.length < 2) return;
 
-  // 14 chunky tufts distributed in 5 organic clusters across [-1, 1]
-  // (Not evenly-spaced mathematical slits; grouped into natural bristle bundles)
+  const cumArcs: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cumArcs.push(cumArcs[i - 1] + dist(pts[i - 1].pos, pts[i].pos));
+  }
+  const totalArc = cumArcs[cumArcs.length - 1];
+
   const tuftOffsets = [
-    -0.92, -0.78, -0.62,           // Left outer clump
-    -0.40, -0.22,                  // Left-mid bundle
-    -0.08, 0.05, 0.14,             // Dense center spine
-    0.32, 0.48,                    // Right-mid bundle
-    0.68, 0.82, 0.94,              // Right outer clump
-    0.0,                           // Heavy center core
+    -0.92, -0.78, -0.62,
+    -0.40, -0.22,
+    -0.08, 0.05, 0.14,
+    0.32, 0.48,
+    0.68, 0.82, 0.94,
+    0.0,
   ];
   const nTufts = tuftOffsets.length;
-
   const tuftBaseWidth = Math.max(0.6, (w / nTufts) * 1.85);
   const dryCellSize = Math.max(4, w * 0.45);
 
-  // Precalculate directions & normals
   const dirs: Vec2[] = [];
   const perps: Vec2[] = [];
   for (let i = 0; i < pts.length; i++) {
@@ -253,7 +260,7 @@ export function renderDryRake(ctx: CanvasRenderingContext2D, path: PenPath, opts
     perps.push(perp(d));
   }
 
-  ctx.lineCap = 'round';
+  ctx.lineCap = isStraight ? 'butt' : 'round';
   ctx.lineJoin = 'round';
 
   const pathCore = new Path2D();
@@ -264,34 +271,56 @@ export function renderDryRake(ctx: CanvasRenderingContext2D, path: PenPath, opts
     const isCore = Math.abs(u) < 0.55;
     const targetPath = isCore ? pathCore : pathOuter;
 
-    // Convex filbert curve: outer bristles trail slightly
-    const profileReach = 1 - 0.18 * u * u;
-    const tuftSeed = (seed + b * 2654435761) >>> 0;
+    const dome = filbertDomeOffset(u, w, totalArc, isStraight);
+    const sStart = dome;
+    const sEnd = Math.max(sStart + 0.1, totalArc - dome);
 
+    const tuftSeed = (seed + b * 2654435761) >>> 0;
     let drawing = false;
-    let cumArc = 0;
 
     for (let i = 0; i < pts.length; i++) {
-      if (i > 0) cumArc += dist(pts[i - 1].pos, pts[i].pos);
+      const s = cumArcs[i];
+      if (s < sStart && i < pts.length - 1) continue;
+      if (s > sEnd && drawing) {
+        // Interpolate end point at exact sEnd
+        const prevS = i > 0 ? cumArcs[i - 1] : 0;
+        const t = s > prevS ? (sEnd - prevS) / (s - prevS) : 0;
+        const pInterp = add(pts[i - 1].pos, scale(sub(pts[i].pos, pts[i - 1].pos), t));
+        const perpInterp = norm(add(perps[i - 1], scale(sub(perps[i], perps[i - 1]), t)));
+        const wInterp = lerp(pts[i - 1].width, pts[i].width, t);
+        const pt = add(pInterp, scale(perpInterp, u * (wInterp / 2)));
+        targetPath.lineTo(pt.x, pt.y);
+        break;
+      }
 
-      // Dry-brush skip chatter: fast strokes or outer bristles skip paper valleys
+      // Dry-brush skip chatter
       const speedDry = Math.max(0, pts[i].speed - 0.85) * 0.32;
-      const dryNoise = hash01(tuftSeed, Math.floor(cumArc / dryCellSize));
+      const dryNoise = hash01(tuftSeed, Math.floor(s / dryCellSize));
       const isDry = dryNoise < (0.05 + speedDry + Math.abs(u) * 0.10);
 
-      if (isDry && i > 0 && i < pts.length - 1) {
+      if (isDry && i > 0 && i < pts.length - 1 && s > sStart + 2 && s < sEnd - 2) {
         drawing = false;
         continue;
       }
 
-      // Gentle organic bristle waviness (not chaotic spikes)
-      const wobble = valueNoise(tuftSeed, cumArc / (w * 1.4)) * 0.18 * (1 - Math.abs(u) * 0.2);
-      const halfW = (pts[i].width / 2) * profileReach;
+      const wobble = valueNoise(tuftSeed, s / (w * 1.4)) * 0.18 * (1 - Math.abs(u) * 0.2);
+      const halfW = (pts[i].width / 2);
       const latOffset = (u + wobble) * halfW;
       const p = add(pts[i].pos, scale(perps[i], latOffset));
 
       if (!drawing) {
-        targetPath.moveTo(p.x, p.y);
+        // If starting after sStart, interpolate exact start point
+        if (i > 0 && cumArcs[i - 1] < sStart && s >= sStart) {
+          const prevS = cumArcs[i - 1];
+          const t = s > prevS ? (sStart - prevS) / (s - prevS) : 0;
+          const pInterp = add(pts[i - 1].pos, scale(sub(pts[i].pos, pts[i - 1].pos), t));
+          const perpInterp = norm(add(perps[i - 1], scale(sub(perps[i], perps[i - 1]), t)));
+          const wInterp = lerp(pts[i - 1].width, pts[i].width, t);
+          const pt = add(pInterp, scale(perpInterp, u * (wInterp / 2)));
+          targetPath.moveTo(pt.x, pt.y);
+        } else {
+          targetPath.moveTo(p.x, p.y);
+        }
         drawing = true;
       } else {
         targetPath.lineTo(p.x, p.y);
@@ -313,8 +342,6 @@ export function renderDryRake(ctx: CanvasRenderingContext2D, path: PenPath, opts
 }
 
 // ── VARIANT 2: Chunky Charcoal / Dry Chisel ──────────────────────────────────
-// Tangent-aligned dab stamp with 14 bold bristle clumps (3–8px) & deep tooth voids.
-// No micro-thin laser slits. GPU drawImage (< 0.08ms).
 
 const tipStampCache = new Map<string, HTMLCanvasElement>();
 const MAX_STAMP_CACHE = 64;
@@ -339,28 +366,26 @@ function getOrCreateCharcoalStamp(color: { r: number; g: number; b: number; a: n
   const cy = sz / 2;
   const baseR = sz * 0.44;
 
-  // 14 chunky bristle clumps (3–8px wide), not micro-slits
   const nClumps = 14;
   sctx.fillStyle = rgba(color, 0.96);
 
   for (let c = 0; c < nClumps; c++) {
-    const u = (2 * c) / (nClumps - 1) - 1; // [-1, 1] lateral
+    const u = (2 * c) / (nClumps - 1) - 1;
     const jitter = (hash01(seed, c * 5 + 1) * 2 - 1) * 0.12;
     const fx = cx + (u + jitter) * baseR;
     const clumpH = (0.35 + 0.65 * (1 - 0.25 * u * u)) * sz * 0.55;
-    const clumpW = 3.5 + hash01(seed, c * 7 + 2) * 5.5; // Bold 3.5–9px clumps
+    const clumpW = 3.5 + hash01(seed, c * 7 + 2) * 5.5;
     const fy = cy - clumpH / 2 + (hash01(seed, c * 11 + 3) * 2 - 1) * 4;
 
     sctx.fillStyle = rgba(color, 0.65 + 0.35 * hash01(seed, c * 13 + 4));
     sctx.fillRect(fx - clumpW / 2, fy, clumpW, clumpH);
   }
 
-  // Deep, crisp paper-tooth micro-voids (punch out grain fissures)
   sctx.globalCompositeOperation = 'destination-out';
   for (let v = 0; v < 22; v++) {
     const vx = cx + (hash01(seed, v * 17 + 101) * 2 - 1) * baseR * 0.85;
     const vy = cy + (hash01(seed, v * 19 + 103) * 2 - 1) * (baseR * 0.35);
-    const vr = 2.0 + hash01(seed, v * 23 + 107) * 3.5; // Chunky 2–5.5px voids
+    const vr = 2.0 + hash01(seed, v * 23 + 107) * 3.5;
     sctx.beginPath();
     sctx.arc(vx, vy, vr, 0, Math.PI * 2);
     sctx.fill();
@@ -376,7 +401,6 @@ export function renderCharcoal(ctx: CanvasRenderingContext2D, path: PenPath, opt
   const seed = opts.seed ?? 12345;
   const stamp = getOrCreateCharcoalStamp(opts.stroke_color, seed);
 
-  // Spacing: 18% of stroke width (wider spacing = rich bristle striations, fewer drawCalls)
   const spacing = Math.max(2.2, w * 0.18);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', spacing);
   if (pts.length < 2) return;
@@ -392,7 +416,7 @@ export function renderCharcoal(ctx: CanvasRenderingContext2D, path: PenPath, opt
     else tangent = norm(sub(pts[i + 1].pos, pts[i - 1].pos));
 
     const angle = Math.atan2(tangent.y, tangent.x);
-    const angleJitter = (hash01(seed, i * 7 + 13) * 2 - 1) * 0.07; // ±4° micro-tilt
+    const angleJitter = (hash01(seed, i * 7 + 13) * 2 - 1) * 0.07;
     const scaleFactor = (p.width * 1.35) / sz;
 
     ctx.save();
@@ -404,16 +428,23 @@ export function renderCharcoal(ctx: CanvasRenderingContext2D, path: PenPath, opt
   }
 }
 
-// ── VARIANT 3: Heavy Oil Bristle Ribbons ─────────────────────────────────────
-// 14 bold, wavy vector ribbons with smooth parabolic opacity gradient (0.95 -> 0.86 -> 0.78)
-// and user-configurable line caps (round vs butt). Zero jitter absolute arc-length sampling.
+// ── VARIANT 3: Heavy Oil Bristle Ribbons (Winning Flagship Engine) ───────────
+// 14 bold vector ribbons with smooth parabolic gradient (0.95 -> 0.86 -> 0.78),
+// zero-jitter absolute arc-length sampling, and Filbert Dome vs Flat Chisel Caps.
 
 export function renderRoughBristle(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
+  const isStraight = opts.line_cap === 'straight';
   const arcStep = Math.max(1.8, w * 0.20);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', arcStep);
   if (pts.length < 2) return;
+
+  const cumArcs: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cumArcs.push(cumArcs[i - 1] + dist(pts[i - 1].pos, pts[i].pos));
+  }
+  const totalArc = cumArcs[cumArcs.length - 1];
 
   const nRibbons = 14;
   const cellSize = Math.max(4, w * 0.9);
@@ -429,7 +460,7 @@ export function renderRoughBristle(ctx: CanvasRenderingContext2D, path: PenPath,
     perps.push(perp(d));
   }
 
-  ctx.lineCap = opts.line_cap === 'straight' ? 'butt' : 'round';
+  ctx.lineCap = isStraight ? 'butt' : 'round';
   ctx.lineJoin = 'round';
 
   const pathCore = new Path2D();
@@ -443,7 +474,11 @@ export function renderRoughBristle(ctx: CanvasRenderingContext2D, path: PenPath,
     const u = Math.max(-1, Math.min(1, rawU + uJitter));
     const absU = Math.abs(u);
 
-    // 3 subtle parabolic gradient tiers: Core (<0.35), Mid (0.35-0.70), Outer (>=0.70)
+    // Filbert dome offsets along arc-length
+    const dome = filbertDomeOffset(u, w, totalArc, isStraight);
+    const sStart = dome;
+    const sEnd = Math.max(sStart + 0.1, totalArc - dome);
+
     let targetPath: Path2D;
     let isOuter = false;
     if (absU < 0.35) {
@@ -456,28 +491,50 @@ export function renderRoughBristle(ctx: CanvasRenderingContext2D, path: PenPath,
     }
 
     const wobbleScale = 0.20 * (1 + (isOuter ? 0.30 : 0));
-
     let drawing = false;
-    let cumArc = 0;
 
     for (let i = 0; i < pts.length; i++) {
-      if (i > 0) cumArc += dist(pts[i - 1].pos, pts[i].pos);
+      const s = cumArcs[i];
+      if (s < sStart && i < pts.length - 1) continue;
+
+      if (s > sEnd && drawing) {
+        // Interpolate end point at exact sEnd
+        const prevS = i > 0 ? cumArcs[i - 1] : 0;
+        const t = s > prevS ? (sEnd - prevS) / (s - prevS) : 0;
+        const pInterp = add(pts[i - 1].pos, scale(sub(pts[i].pos, pts[i - 1].pos), t));
+        const perpInterp = norm(add(perps[i - 1], scale(sub(perps[i], perps[i - 1]), t)));
+        const wInterp = lerp(pts[i - 1].width, pts[i].width, t);
+        const pt = add(pInterp, scale(perpInterp, u * (wInterp / 2)));
+        targetPath.lineTo(pt.x, pt.y);
+        break;
+      }
 
       // Organic edge fray skips on outer ribbons
       if (isOuter) {
-        const skip = hash01(rSeed, Math.floor(cumArc / (w * 0.6))) < 0.12;
-        if (skip && i > 0 && i < pts.length - 1) {
+        const skip = hash01(rSeed, Math.floor(s / (w * 0.6))) < 0.12;
+        if (skip && i > 0 && i < pts.length - 1 && s > sStart + 2 && s < sEnd - 2) {
           drawing = false;
           continue;
         }
       }
 
-      const wobble = valueNoise(rSeed, cumArc / cellSize) * wobbleScale;
+      const wobble = valueNoise(rSeed, s / cellSize) * wobbleScale;
       const latOffset = (u + wobble) * (pts[i].width / 2);
       const p = add(pts[i].pos, scale(perps[i], latOffset));
 
       if (!drawing) {
-        targetPath.moveTo(p.x, p.y);
+        // Interpolate exact start point at sStart
+        if (i > 0 && cumArcs[i - 1] < sStart && s >= sStart) {
+          const prevS = cumArcs[i - 1];
+          const t = s > prevS ? (sStart - prevS) / (s - prevS) : 0;
+          const pInterp = add(pts[i - 1].pos, scale(sub(pts[i].pos, pts[i - 1].pos), t));
+          const perpInterp = norm(add(perps[i - 1], scale(sub(perps[i], perps[i - 1]), t)));
+          const wInterp = lerp(pts[i - 1].width, pts[i].width, t);
+          const pt = add(pInterp, scale(perpInterp, u * (wInterp / 2)));
+          targetPath.moveTo(pt.x, pt.y);
+        } else {
+          targetPath.moveTo(p.x, p.y);
+        }
         drawing = true;
       } else {
         targetPath.lineTo(p.x, p.y);
@@ -506,19 +563,25 @@ export function renderRoughBristle(ctx: CanvasRenderingContext2D, path: PenPath,
 }
 
 // ── VARIANT 4: Sumi-e / Manga Split-Nib Rake ─────────────────────────────────
-// 6 chisel bands with organic gap widening on sharp curves and fast velocity.
 
 export function renderSumiRake(ctx: CanvasRenderingContext2D, path: PenPath, opts: PrototypeOpts) {
   const w = opts.stroke_width ?? 8;
   const seed = opts.seed ?? 12345;
+  const isStraight = opts.line_cap === 'straight';
   const arcStep = Math.max(1.8, w * 0.22);
   const pts = prepareSamples(path, w, opts.pressure_curve ?? 'const', arcStep);
   if (pts.length < 2) return;
 
+  const cumArcs: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cumArcs.push(cumArcs[i - 1] + dist(pts[i - 1].pos, pts[i].pos));
+  }
+  const totalArc = cumArcs[cumArcs.length - 1];
+
   const nBands = 6;
   const bandW = Math.max(0.65, (w / nBands) * 0.78);
 
-  ctx.lineCap = 'butt';
+  ctx.lineCap = isStraight ? 'butt' : 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = rgba(opts.stroke_color, 0.95);
   ctx.lineWidth = bandW;
@@ -526,12 +589,17 @@ export function renderSumiRake(ctx: CanvasRenderingContext2D, path: PenPath, opt
   const pathRake = new Path2D();
 
   for (let r = 0; r < nBands; r++) {
-    const u = (2 * r) / (nBands - 1) - 1; // [-1, 1]
+    const u = (2 * r) / (nBands - 1) - 1;
+    const dome = filbertDomeOffset(u, w, totalArc, isStraight);
+    const sStart = dome;
+    const sEnd = Math.max(sStart + 0.1, totalArc - dome);
+
     let drawing = false;
-    let cumArc = 0;
 
     for (let i = 0; i < pts.length; i++) {
-      if (i > 0) cumArc += dist(pts[i - 1].pos, pts[i].pos);
+      const s = cumArcs[i];
+      if (s < sStart && i < pts.length - 1) continue;
+      if (s > sEnd && drawing) break;
 
       let dir: Vec2;
       if (i === 0) dir = norm(sub(pts[1].pos, pts[0].pos));
@@ -539,8 +607,7 @@ export function renderSumiRake(ctx: CanvasRenderingContext2D, path: PenPath, opt
       else dir = norm(add(sub(pts[i].pos, pts[i - 1].pos), sub(pts[i + 1].pos, pts[i].pos)));
       const n = perp(dir);
 
-      // Micro-jitter & dynamic turn-splay
-      const jitter = valueNoise(seed ^ (r * 73), cumArc / (w * 1.2)) * 0.12;
+      const jitter = valueNoise(seed ^ (r * 73), s / (w * 1.2)) * 0.12;
       const splay = Math.max(0, pts[i].speed - 1) * 0.35;
       const latOffset = (u * (1 + splay) + jitter) * (pts[i].width / 2);
       const p = add(pts[i].pos, scale(n, latOffset));
@@ -601,7 +668,7 @@ export function renderHull(ctx: CanvasRenderingContext2D, path: PenPath, opts: P
   ctx.fill();
 }
 
-// ── Dispatcher (with seamless backward-compatibility mapping) ───────────────
+// ── Dispatcher ───────────────────────────────────────────────────────────────
 
 export function renderTexturedPrototype(
   ctx: CanvasRenderingContext2D,
@@ -610,6 +677,10 @@ export function renderTexturedPrototype(
   kind: TexturedPrototypeKind,
 ) {
   switch (kind) {
+    case 'roughbristle':
+    case 'corefringe':
+      renderRoughBristle(ctx, path, opts);
+      break;
     case 'dryrake':
     case 'bristles':
       renderDryRake(ctx, path, opts);
@@ -618,10 +689,6 @@ export function renderTexturedPrototype(
     case 'drybrush':
     case 'grain':
       renderCharcoal(ctx, path, opts);
-      break;
-    case 'roughbristle':
-    case 'corefringe':
-      renderRoughBristle(ctx, path, opts);
       break;
     case 'sumirake':
     case 'rake':
@@ -633,6 +700,6 @@ export function renderTexturedPrototype(
       break;
     case 'sprite':
     default:
-      break; // Handled by standard sprite renderer
+      break;
   }
 }

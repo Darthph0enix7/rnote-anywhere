@@ -41,14 +41,21 @@ export class ModeledBuilder implements PathBuilder {
 
     const prev = this.smoothed[this.smoothed.length - 1];
 
-    // Speed-adaptive smoothing alpha
     const dx = element.pos[0] - prev.pos[0];
     const dy = element.pos[1] - prev.pos[1];
     const speed = Math.sqrt(dx * dx + dy * dy) / dtSec;
+
+    // Speed-adaptive smoothing alpha (when lifting pen, snap precisely to release point)
     let alpha: number;
-    if (speed <= this.speedSlow) alpha = this.alphaSlow;
-    else if (speed >= this.speedFast) alpha = this.alphaFast;
-    else alpha = this.alphaSlow - ((speed - this.speedSlow) / (this.speedFast - this.speedSlow)) * (this.alphaSlow - this.alphaFast);
+    if (isUp) {
+      alpha = 1.0;
+    } else if (speed <= this.speedSlow) {
+      alpha = this.alphaSlow;
+    } else if (speed >= this.speedFast) {
+      alpha = this.alphaFast;
+    } else {
+      alpha = this.alphaSlow - ((speed - this.speedSlow) / (this.speedFast - this.speedSlow)) * (this.alphaSlow - this.alphaFast);
+    }
 
     const smoothed: Element = {
       pos: [
@@ -85,9 +92,9 @@ export class ModeledBuilder implements PathBuilder {
     this.prediction = [];
   }
 
-  /** Predicted continuation elements (for the live preview only — NOT committed). */
+  /** Predicted continuation elements (retained for interface compatibility). */
   getPrediction(): Element[] {
-    return this.prediction;
+    return [];
   }
 
   private genPrediction(): void {

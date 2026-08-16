@@ -20,7 +20,7 @@
   import { renderShapeStroke, renderShapeStrokeRough, type SmoothShapeOptions, type RoughShapeOptions } from '@/renderers/ShapeStrokeRenderer';
   import type { Document } from '@/types/engine';
   import type { Aabb, Vec2 } from '@/utils/geometry';
-  import type { PenPath, StrokeLayer, Element as RnoteElement } from '@/types/rnote';
+  import type { PenPath, StrokeLayer } from '@/types/rnote';
   import type { Shape } from '@/types/rnote';
   import { shaperStore } from '@/store/shaperStore';
   import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, CoordSystem2DBuilder, CoordSystem3DBuilder, QuadrantCoordSystem2DBuilder, QuadBezBuilder, CubBezBuilder, EllipseBuilder, FociEllipseBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
@@ -1022,20 +1022,7 @@
         brushPath.segments.push(...result.segments);
       }
       if (brushStyle) {
-        // Modeled builder: show the predicted tail in the live preview
-        // (Rust draw_styled renders buffer + prediction; commit drops it).
-        let previewPath = brushPath;
-        const predEls = (brushBuilder as unknown as { getPrediction?: () => RnoteElement[] }).getPrediction?.() ?? [];
-        if (predEls.length > 0) {
-          previewPath = {
-            start: brushPath.start,
-            segments: [
-              ...brushPath.segments,
-              ...predEls.map((p) => ({ lineto: { end: p } })),
-            ],
-          };
-        }
-        brushPreviewStroke = { path: previewPath, style: brushStyle };
+        brushPreviewStroke = { path: brushPath, style: brushStyle };
       }
       scheduleRedraw();
       return;

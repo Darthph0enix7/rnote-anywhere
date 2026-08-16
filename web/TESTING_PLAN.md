@@ -41,11 +41,19 @@ rotated content, etc.). Adam tests each item personally and reports how it feels
 >   redo per user mandate (our own design, diverging from Rust): **sprite-stamp renderer**
 >   (one drawImage per dot, cached soft dot sprites) + **incremental preview** (only new
 >   segments stamped per frame — O(ΔN), fixes quadratic lag on fast drawing). Commit
->   `8585a36c`, Oracle SHIP IT ×2. **Re-verify:** draw fast at density 5–10 (must stay
->   smooth), pan while drawing (must stay smooth), pause mid-stroke (stroke must stay
->   visible — canvas-clear bug fixed), dots should now be soft/round (new look — expected,
->   user-authorized divergence).
-> - **Phase status:** 1.x ✅, 2.x ✅, 3.x in progress (textured redo needs re-verify),
+>   `8585a36c`, Oracle SHIP IT ×2.
+> - **2026-08-16 — Phase 3 round 3 (Textured brush refinement & line caps locked-in):**
+>   - **Heavy Oil Bristles (`roughbristle`)** locked in as the winning flagship textured brush.
+>   - Replaced harsh 2-tier color step with a **continuous parabolic opacity gradient**
+>     ($\alpha(u) = \text{baseAlpha} \times (0.96 - 0.18u^2)$) across 14 organic bristle fibers.
+>   - **Fixed Line Caps (Filbert Dome vs Straight Chisel):**
+>     - `Rounded` (default): True filbert dome profile where outer fibers step back along
+>       the stroke in a natural convex circular arc with rounded bristle tips.
+>     - `Straight`: Clean flat chisel cut where all fibers terminate along the perpendicular cut.
+>   - **Fixed Release Snapping:** Eliminated uncommitted preview extrapolation disconnect
+>     and ensured $\alpha = 1.0$ on mouseup, eliminating any backward jump or tip truncation.
+>   - Zero-jitter absolute arc-length sampling ($s_k = k \cdot \text{arcStep}$) guaranteed.
+> - **Phase status:** 1.x ✅, 2.x ✅, 3.x ✅ (Heavy Oil Bristles locked in),
 >   4.x–10.x pending. Combinations (Part 2) pending.
 
 **How to use:**
