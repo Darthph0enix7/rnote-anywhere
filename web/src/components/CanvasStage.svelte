@@ -561,6 +561,7 @@
           density: cfg.texturedDensity,
           distribution: cfg.texturedDistribution,
           pressure_curve: curve,
+          line_cap: cfg.texturedLineCap,
           // web-only prototype renderer selector (A/B testing)
           prototype: cfg.texturedPrototype,
         },

@@ -32,6 +32,7 @@ export interface BrushConfig {
   texturedDensity: number;
   texturedDistribution: TexturedDotsDistribution;
   texturedPressureCurve: PressureCurve;
+  texturedLineCap: LineCap;
   texturedSeed: number | null;
   /** Prototype renderer selector (web-only, A/B testing the new look) */
   texturedPrototype: 'dryrake' | 'charcoal' | 'roughbristle' | 'sumirake' | 'hull' | 'sprite' | 'bristles' | 'drybrush' | 'chalk' | 'rake';
@@ -62,7 +63,8 @@ function createBrushStore() {
     texturedDensity: 5,
     texturedDistribution: 'Normal',
     texturedPressureCurve: 'linear',
-    texturedPrototype: 'dryrake',
+    texturedLineCap: 'rounded',
+    texturedPrototype: 'roughbristle',
     pressureEnabled: false,
     pressureMin: 0.2,
     pressureMax: 1.0,
@@ -94,6 +96,14 @@ export function currentPressureCurve(c: BrushConfig): PressureCurve {
     case 'marker': return c.markerPressureCurve;
     case 'solid': return c.solidPressureCurve;
     default: return c.texturedPressureCurve;
+  }
+}
+
+export function currentLineCap(c: BrushConfig): LineCap {
+  switch (c.brushStyle) {
+    case 'marker': return c.markerLineCap;
+    case 'solid': return c.solidLineCap;
+    default: return c.texturedLineCap;
   }
 }
 

@@ -9,6 +9,7 @@ import {
   renderTexturedPrototype,
   type TexturedPrototypeKind,
 } from './texturedPrototypes';
+import { brushStore, currentLineCap } from '@/store/brushStore';
 import type { PenPath } from '@/types/rnote';
 
 beforeAll(() => {
@@ -170,9 +171,16 @@ describe('Textured Prototypes - Renderers & Dispatcher', () => {
     expect(() => renderCharcoal(ctx, samplePath, sampleOpts)).not.toThrow();
   });
 
-  it('renders roughbristle variant without throwing', () => {
-    const ctx = createMockCtx();
-    expect(() => renderRoughBristle(ctx, samplePath, sampleOpts)).not.toThrow();
+  it('renders roughbristle variant with lineCap=rounded and lineCap=straight', () => {
+    const ctxRound = createMockCtx();
+    renderRoughBristle(ctxRound, samplePath, { ...sampleOpts, line_cap: 'rounded' });
+    expect(ctxRound.lineCap).toBe('round');
+    expect(ctxRound.stroke).toHaveBeenCalledTimes(3); // 3-tier Path2D batching: Outer, Mid, Core
+
+    const ctxStraight = createMockCtx();
+    renderRoughBristle(ctxStraight, samplePath, { ...sampleOpts, line_cap: 'straight' });
+    expect(ctxStraight.lineCap).toBe('butt');
+    expect(ctxStraight.stroke).toHaveBeenCalledTimes(3);
   });
 
   it('renders sumirake variant without throwing', () => {
@@ -205,5 +213,16 @@ describe('Textured Prototypes - Renderers & Dispatcher', () => {
     for (const kind of kinds) {
       expect(() => renderTexturedPrototype(ctx, samplePath, sampleOpts, kind)).not.toThrow();
     }
+  });
+
+  it('verifies brushStore textured defaults and lineCap helper', () => {
+    const state = brushStore.getState();
+    expect(state.texturedPrototype).toBe('roughbristle');
+    expect(state.texturedLineCap).toBe('rounded');
+
+    expect(currentLineCap({ ...state, brushStyle: 'marker' })).toBe('rounded');
+    expect(currentLineCap({ ...state, brushStyle: 'solid' })).toBe('rounded');
+    expect(currentLineCap({ ...state, brushStyle: 'textured' })).toBe('rounded');
+    expect(currentLineCap({ ...state, brushStyle: 'textured', texturedLineCap: 'straight' })).toBe('straight');
   });
 });

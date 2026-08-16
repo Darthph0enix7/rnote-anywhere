@@ -7,7 +7,7 @@
 //   3. Build a closed contour (left edge → caps → right edge reversed)
 //   4. Fill with stroke_color
 
-import type { PenPath, Segment, Element, PressureCurve } from '@/types/rnote';
+import type { PenPath, Segment, Element, PressureCurve, LineCap } from '@/types/rnote';
 import type { Vec2 } from '@/utils/geometry';
 import { lerp, applyPressureCurve } from '@/engine/builders/common';
 import { renderTexturedPrototype, type TexturedPrototypeKind } from '@/renderers/texturedPrototypes';
@@ -496,6 +496,7 @@ export interface BrushStrokeData {
       density?: number;
       distribution?: string;
       pressure_curve?: PressureCurve;
+      line_cap?: LineCap;
     };
   };
   [key: string]: unknown;
@@ -586,6 +587,7 @@ export function renderBrushStroke(
       density: texturedOpts.density,
       distribution: texturedOpts.distribution,
       pressure_curve: texturedOpts.pressure_curve,
+      line_cap: texturedOpts.line_cap,
     };
     // Prototype selector: 'sprite' = the current dot-sprite renderer;
     // anything else dispatches to the A/B prototype renderers.

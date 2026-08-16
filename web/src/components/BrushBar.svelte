@@ -10,12 +10,15 @@
   function setBuilder(b: BuilderType) { brushStore.setState({ builderType: b }); }
 
   function lineCapFor(c: BrushConfig): LineCap {
-    return c.brushStyle === 'marker' ? c.markerLineCap : c.solidLineCap;
+    if (c.brushStyle === 'marker') return c.markerLineCap;
+    if (c.brushStyle === 'solid') return c.solidLineCap;
+    return c.texturedLineCap;
   }
 
   function setLineCap(cap: LineCap) {
     if (cfg.brushStyle === 'marker') brushStore.setState({ markerLineCap: cap });
-    else brushStore.setState({ solidLineCap: cap });
+    else if (cfg.brushStyle === 'solid') brushStore.setState({ solidLineCap: cap });
+    else brushStore.setState({ texturedLineCap: cap });
   }
 
   function setWidth(w: number) {
@@ -158,13 +161,23 @@
             <div class="cfg-title">Textured Brush Style</div>
             <select class="cfg-select" value={cfg.texturedPrototype}
               onchange={e => brushStore.setState({ texturedPrototype: (e.target as HTMLSelectElement).value as BrushConfig['texturedPrototype'] })}>
+              <option value="roughbristle">Heavy Oil Bristles</option>
               <option value="dryrake">Artistic Dry Rake (Filbert Oil)</option>
               <option value="charcoal">Chunky Charcoal / Dry Chisel</option>
-              <option value="roughbristle">Heavy Oil Bristles</option>
               <option value="sumirake">Sumi / Manga Split-Nib</option>
               <option value="hull">Noise Hull (Contour)</option>
               <option value="sprite">Legacy Sprite Dots</option>
             </select>
+          </div>
+          <div class="cfg-section">
+            <div class="cfg-title">Line Cap</div>
+            <div class="cfg-row">
+              {#each (['rounded', 'straight'] as LineCap[]) as cap}
+                <button class="cfg-toggle" class:active={lineCapFor(cfg) === cap} onclick={() => setLineCap(cap)}>
+                  {cap === 'rounded' ? 'Rounded' : 'Straight'}
+                </button>
+              {/each}
+            </div>
           </div>
           <div class="cfg-section">
             <div class="cfg-title">Density (dots/10×10)</div>
