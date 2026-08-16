@@ -33,6 +33,8 @@ export interface BrushConfig {
   texturedDistribution: TexturedDotsDistribution;
   texturedPressureCurve: PressureCurve;
   texturedSeed: number | null;
+  /** Prototype renderer selector (web-only, A/B testing the new look) */
+  texturedPrototype: 'sprite' | 'hull' | 'bristles' | 'corefringe' | 'grain';
 }
 
 export const WIDTH_MIN = 0.1;
@@ -60,6 +62,7 @@ function createBrushStore() {
     texturedDensity: 5,
     texturedDistribution: 'Normal',
     texturedPressureCurve: 'linear',
+    texturedPrototype: 'sprite',
     pressureEnabled: false,
     pressureMin: 0.2,
     pressureMax: 1.0,

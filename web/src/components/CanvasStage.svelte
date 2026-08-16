@@ -194,8 +194,12 @@
         // Accumulate dots for the in-progress textured stroke into an
         // offscreen canvas: only NEW segments are stamped per frame.
         // Camera-baked: if pan/zoom changed mid-stroke, clear + replay all.
+        // Only the sprite renderer uses incremental stamping; the prototype
+        // renderers redraw the full path cheaply (single fill / few strokes).
         const texturedOpts = brushStyle?.textured;
-        if (texturedOpts && brushPath && !isMarkerLayer) {
+        const protoKind = (texturedOpts as unknown as { prototype?: string } | undefined)?.prototype ?? 'sprite';
+        const useIncremental = protoKind === 'sprite';
+        if (texturedOpts && brushPath && !isMarkerLayer && useIncremental) {
           if (!texturePreviewCanvas) {
             texturePreviewCanvas = document.createElement('canvas');
             texturePreviewCtx = texturePreviewCanvas.getContext('2d');
@@ -248,8 +252,9 @@
 
         if (!isMarkerLayer) {
           const allowFast = brushPath && brushStyle && brushStyle.smooth && (brushStyle.smooth.pressure_curve === 'const' || !brushHasPressure);
-          if (brushStyle?.textured && texturePreviewCanvas) {
-            // Textured: blit the incrementally-accumulated dot canvas
+          const protoKind2 = (brushStyle?.textured as unknown as { prototype?: string } | undefined)?.prototype ?? 'sprite';
+          if (brushStyle?.textured && protoKind2 === 'sprite' && texturePreviewCanvas) {
+            // Textured (sprite): blit the incrementally-accumulated dot canvas
             ctx.drawImage(texturePreviewCanvas, 0, 0);
           } else if (!allowFast) {
             ctx.save();
@@ -556,6 +561,8 @@
           density: cfg.texturedDensity,
           distribution: cfg.texturedDistribution,
           pressure_curve: curve,
+          // web-only prototype renderer selector (A/B testing)
+          prototype: cfg.texturedPrototype,
         },
       };
     } else {
@@ -1382,6 +1389,16 @@
     const unsubDoc = documentStore.subscribe(() => { staticDirty = true; scheduleRedraw(); });
     const unsubCam = cameraStore.subscribe(() => { staticDirty = true; scheduleRedraw(); });
     const unsubSel = selectionStore.subscribe(() => scheduleRedraw());
+    // Re-render committed strokes when the textured prototype renderer changes
+    // (A/B testing: switch renderer → all textured strokes redraw in the new style)
+    let lastProto = brushStore.getState().texturedPrototype;
+    const unsubBrush = brushStore.subscribe((s) => {
+      if (s.texturedPrototype !== lastProto) {
+        lastProto = s.texturedPrototype;
+        staticDirty = true;
+        scheduleRedraw();
+      }
+    });
     const unsubTool = toolStore.subscribe((s) => {
       if (s.current !== 'eraser') {
         eraserActive = false;
@@ -1405,7 +1422,7 @@
       staticDirty = true;
       scheduleRedraw();
     });
-    return () => { window.removeEventListener('resize', handleResize); cancelAnimationFrame(animFrameId); unsubDoc(); unsubCam(); unsubSel(); unsubTool(); };
+    return () => { window.removeEventListener('resize', handleResize); cancelAnimationFrame(animFrameId); unsubDoc(); unsubCam(); unsubSel(); unsubTool(); unsubBrush(); };
   });
 </script>
 

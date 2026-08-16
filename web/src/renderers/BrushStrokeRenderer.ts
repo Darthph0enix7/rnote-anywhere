@@ -10,6 +10,7 @@
 import type { PenPath, Segment, Element, PressureCurve } from '@/types/rnote';
 import type { Vec2 } from '@/utils/geometry';
 import { lerp, applyPressureCurve } from '@/engine/builders/common';
+import { renderTexturedPrototype, type TexturedPrototypeKind } from '@/renderers/texturedPrototypes';
 import rough from 'roughjs';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -578,14 +579,22 @@ export function renderBrushStroke(
   const texturedOpts = data.style.textured;
   if (texturedOpts) {
     if (!texturedOpts.stroke_color || !isVisibleColor(texturedOpts.stroke_color)) return;
-    drawTexturedPath(ctx, data.path, {
+    const opts = {
       stroke_width: texturedOpts.stroke_width ?? 6,
       stroke_color: texturedOpts.stroke_color,
       seed: texturedOpts.seed,
       density: texturedOpts.density,
       distribution: texturedOpts.distribution,
       pressure_curve: texturedOpts.pressure_curve,
-    });
+    };
+    // Prototype selector: 'sprite' = the current dot-sprite renderer;
+    // anything else dispatches to the A/B prototype renderers.
+    const kind = (texturedOpts as unknown as { prototype?: string }).prototype;
+    if (kind && kind !== 'sprite') {
+      renderTexturedPrototype(ctx, data.path, opts, kind as TexturedPrototypeKind);
+      return;
+    }
+    drawTexturedPath(ctx, data.path, opts);
     return;
   }
 }

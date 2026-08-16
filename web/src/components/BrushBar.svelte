@@ -155,6 +155,17 @@
 
         {#if cfg.brushStyle === 'textured'}
           <div class="cfg-section">
+            <div class="cfg-title">Prototype renderer (A/B)</div>
+            <select class="cfg-select" value={cfg.texturedPrototype}
+              onchange={e => brushStore.setState({ texturedPrototype: (e.target as HTMLSelectElement).value as BrushConfig['texturedPrototype'] })}>
+              <option value="sprite">Sprite dots (current)</option>
+              <option value="hull">A — Noise hull</option>
+              <option value="bristles">B — Bristles</option>
+              <option value="corefringe">C — Core + fringe</option>
+              <option value="grain">D — Grain hull</option>
+            </select>
+          </div>
+          <div class="cfg-section">
             <div class="cfg-title">Density (dots/10×10)</div>
             <input type="number" class="cfg-num" value={cfg.texturedDensity} step="0.1" min={DENSITY_MIN} max={DENSITY_MAX}
               oninput={e => setDensity(parseFloat((e.target as HTMLInputElement).value))} />
