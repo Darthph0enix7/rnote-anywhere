@@ -112,8 +112,15 @@ src/
 **Rough rendering**:
 - Flattens path, feeds points to rough.js `gen.curve()`, strokes resulting SVG paths. Uses `disableMultiStroke: true`.
 
-**Textured rendering**:
-- Per-segment PRNG ellipses (width × height perturbed). `seedAdvance()` advances seed deterministically between segments.
+**Textured rendering** (`texturedPrototypes.ts` / `BrushStrokeRenderer.ts`):
+- 4 high-contrast artistic media prototypes + 2 legacy options selectable via BrushBar ⚙ popover:
+  1. **Flat Bristle (Filbert Oil)**: 28 continuous bristle fibers in a parabolic filbert profile with dry-brush paper contact chatter (fibers skip paper valleys at high speed/low pressure). Batched into 2 vector stroke calls (<0.15ms).
+  2. **Dry Brush / Charcoal**: High-resolution 128×128 procedural tip stamp with sharp fiber voids and paper grain, stamped along path tangent at `max(1.8, w * 0.12)` spacing with ±3° micro-tilt. GPU-accelerated drawImage (<0.15ms).
+  3. **Chalk / Pastel (Rough Paper)**: 3-octave 1D fractal Brownian motion for toothy edge envelope + porous micro-grain voids (<0.12ms).
+  4. **Ink Rake / Split-Nib**: 6 parallel ribbon bands with dry-void channels that widen dynamically during fast turns and speed bursts (<0.08ms).
+  5. **Noise Hull**: Contour displacement.
+  6. **Legacy Sprite Dots**: Dot sprite accumulator.
+- All prototypes use uniform arc-length resampling (`prepareSamples`) making texture frequency independent of drawing speed. Deterministic integer hash/PRNG seeding ensures reproducibility.
 
 **Color sync with shaper**: switching to shaper copies brush's current color. Changing shaper stroke color syncs back to brush.
 

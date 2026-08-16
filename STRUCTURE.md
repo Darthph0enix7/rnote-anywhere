@@ -23,6 +23,7 @@ rnote/
 │   ├── CONTEXT.md              # Complete behavioral + technical doc (v2.2 Shaper)
 │   ├── CODE_GUIDE.md           # Web code style guide
 │   ├── CAMERA.md               # Camera transform notes
+│   ├── TESTING_PLAN.md         # Manual test plan: UI map, phase tests, combination matrix
 │   └── SPEC.md                 # Port spec
 ├── docs/                       # Rust internals docs (read alongside the code)
 │   ├── file-format.md          # .rnote container, JSON schema, migrations
@@ -90,7 +91,7 @@ rnote/
 
 **`web/`** (browser port):
 - Purpose: Client-side viewer/editor for `.rnote` files; mirrors the engine's data model.
-- Contains: `src/types/` (schema mirror), `src/engine/` (pure logic), `src/store/` (Zustand), `src/renderers/` (Canvas2D), `src/formats/rnote/` (decompress/parse/migrate/save), `src/components/` (Svelte).
+- Contains: `src/types/` (schema mirror), `src/engine/` (pure logic), `src/store/` (Zustand), `src/renderers/` (Canvas2D), `src/formats/rnote/` (decompress/parse/save), `src/components/` (Svelte).
 - Key files: `src/components/CanvasStage.svelte` (gestures + previews, the largest component), `src/store/documentStore.ts` (load/CRUD/undo), `src/renderers/Renderer.ts` (render orchestration), `src/formats/rnote/parse.ts` (format layout handling).
 
 **`docs/`** (internals docs):
