@@ -14,8 +14,15 @@ rotated content, etc.). Adam tests each item personally and reports how it feels
 >   New feature added: **Pattern Width** slider (right panel) — scales pattern line
 >   thickness / dot size (1.0× = original look; web-only extension, absent from Rust
 >   files → 1.0×).
-> - **Phase 1 status:** 1.1–1.6 ✅, 1.7 ✅ (after fix), 1.8 ✅, 1.9–1.10 ✅, 1.11 n/a
->   (no HiDPI test yet), 2.x–10.x pending. Combinations (Part 2) pending.
+> - **2026-08-16 — Phase 2 done ✅ (Adam sign-off).** Opening files (picker + URL),
+>   legacy/current formats, corrupt-file error banner, metadata restore, text, bitmap
+>   and vector images all display correctly with correct size/placement. NOT tested
+>   here (belongs to later phases): selection/manipulation of images (Phase 6 + C1/C2
+>   combos), eraser on images (Phase 4/C3). Deferred future todo: large/heavy
+>   image-heavy files — stress/limit testing + streaming for very large files once
+>   everything is stable (tracked as RWP-10.1 stress + RWP-11.2 streaming).
+> - **Phase status:** 1.1–1.10 ✅, 1.11 n/a (HiDPI), 2.1–2.10 ✅, 3.x–10.x pending.
+>   Combinations (Part 2) pending.
 
 **How to use:**
 1. Open http://serverlocal:5173 (dev server). Open this file beside it.
@@ -199,7 +206,9 @@ size readout (`WxH px @ DPI`).
 ### 2.10 Image-heavy file
 - **Where:** open a file with many images.
 - **Check:** loads (note: very large files can still crash — **[KNOWN]** deferred Web
-  Worker fix).
+  Worker fix). ✅ 2026-08-16: normal files fine; stress/limit testing + streaming for
+  very large/heavy files deliberately postponed until everything else is stable
+  (tracked as RWP-10.1 + RWP-11.2).
 
 ---
 
