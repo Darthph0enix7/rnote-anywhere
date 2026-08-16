@@ -20,7 +20,7 @@
   import { renderShapeStroke, renderShapeStrokeRough, type SmoothShapeOptions, type RoughShapeOptions } from '@/renderers/ShapeStrokeRenderer';
   import type { Document } from '@/types/engine';
   import type { Aabb, Vec2 } from '@/utils/geometry';
-  import type { PenPath, StrokeLayer } from '@/types/rnote';
+  import type { PenPath, StrokeLayer, Element as RnoteElement } from '@/types/rnote';
   import type { Shape } from '@/types/rnote';
   import { shaperStore } from '@/store/shaperStore';
   import { LineBuilder, ArrowBuilder, RectangleBuilder, GridBuilder, CoordSystem2DBuilder, CoordSystem3DBuilder, QuadrantCoordSystem2DBuilder, QuadBezBuilder, CubBezBuilder, EllipseBuilder, FociEllipseBuilder, type ShaperBuilder } from '@/engine/builders/ShaperBuilders';
@@ -207,6 +207,9 @@
             ctx.restore();
           } else if (brushPath && brushStyle && brushStyle.smooth) {
             const smooth = brushStyle.smooth;
+            // Fast path: draw from the PREVIEW path so the modeled prediction
+            // tail stays visible (it lives only in brushPreviewStroke).
+            const fastPath = brushPreviewStroke?.path ?? brushPath;
             ctx.save();
             ctx.scale(dpr, dpr);
             ctx.translate(-cam.offset.x, -cam.offset.y);
@@ -216,8 +219,8 @@
             ctx.lineCap = smooth.line_cap === 'straight' ? 'butt' : 'round';
             ctx.lineJoin = 'round';
             ctx.beginPath();
-            ctx.moveTo(brushPath.start.pos[0], brushPath.start.pos[1]);
-            for (const seg of brushPath.segments) {
+            ctx.moveTo(fastPath.start.pos[0], fastPath.start.pos[1]);
+            for (const seg of fastPath.segments) {
               if ('lineto' in seg) {
                 const end = seg.lineto.end.pos;
                 ctx.lineTo(end[0], end[1]);
@@ -501,7 +504,7 @@
           stroke_color: color,
           pressure_curve: curve,
           line_style: 'solid',
-          line_cap: (style === 'marker' ? 'rounded' : cfg.solidLineCap) as string,
+          line_cap: style === 'marker' ? cfg.markerLineCap : cfg.solidLineCap,
         },
       };
     }
@@ -950,7 +953,20 @@
         brushPath.segments.push(...result.segments);
       }
       if (brushStyle) {
-        brushPreviewStroke = { path: brushPath, style: brushStyle };
+        // Modeled builder: show the predicted tail in the live preview
+        // (Rust draw_styled renders buffer + prediction; commit drops it).
+        let previewPath = brushPath;
+        const predEls = (brushBuilder as unknown as { getPrediction?: () => RnoteElement[] }).getPrediction?.() ?? [];
+        if (predEls.length > 0) {
+          previewPath = {
+            start: brushPath.start,
+            segments: [
+              ...brushPath.segments,
+              ...predEls.map((p) => ({ lineto: { end: p } })),
+            ],
+          };
+        }
+        brushPreviewStroke = { path: previewPath, style: brushStyle };
       }
       scheduleRedraw();
       return;

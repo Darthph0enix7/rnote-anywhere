@@ -18,6 +18,7 @@ export interface BrushConfig {
   markerWidth: number;
   markerColor: Color;
   markerPressureCurve: PressureCurve;
+  markerLineCap: LineCap;
 
   // Solid options (standard SmoothOptions: 2px default, Linear)
   solidWidth: number;
@@ -47,6 +48,7 @@ function createBrushStore() {
     markerWidth: 12,
     markerColor: { r: 0, g: 0, b: 0, a: 0.5 },
     markerPressureCurve: 'const',
+    markerLineCap: 'rounded',
 
     solidWidth: 2,
     solidColor: { r: 0, g: 0, b: 0, a: 1 },

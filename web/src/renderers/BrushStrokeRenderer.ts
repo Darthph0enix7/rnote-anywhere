@@ -282,6 +282,11 @@ function drawTexturedPath(
   const baseRx = 1.2 * (1 + opts.stroke_width * 0.1);
   const baseRy = 0.3 * (1 + opts.stroke_width * 0.1);
 
+  // Batch all dots into a single path with ONE fill (Rust parity:
+  // compose_textured_line_path builds one kurbo::BezPath, fills once).
+  // ctx.ellipse takes the rotation as a direct parameter, so no per-dot
+  // save/translate/rotate needed — 7 canvas ops per dot became 1.
+  ctx.beginPath();
   for (let i = 0; i < samples.length - 1; i++) {
     const a = samples[i];
     const b = samples[i + 1];
@@ -296,7 +301,10 @@ function drawTexturedPath(
     const avgW = (a.width + b.width) / 2;
 
     const area = avgW * segLen;
-    const nDots = Math.max(1, Math.round(area * 0.1 * density));
+    // Rust: n_dots = (area * 0.1 * options.density).round() — can be 0 for
+    // tiny segments (no forced minimum, avoids dot explosions on dense moves).
+    const nDots = Math.round(area * 0.1 * density);
+    if (nDots <= 0) continue;
 
     const halfW = avgW / 2;
 
@@ -333,15 +341,10 @@ function drawTexturedPath(
       const ry = baseRy * (0.8 + rng() * 0.45);
       const rot = segAngle + (rng() * 2 - 1) * Math.PI / 8;
 
-      ctx.save();
-      ctx.translate(dotPos.x, dotPos.y);
-      ctx.rotate(rot);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      ctx.ellipse(dotPos.x, dotPos.y, rx, ry, rot, 0, Math.PI * 2);
     }
   }
+  ctx.fill();
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────

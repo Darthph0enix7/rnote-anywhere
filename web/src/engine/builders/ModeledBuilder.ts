@@ -2,14 +2,26 @@ import type { Element, PathBuilder, BuilderResult } from './common';
 import { lerp } from './common';
 import type { Segment } from '@/types/rnote';
 
+// Speed-adaptive EMA smoothing + velocity prediction, approximating Rust's
+// PenPathModeledBuilder (ink-stroke-modeler):
+//   - slow movements: high alpha (follows the cursor closely, low latency)
+//   - fast movements: low alpha (damps jitter, fluid flicks)
+//   - prediction: velocity-extrapolated points along the current movement
+//     tangent, decayed over PREDICT_MAX steps. The live preview renders
+//     buffer + prediction; on commit the prediction is dropped (Rust
+//     draw_styled includes prediction_buffer, build_segments_end does not).
 export class ModeledBuilder implements PathBuilder {
   private buffer: Element[] = [];
   private smoothed: Element[] = [];
   private prediction: Element[] = [];
   private lastTime = 0;
   private speeds: number[] = [];
-  private readonly smoothingAlpha = 0.3;
-  private readonly predictMax = 6;
+  private readonly predictMax = 5;
+  // EMA alpha bounds (slow -> fast)
+  private readonly alphaSlow = 0.85;
+  private readonly alphaFast = 0.25;
+  private readonly speedSlow = 20; // px/s below which we follow closely
+  private readonly speedFast = 300; // px/s above which we damp hard
 
   start(element: Element): void {
     this.buffer = [element];
@@ -21,25 +33,37 @@ export class ModeledBuilder implements PathBuilder {
 
   addElement(element: Element, isUp: boolean): BuilderResult {
     const now = performance.now();
-    const dt = Math.max(1, now - this.lastTime);
+    // performance.now() is in ms — convert to seconds so speed is px/s.
+    const dtMs = Math.max(1, now - this.lastTime);
+    const dtSec = dtMs / 1000;
     this.lastTime = now;
     this.buffer.push(element);
 
     const prev = this.smoothed[this.smoothed.length - 1];
+
+    // Speed-adaptive smoothing alpha
+    const dx = element.pos[0] - prev.pos[0];
+    const dy = element.pos[1] - prev.pos[1];
+    const speed = Math.sqrt(dx * dx + dy * dy) / dtSec;
+    let alpha: number;
+    if (speed <= this.speedSlow) alpha = this.alphaSlow;
+    else if (speed >= this.speedFast) alpha = this.alphaFast;
+    else alpha = this.alphaSlow - ((speed - this.speedSlow) / (this.speedFast - this.speedSlow)) * (this.alphaSlow - this.alphaFast);
+
     const smoothed: Element = {
       pos: [
-        lerp(prev.pos[0], element.pos[0], this.smoothingAlpha),
-        lerp(prev.pos[1], element.pos[1], this.smoothingAlpha),
+        lerp(prev.pos[0], element.pos[0], alpha),
+        lerp(prev.pos[1], element.pos[1], alpha),
       ],
-      pressure: lerp(prev.pressure, element.pressure, this.smoothingAlpha),
+      pressure: lerp(prev.pressure, element.pressure, alpha),
     };
     this.smoothed.push(smoothed);
 
     if (this.smoothed.length >= 2) {
       const prevS = this.smoothed[this.smoothed.length - 2];
-      const dx = smoothed.pos[0] - prevS.pos[0];
-      const dy = smoothed.pos[1] - prevS.pos[1];
-      this.speeds.push(Math.sqrt(dx * dx + dy * dy) / dt);
+      const sdx = smoothed.pos[0] - prevS.pos[0];
+      const sdy = smoothed.pos[1] - prevS.pos[1];
+      this.speeds.push(Math.sqrt(sdx * sdx + sdy * sdy) / dtSec);
     }
 
     if (!isUp) this.genPrediction(); else this.prediction = [];
@@ -61,17 +85,25 @@ export class ModeledBuilder implements PathBuilder {
     this.prediction = [];
   }
 
+  /** Predicted continuation elements (for the live preview only — NOT committed). */
+  getPrediction(): Element[] {
+    return this.prediction;
+  }
+
   private genPrediction(): void {
     if (this.speeds.length === 0) { this.prediction = []; return; }
     const recent = this.speeds.slice(-4);
     const avgSpeed = recent.reduce((a, b) => a + b, 0) / recent.length;
-    if (avgSpeed < 0.1) { this.prediction = []; return; }
+    // avgSpeed is now in px/s.
+    if (avgSpeed < 10) { this.prediction = []; return; }
 
     const dir = this.getDirection();
     if (!dir) { this.prediction = []; return; }
 
     const last = this.smoothed[this.smoothed.length - 1];
-    const stepSize = Math.min(40 / this.predictMax, avgSpeed * 8);
+    // Predict ahead proportional to speed (capped), decaying per step.
+    // ~16ms per step in px, 5 steps ≈ 80ms of prediction ahead.
+    const stepSize = Math.min(60 / this.predictMax, (avgSpeed / 1000) * 16);
 
     this.prediction = [];
     let px = last.pos[0], py = last.pos[1];

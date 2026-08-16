@@ -1,13 +1,22 @@
 <script lang="ts">
   import { brushStore, WIDTH_MIN, WIDTH_MAX, DENSITY_MIN, DENSITY_MAX, currentWidth, currentColor, currentPressureCurve } from '@/store/brushStore';
   import type { BrushStyleKind, BuilderType, BrushConfig } from '@/store/brushStore';
-  import type { Color, PressureCurve, TexturedDotsDistribution } from '@/types/rnote';
+  import type { Color, PressureCurve, TexturedDotsDistribution, LineCap } from '@/types/rnote';
 
   let cfg = $state<BrushConfig>(brushStore.getState());
   brushStore.subscribe(s => { cfg = s; });
 
   function setStyle(s: BrushStyleKind) { brushStore.setState({ brushStyle: s }); }
   function setBuilder(b: BuilderType) { brushStore.setState({ builderType: b }); }
+
+  function lineCapFor(c: BrushConfig): LineCap {
+    return c.brushStyle === 'marker' ? c.markerLineCap : c.solidLineCap;
+  }
+
+  function setLineCap(cap: LineCap) {
+    if (cfg.brushStyle === 'marker') brushStore.setState({ markerLineCap: cap });
+    else brushStore.setState({ solidLineCap: cap });
+  }
 
   function setWidth(w: number) {
     const v = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, w));
@@ -126,11 +135,21 @@
             <div class="cfg-title">Pressure Curve</div>
             <select class="cfg-select" value={pc} onchange={e => setPressureCurve((e.target as HTMLSelectElement).value as PressureCurve)}>
               {#each curves as c}
-                {#if cfg.brushStyle === 'marker' || c.key === 'const'}
+                {#if cfg.brushStyle === 'solid' || c.key === 'const'}
                   <option value={c.key}>{c.label}</option>
                 {/if}
               {/each}
             </select>
+          </div>
+          <div class="cfg-section">
+            <div class="cfg-title">Line Cap</div>
+            <div class="cfg-row">
+              {#each (['rounded', 'straight'] as LineCap[]) as cap}
+                <button class="cfg-toggle" class:active={lineCapFor(cfg) === cap} onclick={() => setLineCap(cap)}>
+                  {cap === 'rounded' ? 'Rounded' : 'Straight'}
+                </button>
+              {/each}
+            </div>
           </div>
         {/if}
 
