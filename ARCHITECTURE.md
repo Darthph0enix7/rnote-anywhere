@@ -2,7 +2,7 @@
 
 ## Pattern Overview
 
-**Overall:** Layered Rust workspace with a shared composition crate (`rnote-compose`), a core engine crate (`rnote-engine`) built on an ECS stroke store and pen state machines, two thin frontends (`rnote-ui` GTK4 app, `rnote-cli`), and a browser-only TypeScript port (`web/`) that mirrors the engine's data model on Canvas2D.
+**Overall:** Layered Rust workspace with a shared composition crate (`rnote-compose`), a core engine crate (`rnote-engine`) built on an ECS stroke store and pen state machines, and two thin frontends (`rnote-ui` GTK4 app, `rnote-cli`). A prior browser TypeScript prototype (`web/`, archived at tag `archive/web-v1`) was cleared from the workspace to start Web v2 fresh from `docs/RNOTE_FEATURE_SPEC.md` and `docs/WEB_V2_STARTER_BRIEF.md`.
 
 **Key Characteristics:**
 - **ECS stroke store**: `StrokeStore` treats `StrokeKey` slotmap entries as entities with typed components (`stroke`, `trash`, `selection`, `chrono`, `render`) — see `crates/rnote-engine/src/store/mod.rs`.
@@ -10,7 +10,6 @@
 - **Versioned file formats**: `.rnote` files deserialize through per-major-version modules (`maj0min13.rs`, `maj0min9.rs`, ...) with migrations, gzip-compressed JSON.
 - **Snapshot-based persistence and undo**: `EngineSnapshot` captures document + store + camera + config; undo/redo pushes/pops `HistoryEntry` records of `Arc`-shared component maps.
 - **Async task channel**: `EngineTaskSender`/`EngineTaskReceiver` (`crates/rnote-engine/src/engine/mod.rs`) carry background work (zoom-with-timeout, stroke image regeneration, typewriter cursor blink) out of the event loop.
-- **Web port mirrors the schema**: `web/src/types/*.ts` mirror the Rust serde JSON schema 1:1; Zustand vanilla stores replace the engine, Canvas2D renderers replace piet-cairo.
 
 ## Layers
 
@@ -26,7 +25,7 @@
 - Location: `crates/rnote-engine/src/`
 - Contains: `engine/` (`mod.rs` Engine + EngineView/EngineViewMut, `config.rs`, `snapshot.rs`, `import.rs`, `export.rs`, `rendering.rs`, `animation.rs`, `strokecontent.rs`, `visual_debug.rs`), `store/` (ECS components + `keytree.rs`), `strokes/` (5 stroke variants + `content.rs` + `resize.rs`), `pens/` (state machines + `pensconfig/`), `document/` (config, format, layout, background), `fileformats/` (`rnoteformat/` versioned modules + `xoppformat.rs`), `camera.rs`, `svg.rs`, `image.rs`, `snap.rs`, `selectioncollision.rs`, `widgetflags.rs`, `tasks.rs`, `audioplayer.rs` (`ui` feature only), `data/` (fonts, typewriter/brush/marker sounds).
 - Depends on: `rnote-compose`, gtk4 + piet-cairo + cairo-rs + librsvg/usvg (rendering), serde + slotmap + rayon + smol/futures.
-- Used by: `rnote-ui`, `rnote-cli`; conceptually mirrored by `web/`.
+- Used by: `rnote-ui`, `rnote-cli`.
 
 **rnote-cli:**
 - Purpose: Headless frontend for validating, importing, exporting, creating, and thumbnail-rendering `.rnote` files; drives CI file-compatibility tests.
@@ -42,13 +41,9 @@
 - Depends on: `rnote-engine` (with `ui` feature), GTK4 + libadwaita.
 - Used by: end users; builds the `rnote` binary via meson.
 
-**web (rnote-web):**
-- Purpose: Zero-server, browser-only port — a viewer/editor for `.rnote` files. Four tools: Select, Brush, Eraser, Shaper. All rendering is Canvas2D.
-- Location: `web/src/`
-- Contains: `types/` (`rnote.ts`, `engine.ts` mirroring the Rust JSON schema; `Background` carries an optional `pattern_width` web extension absent from the Rust schema), `engine/` (pure logic, no rendering: `camera.ts`, `strokes.ts` merge/sort/bounds, `transform.ts`, `eraser.ts`, `hitTest.ts`, `constraints.ts`, `builders/`), `store/` (Zustand vanilla stores: `documentStore.ts`, `cameraStore.ts`, `historyStore.ts`, `selectionStore.ts`, `toolStore.ts`, `brushStore.ts`, `eraserStore.ts`, `shaperStore.ts`, `imageStore.ts`), `renderers/` (per-stroke-type Canvas2D renderers + `Renderer.ts` orchestrator + `BackgroundRenderer.ts`; textured-brush prototype engines in `texturedPrototypes.ts`, selected from the BrushBar ⚙ popover), `formats/rnote/` (`decompress.ts`, `parse.ts`, `save.ts`), `components/` (Svelte 5 shell: `App.svelte`, `CanvasStage.svelte`, tool bars (`BrushBar.svelte`, `EraserBar.svelte`, `ShaperBar.svelte`), `ConfigPanel.svelte`), `utils/` (`color.ts`, `geometry.ts`).
-- Depends on: Svelte 5, Zustand, pako (gzip), rough.js (sketchy rendering). Konva is a declared dependency but unused — rendering is raw Canvas2D.
-- Used by: browsers; standalone Vite dev server (`web/index.html`, `web/vite.config.ts`, `web/start.sh`).
-- Self-documentation: `web/CONTEXT.md` (complete behavioral + technical doc, v2.2 Shaper), `web/ARCHITECTURE.md` (ADRs), `web/TESTING_PLAN.md` (manual test plan: UI map, phase tests, combination matrix), `web/docs/` (8 numbered docs), `web/SPEC.md`, `web/CODE_GUIDE.md`, `web/CAMERA.md`.
+**web (archived — ready for Web v2 greenfield):**
+- Prior v1 prototype (`web/`, Svelte 5 + Zustand + Canvas2D) is archived at git tag `archive/web-v1`.
+- Preserved analysis, testing plan, lessons learned, and sample `.rnote` fixture live under `docs/legacy-web/`, alongside the full specification in `docs/RNOTE_FEATURE_SPEC.md` and `docs/WEB_V2_STARTER_BRIEF.md`.
 
 ## Data Flow
 
@@ -68,12 +63,6 @@
 
 **Engine tasks:**
 - Background work travels over `EngineTaskSender`/`EngineTaskReceiver` (`crates/rnote-engine/src/engine/mod.rs`): `UpdateStrokeWithImages`, `AppendImagesToStroke`, `BlinkTypewriterCursor`, `Zoom`, `Quit`. `crates/rnote-engine/src/tasks.rs` provides the `PeriodicTaskHandle` spawner (used for the typewriter cursor blink in `crates/rnote-engine/src/pens/typewriter/mod.rs`).
-
-**Web pipeline (file → screen):**
-1. File bytes → `pako.ungzip` (`web/src/formats/rnote/decompress.ts`) → `parse()` (`web/src/formats/rnote/parse.ts`, handles flat + wrapper + legacy wrapper layouts) → `documentStore.loadFromBytes` (`web/src/store/documentStore.ts`).
-2. `engine/strokes.ts` merges `stroke_components` + `chrono_components` into z-ordered `MergedStroke`s with precomputed bounds; `imageStore` holds bitmap/vector image payloads referenced by short `_imgRef` stubs.
-3. `renderDocument` (`web/src/renderers/Renderer.ts`) clears, fills the document background (`#f6f5f4`), composites cached static canvases (background + committed strokes), culls to the viewport, applies the camera transform, and dispatches each visible stroke to its per-type renderer.
-4. Editing: gestures in `web/src/components/CanvasStage.svelte` → tool stores/builders (`web/src/engine/builders/`) → `documentStore` CRUD → `historyStore` (100-entry undo/redo with smart image-aware cloning).
 
 ## Key Abstractions
 
@@ -117,11 +106,6 @@
 - Location: `crates/rnote-compose/src/shapes/`, `crates/rnote-compose/src/style/`, `crates/rnote-compose/src/transform/`
 - Pattern: `Shapeable` trait over `Shape`; `Transformable` trait over affine transforms; styles are serde-enum tagged (`smooth`, `rough`, `textured`).
 
-**Web stores:**
-- Purpose: Replace the engine on the client — one Zustand vanilla store per concern (document, camera, history, selection, tool, brush, eraser, shaper, image).
-- Location: `web/src/store/`
-- Pattern: Zustand `createStore` (vanilla, no React); document store exposes CRUD + undo/redo + eraser apply; history store owns the 100-entry undo stack with smart cloning that shares image references.
-
 ## Entry Points
 
 **rnote-ui (`rnote` binary):**
@@ -134,26 +118,20 @@
 - Triggers: `just run-cli`, CI `just test-file-compatibility`.
 - Responsibilities: clap subcommands (`test`, `import`, `export` with sub-formats, `create`, `thumbnail`) driving the engine headlessly with `smol::block_on`.
 
-**web:**
-- Location: `web/src/main.ts`
-- Triggers: `npm run dev` (Vite, `web/start.sh`), static hosting of `web/dist`.
-- Responsibilities: Mount `App.svelte`; the app renders `CanvasStage.svelte` (canvas + gesture handling + previews) and tool bars; file loading via `<input>`/URL in `documentStore`.
-
 ## Error Handling
 
 **Strategy:** Fail-closed with typed errors — `anyhow::Result` + `Context` throughout the engine and CLI for load/save/import/export; `thiserror` for task errors; UI shows dialogs for user-facing failures; versioned file loading errors on unknown/malformed versions rather than guessing.
 
 - CLI: `main() -> anyhow::Result<()>`, `{e:?}` debug logging on failure.
 - UI: `glib::ExitCode` from `main`; error dialogs in `crates/rnote-ui/src/dialogs/`.
-- Web: stores expose `error: string | null` (e.g. `documentStore.ts`); `parse()` throws on non-object JSON; there is no runtime schema validation — corrupted files throw parse errors (see `web/ARCHITECTURE.md` ADR-006).
 
 ## Cross-Cutting Concerns
 
 **Logging:** `tracing` + `tracing-subscriber` with env-filter; `RUST_LOG` configured in the `justfile` (`rnote=debug, rnote-cli=debug, rnote-engine=debug, rnote-compose=debug`); `setup_tracing()` in `crates/rnote-ui/src/main.rs`.
 
-**Caching:** `RenderComponent` caches generated images and (UI feature) `gtk4::gsk::RenderNode`s per stroke; web uses static offscreen canvases (background + committed strokes), a memoized `getMergedStrokes`, and an LRU-300 SVG path cache in `web/src/renderers/ShapeStrokeRenderer.ts`.
+**Caching:** `RenderComponent` caches generated images and (UI feature) `gtk4::gsk::RenderNode`s per stroke.
 
-**Storage:** `.rnote` = gzip-compressed versioned JSON (`rnotefile_wrapper`); `EngineSnapshot` is the serialized unit. App settings live in GSettings (schema generated from `crates/rnote-ui/src/config.rs.in` by meson). Web has no persistence yet — `web/src/formats/rnote/save.ts` exists but save is known-broken (see `web/CONTEXT.md` §8).
+**Storage:** `.rnote` = gzip-compressed versioned JSON (`rnotefile_wrapper`); `EngineSnapshot` is the serialized unit. App settings live in GSettings (schema generated from `crates/rnote-ui/src/config.rs.in` by meson).
 
 **Concurrency:** smol + futures channels (`mpsc`/`oneshot`) for engine tasks; `blocking` for file IO; rayon for parallel export/rendering; `RwLock`-protected `EngineConfig`.
 
@@ -161,4 +139,4 @@
 
 **Rendering:** piet-cairo over cairo-rs for stroke rendering; librsvg/usvg for SVG; the `image` crate for bitmaps; `AudioPlayer` (`rodio`) for pen sounds (engine `ui` feature).
 
-**Further reading:** per-module internals live in `docs/` — `docs/engine.md`, `docs/store.md`, `docs/file-format.md`, `docs/strokes.md`, `docs/compose.md`, `docs/pens.md`, `docs/rendering.md`, `docs/import-export.md`, `docs/ui-cli.md`, `docs/schema-reference.md`, `docs/web-native-notes.md`.
+**Further reading:** per-module internals live in `docs/` — `docs/RNOTE_FEATURE_SPEC.md`, `docs/WEB_V2_STARTER_BRIEF.md`, `docs/engine.md`, `docs/store.md`, `docs/file-format.md`, `docs/strokes.md`, `docs/compose.md`, `docs/pens.md`, `docs/rendering.md`, `docs/import-export.md`, `docs/ui-cli.md`, `docs/schema-reference.md`, `docs/web-native-notes.md`, and `docs/legacy-web/`.

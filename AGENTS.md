@@ -21,6 +21,7 @@
 - `crates/rnote-engine`: core logic + file formats + pens + store.
 - `crates/rnote-ui`: GTK4/libadwaita app; key types are `RnApp`, `RnAppWindow`, `RnCanvas`.
 - `crates/rnote-cli`: CLI frontend; used by file-format compatibility tests.
+- `docs/`: Rust internals docs + `RNOTE_FEATURE_SPEC.md` (full feature spec) + `WEB_V2_STARTER_BRIEF.md` (greenfield Web v2 handoff) + `legacy-web/` (v1 docs/fixtures; code archived at git tag `archive/web-v1`).
 
 ## Runtime gotcha
 - GSettings schema mismatch (`Settings schema ... does not contain a key`) means an old schema is installed; run `just install` or set `GSETTINGS_SCHEMA_DIR=<prefix>/share/glib-2.0/schemas`.

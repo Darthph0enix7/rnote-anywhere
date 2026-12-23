@@ -66,7 +66,7 @@ rotated content, etc.). Adam tests each item personally and reports how it feels
 6. At the end, Part 2 (Combinations) is the most important section. Instabilities appear
    there, not in single-feature tests.
 
-**Setup / fixtures:** `web/static/examples/*.rnote` and `misc/file-tests/*.rnote` (legacy)
+**Setup / fixtures:** `docs/legacy-web/examples/example.rnote` and `misc/file-tests/*.rnote` (legacy)
 are in the repo. For text/image tests, use files saved from the real Rust Rnote app
 (one with text, one with a bitmap, one with an SVG).
 

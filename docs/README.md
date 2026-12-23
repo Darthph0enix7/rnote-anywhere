@@ -8,6 +8,9 @@ If you are porting, start with `docs/file-format.md` and
 `docs/engine.md`, then proceed to strokes, compose, and rendering.
 
 ## Index
+- `docs/RNOTE_FEATURE_SPEC.md` - **Complete feature, UX, settings, shortcut, format, and behavior specification** (verified against Rust crates + web-v1 insights).
+- `docs/WEB_V2_STARTER_BRIEF.md` - **Greenfield handoff & starter brief for building Web v2** (architecture, invariants, Canvas2D/math traps, roadmap; legacy v1 archived at git tag `archive/web-v1`).
+- `docs/legacy-web/` - Preserved legacy v1 docs (`CONTEXT.md`, `TESTING_PLAN.md`, `CAMERA.md`, `notes/` lessons learned, `examples/example.rnote`).
 - `docs/file-format.md` - .rnote container, JSON schema, migrations.
 - `docs/engine.md` - Engine core, tasks, snapshots, and document lifecycle.
 - `docs/store.md` - StrokeStore ECS model, rendering cache, history, ordering.
