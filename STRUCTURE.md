@@ -107,7 +107,7 @@ rnote/
 **Entry Points:** `crates/rnote-ui/src/main.rs` (desktop `rnote` binary) · `crates/rnote-cli/src/main.rs` (CLI binary) · `web/src/main.ts` (web app mount)
 **Configuration:** `Cargo.toml` (workspace + shared deps) · `meson.build` + `meson_options.txt` (build options: `ui`, `cli`, `profile`, `ci`) · `justfile` (task runner) · `crates/rnote-ui/src/config.rs.in` (GSettings schema template) · `web/vite.config.ts` + `web/tsconfig.json` (web tooling) · `.config/nextest.toml` (test runner)
 **Core Logic:** `crates/rnote-engine/src/engine/mod.rs` (Engine) · `crates/rnote-engine/src/store/mod.rs` (StrokeStore ECS) · `crates/rnote-engine/src/strokes/stroke.rs` (Stroke variants) · `crates/rnote-compose/src/lib.rs` (primitives) · `web/src/store/documentStore.ts` + `web/src/engine/strokes.ts` (web equivalents)
-**Tests:** Rust unit tests co-located as `#[cfg(test)]` modules in `crates/*/src` (run with `just test` / cargo-nextest) · file-compat fixtures in `misc/file-tests/` (run with `just test-file-compatibility` → `rnote-cli test`) · vitest configured in `web/` (`npm run test`) but no `*.test.ts` files exist yet — add them co-located with `web/src` sources
+**Tests:** Rust unit tests co-located as `#[cfg(test)]` modules in `crates/*/src` (run with `just test` / cargo-nextest) · file-compat fixtures in `misc/file-tests/` (run with `just test-file-compatibility` → `rnote-cli test`) · vitest configured in `web/` (`npm run test`); first suite is `web/src/renderers/texturedPrototypes.test.ts` — add new tests co-located with `web/src` sources
 **CI:** `.github/workflows/ci.yml` (fmt-check → build → install → test → file-compat → lint), plus `dist.yml`, `nightly.yml`, `release-windows.yml`, `test-report.yml`, `update-translations.yml`
 
 ## Naming Conventions
@@ -115,7 +115,7 @@ rnote/
 **Files:** Rust uses snake_case (`brushstroke.rs`, `penholder.rs`); module files are `mod.rs`; GTK resource files are lowercase kebab (`appwindow.ui`, `strokecontentpreview.ui`); web TypeScript uses camelCase for modules and PascalCase for classes/components (`documentStore.ts`, `BrushStrokeRenderer.ts`, `ShaperBuilders.ts`); Svelte components are PascalCase (`CanvasStage.svelte`).
 **Directories:** crates use kebab-case (`rnote-compose`); source subdirectories group by feature (`pens/`, `strokes/`, `store/`, `canvas/`, `dialogs/`); versioned format code lives in `maj0min<N>.rs` modules under `fileformats/rnoteformat/`.
 **Types:** Rust types are PascalCase with `Rn` prefix for GTK objects (`RnCanvas`, `RnAppWindow`, `RnPensSideBar`); serde tags are snake_case (`brushstroke`, `stroke_store`, `engine_snapshot`); web types mirror the serde tags 1:1 (`BrushStroke`, `ShapeStroke`, `TextStroke`, `VectorImage`, `BitmapImage`).
-**Tests:** Rust `#[cfg(test)] mod tests` in each source file; web `*.test.ts` co-located with source (none exist yet — vitest is configured).
+**Tests:** Rust `#[cfg(test)] mod tests` in each source file; web `*.test.ts` co-located with source (vitest configured; first suite: `web/src/renderers/texturedPrototypes.test.ts`).
 
 ## Where to Add New Code
 
@@ -127,4 +127,4 @@ rnote/
 **New CLI subcommand:** module in `crates/rnote-cli/src/` + variant in `Command` in `crates/rnote-cli/src/cli.rs`.
 **New web tool:** store in `web/src/store/`, tool logic in `web/src/engine/`, UI in `web/src/components/`, wire the gesture switch in `CanvasStage.svelte`; document behavior in `web/CONTEXT.md`.
 **Shared utilities:** `crates/rnote-compose/src/utils.rs` / `crates/rnote-engine/src/utils.rs` (Rust), `web/src/utils/` (web).
-**Tests:** Rust — co-located `#[cfg(test)]` modules; file-compat — add `.rnote` fixtures to `misc/file-tests/`; web — vitest is configured in `web/package.json` but no test files exist yet, add `*.test.ts` co-located with the source in `web/src/`.
+**Tests:** Rust — co-located `#[cfg(test)]` modules; file-compat — add `.rnote` fixtures to `misc/file-tests/`; web — vitest is configured in `web/package.json`; add `*.test.ts` co-located with the source in `web/src/` (first suite: `web/src/renderers/texturedPrototypes.test.ts`).
