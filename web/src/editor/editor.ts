@@ -36,6 +36,41 @@ const FONT_URLS = Object.values(
   import.meta.glob<string>('../engine-pkg/fonts/*.ttf', { query: '?url', import: 'default', eager: true }),
 );
 
+/** Fonts belong to all documents, so they are loaded once and shared. */
+let bundledFonts: Promise<void> | null = null;
+/** Fonts added with addFont. */
+const extraFonts: Uint8Array[] = [];
+const editors = new Set<Editor>();
+/** The strokes copied last in this window. */
+let copiedStrokes: string | null = null;
+
+async function loadBundledFonts(): Promise<void> {
+  const files = await Promise.allSettled(
+    FONT_URLS.map(async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url}: ${response.status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    }),
+  );
+  // Not the engine of an open note, because that can be closed meanwhile
+  const engine = new WebEngine();
+  for (const file of files) {
+    if (file.status === 'fulfilled') engine.add_font(file.value);
+    else console.warn('A font could not be loaded.', file.reason);
+  }
+  engine.free();
+}
+
+/** A document as a file, on its way to storage. */
+export interface PendingSave {
+  bytes: Uint8Array;
+  /**
+   * To be called once the bytes are stored safely. Changes made in the meantime stay unsaved, and
+   * the recovery copy is kept for them.
+   */
+  markSaved(): void;
+}
+
 export interface EditorState {
   /** The pen in use, including one that is only active while a button is held. */
   tool: PenStyle;
@@ -67,8 +102,6 @@ export class Editor implements InputTarget, TextTarget {
   readonly fontsLoaded: Promise<void>;
   /** Import and export. */
   readonly transfer: Transfer;
-  /** Fonts added with addFont. */
-  private readonly extraFonts: Uint8Array[] = [];
   private readonly observer: ResizeObserver;
   private readonly listeners = new Set<(state: EditorState) => void>();
   private zoomTimer: ReturnType<typeof setTimeout> | undefined;
@@ -77,6 +110,9 @@ export class Editor implements InputTarget, TextTarget {
   private revision = 0;
   private exportedRevision = -1;
   private notifyQueued = false;
+  private disposed = false;
+  /** Whether this is the note the user works on. Others ignore the keyboard and the clipboard. */
+  private active = true;
 
   static async create(host: HTMLElement): Promise<Editor> {
     // Both before the editor exists, because it accepts strokes from then on. Otherwise the first
@@ -109,7 +145,7 @@ export class Editor implements InputTarget, TextTarget {
     this.transfer = new TransferClient({
       engine,
       fontUrls: FONT_URLS,
-      extraFonts: this.extraFonts,
+      extraFonts,
       toDocument: (x, y) => {
         const [ox, oy, zoom] = engine.view() as unknown as [number, number, number];
         return [(ox + x) / zoom, (oy + y) / zoom];
@@ -122,11 +158,16 @@ export class Editor implements InputTarget, TextTarget {
     });
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
+    editors.add(this);
     document.addEventListener('visibilitychange', this.onHidden);
     this.resize();
   }
 
+  /** Close the note. An unsaved one keeps its recovery copy, unless discardChanges was called. */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    editors.delete(this);
     clearTimeout(this.zoomTimer);
     clearTimeout(this.recoveryTimer);
     document.removeEventListener('visibilitychange', this.onHidden);
@@ -134,9 +175,22 @@ export class Editor implements InputTarget, TextTarget {
     document.removeEventListener('copy', this.onCopy);
     document.removeEventListener('cut', this.onCopy);
     document.removeEventListener('paste', this.onPaste);
-    this.recovery?.close();
     this.input.dispose();
     this.observer.disconnect();
+    this.renderer.dispose();
+    this.listeners.clear();
+    // The copy of a saved note may still be on its way out
+    void this.recoveryWork.finally(() => this.recovery?.close());
+    this.engine.free();
+  }
+
+  /** Only one of several open notes may be active. */
+  setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    this.input.reset();
+    this.syncText();
+    if (active) this.renderer.update();
   }
 
   private resize(): void {
@@ -174,6 +228,7 @@ export class Editor implements InputTarget, TextTarget {
     this.notifyQueued = true;
     requestAnimationFrame(() => {
       this.notifyQueued = false;
+      if (this.disposed) return;
       const state = this.state;
       for (const listener of this.listeners) listener(state);
     });
@@ -226,6 +281,33 @@ export class Editor implements InputTarget, TextTarget {
     this.loaded();
   }
 
+  prepareSave(): PendingSave {
+    const bytes = this.engine.save();
+    const { revision } = this;
+    return {
+      bytes,
+      markSaved: () => {
+        if (!this.disposed && this.revision === revision) this.saved();
+      },
+    };
+  }
+
+  /** Count the note as changed, for example because its file is gone. */
+  touch(): void {
+    this.documentChanged();
+  }
+
+  /** Whether a stroke or another movement is in progress. */
+  get busy(): boolean {
+    return this.penIsDown;
+  }
+
+  /** Forget the changes, because the user does not want them. To be awaited before dispose. */
+  async discardChanges(): Promise<void> {
+    this.saved();
+    await this.recoveryWork;
+  }
+
   /** The document as a file. Call markSaved once it was really written. */
   save(): Uint8Array {
     const bytes = this.engine.save();
@@ -245,13 +327,17 @@ export class Editor implements InputTarget, TextTarget {
     this.modified = false;
     clearTimeout(this.recoveryTimer);
     this.firstUnsaved = 0;
-    void this.recovery?.clear();
+    if (this.recovery) this.recoveryWork = this.recovery.clear().catch((e: unknown) => console.warn(e));
     this.notify();
   }
 
   // Crash recovery
 
   private recovery: Recovery | null = null;
+  /** The latest removal of a copy. Never rejects. */
+  private recoveryWork: Promise<void> = Promise.resolve();
+  /** Stored with the recovery copy, to tell the user which note it is. */
+  recoveryLabel = '';
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   /** When the oldest change happened that has no recovery copy yet. 0 if there is none. */
   private firstUnsaved = 0;
@@ -316,7 +402,7 @@ export class Editor implements InputTarget, TextTarget {
         return pixels ? [{ name: String(key), pixels }] : [];
       });
     try {
-      await this.recovery.write(this.engine.save_for_recovery(), images);
+      await this.recovery.write(this.engine.save_for_recovery(), images, this.recoveryLabel);
       return true;
     } catch (error) {
       console.warn('The recovery copy could not be written.', error);
@@ -332,6 +418,7 @@ export class Editor implements InputTarget, TextTarget {
 
   /** Everything a new or loaded document needs after the engine changed. */
   private loaded(): void {
+    this.revision++;
     this.renderer.clearLive();
     this.renderer.updateConfig();
     this.renderer.settleZoom();
@@ -370,25 +457,16 @@ export class Editor implements InputTarget, TextTarget {
   // Text
 
   private async loadFonts(): Promise<void> {
-    const files = await Promise.allSettled(
-      FONT_URLS.map(async (url) => {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`${url}: ${response.status}`);
-        return new Uint8Array(await response.arrayBuffer());
-      }),
-    );
-    for (const file of files) {
-      if (file.status === 'fulfilled') this.engine.add_font(file.value);
-      else console.warn('A font could not be loaded.', file.reason);
-    }
-    this.apply(this.engine.fonts_changed());
+    bundledFonts ??= loadBundledFonts();
+    await bundledFonts;
+    if (!this.disposed) this.apply(this.engine.fonts_changed());
   }
 
   /** Add a font file for this session. Returns the names of its families, or none if it is unusable. */
   addFont(file: Uint8Array): string[] {
     const names = this.engine.add_font(file);
-    if (names.length > 0) this.extraFonts.push(file);
-    this.apply(this.engine.fonts_changed());
+    if (names.length > 0) extraFonts.push(file);
+    for (const editor of editors) editor.apply(editor.engine.fonts_changed());
     return names;
   }
 
@@ -399,7 +477,7 @@ export class Editor implements InputTarget, TextTarget {
   /** Focus, position and blinking of the text cursor. */
   private syncText(): void {
     clearInterval(this.blinkTimer);
-    if (!this.engine.accepts_text()) {
+    if (!this.active || !this.engine.accepts_text()) {
       this.textInput.blur();
       return;
     }
@@ -454,12 +532,44 @@ export class Editor implements InputTarget, TextTarget {
     return el.isContentEditable || el.matches('input, textarea, select');
   }
 
+  /** Copy or cut what is selected, for menus. */
+  copySelection(cut = false): void {
+    document.execCommand(cut ? 'cut' : 'copy');
+  }
+
+  /** Paste, for menus. The position is in the drawing area, in CSS pixels. */
+  async paste(at?: { x: number; y: number }): Promise<void> {
+    const items = await navigator.clipboard.read().catch(() => []);
+    for (const item of items) {
+      const image = item.types.find((type) => type.startsWith('image/'));
+      if (image) {
+        const bytes = new Uint8Array(await (await item.getType(image)).arrayBuffer());
+        await this.transfer.insertImage({ bytes, name: image.includes('svg') ? 'image.svg' : 'image.png' }, at);
+        return;
+      }
+      if (item.types.includes('text/plain')) {
+        const text = await (await item.getType('text/plain')).text();
+        if (text) return this.insertText(text);
+      }
+    }
+    // Browsers do not hand out our own format here
+    if (copiedStrokes !== null) this.pasteStrokes(copiedStrokes, at);
+  }
+
+  private pasteStrokes(strokes: string, at = { x: this.host.clientWidth * 0.25, y: this.host.clientHeight * 0.25 }): void {
+    const [ox, oy, zoom] = this.engine.view() as unknown as [number, number, number];
+    this.apply(this.engine.paste_strokes(strokes, (ox + at.x) / zoom, (oy + at.y) / zoom, false, performance.now()));
+  }
+
   private readonly onCopy = (e: ClipboardEvent): void => {
-    if (this.isElsewhere(e) || this.penIsDown) return;
+    if (!this.active || this.isElsewhere(e) || this.penIsDown) return;
     const text = this.engine.copy_text();
     const strokes = text === undefined ? this.engine.copy_strokes() : undefined;
     if (text !== undefined) e.clipboardData?.setData('text/plain', text);
-    else if (strokes !== undefined) e.clipboardData?.setData(STROKES_MIME, strokes);
+    else if (strokes !== undefined) {
+      e.clipboardData?.setData(STROKES_MIME, strokes);
+      copiedStrokes = strokes;
+    }
     // The hidden field must never end up in the clipboard
     else if (!this.textInput.focused) return;
     e.preventDefault();
@@ -468,15 +578,13 @@ export class Editor implements InputTarget, TextTarget {
   };
 
   private readonly onPaste = (e: ClipboardEvent): void => {
-    if (this.isElsewhere(e) || this.penIsDown) return;
+    if (!this.active || this.isElsewhere(e) || this.penIsDown) return;
     const strokes = e.clipboardData?.getData(STROKES_MIME);
     const text = e.clipboardData?.getData('text/plain');
     if (!strokes && !text) return;
     e.preventDefault();
     if (strokes) {
-      const [ox, oy, zoom] = this.engine.view() as unknown as [number, number, number];
-      const [x, y] = [(ox + this.host.clientWidth * 0.25) / zoom, (oy + this.host.clientHeight * 0.25) / zoom];
-      this.apply(this.engine.paste_strokes(strokes, x, y, false, performance.now()));
+      this.pasteStrokes(strokes);
     } else if (text) this.insertText(text);
   };
 
@@ -547,6 +655,26 @@ export class Editor implements InputTarget, TextTarget {
     this.apply(this.engine.color_selection(target === 'fill', r, g, b, a, performance.now()));
   }
 
+  /** Remove everything. Can be undone. */
+  clear(): void {
+    this.apply(this.engine.clear_document(performance.now()));
+  }
+
+  returnToOrigin(): void {
+    this.apply(this.engine.return_to_origin());
+  }
+
+  resizeToFitContent(): void {
+    this.apply(this.engine.resize_to_fit_content());
+  }
+
+  /** The page with a margin on both sides fills the width of the view. */
+  zoomToPageWidth(): void {
+    const margin = 96;
+    this.zoomTo(this.host.clientWidth / (this.documentConfig.format.width + 2 * margin));
+    this.returnToOrigin();
+  }
+
   addPage(): void {
     this.apply(this.engine.add_page());
   }
@@ -602,7 +730,7 @@ export class Editor implements InputTarget, TextTarget {
 
   /** Zoom around a point of the view, by default its centre. */
   zoomTo(zoom: number, x = this.host.clientWidth / 2, y = this.host.clientHeight / 2): void {
-    if (this.penIsDown || !Number.isFinite(zoom)) return;
+    if (this.disposed || this.penIsDown || !Number.isFinite(zoom)) return;
     this.engine.zoom_around(zoom, x, y);
     this.renderer.update();
     clearTimeout(this.zoomTimer);

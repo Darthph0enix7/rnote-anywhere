@@ -19,6 +19,8 @@ resvg = { workspace = true }
 usvg = { workspace = true }
 tiny-skia = { workspace = true }
 jpeg-encoder = { workspace = true }
+gif = { workspace = true }
+image-webp = { workspace = true }
 
 [dev-dependencies]
 png = { workspace = true }

@@ -66,6 +66,7 @@ export class Renderer {
   readonly overlay = document.createElement('canvas');
   private readonly overlayCtx = context(this.overlay);
   private overlayUsed = false;
+  private disposed = false;
   private overlayFrame = 0;
   private split = false;
   private readonly pageCtx = context(this.page, { alpha: false });
@@ -277,6 +278,7 @@ export class Renderer {
   }
 
   private drawOverlay(now: number): void {
+    if (this.disposed) return;
     const animated = this.engine.needs_animation_frame() && this.engine.animation_frame(now);
     const data = this.engine.pen_overlay();
     const ctx = this.overlayCtx;
@@ -315,7 +317,15 @@ export class Renderer {
     };
   }
 
+  /** Stop drawing for good. Pictures that finish loading later have no effect. */
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    cancelAnimationFrame(this.overlayFrame);
+  }
+
   private drawFrame(now: number): void {
+    if (this.disposed) return;
     this.frame = 0;
     cancelAnimationFrame(this.overlayFrame);
     this.overlayFrame = 0;

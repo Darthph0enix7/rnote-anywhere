@@ -14,6 +14,9 @@ use usvg::Tree;
 
 use crate::{RasterisedReason, SvgImage};
 
+/// The size and RGBA8 pixels of a rasterised SVG image, or why it failed.
+type RasterResult = std::result::Result<(u32, u32, Vec<u8>), String>;
+
 /// A parsed SVG image, ready to be emitted.
 pub(crate) struct PreparedSvg {
     pub(crate) tree: Tree,
@@ -21,7 +24,7 @@ pub(crate) struct PreparedSvg {
     /// the supplied fonts. Those glyphs are not drawn in any format.
     pub(crate) missing_text: Vec<String>,
     /// Rasterised form, computed at most once per prepared image.
-    raster: std::cell::OnceCell<std::result::Result<(u32, u32, Vec<u8>), String>>,
+    raster: std::cell::OnceCell<RasterResult>,
 }
 
 impl PreparedSvg {
@@ -310,13 +313,20 @@ fn declared_ids(text: &str) -> Vec<String> {
     ids
 }
 
-/// Rewrites the references inside one attribute value.
+/// Rewrites one attribute value: the `id` attribute itself, and every
+/// reference in `url(#x)`, `href`, `xlink:href` and `style` values.
 fn rewrite_value(
     name: &str,
     value: &str,
     ids: &[String],
     rename: &impl Fn(&str) -> String,
 ) -> String {
+    if name == "id" {
+        if ids.iter().any(|id| id == value) {
+            return rename(value);
+        }
+        return value.to_string();
+    }
     if name == "style" {
         // CSS escapes: `\23` is `#`. Only the reference forms are rewritten.
         let unescaped = crate::export::xml_unescape_refs(value);
@@ -327,10 +337,8 @@ fn rewrite_value(
     for id in ids {
         let new = rename(id);
         out = out.replace(&format!("url(#{id})"), &format!("url(#{new})"));
-        if name == "href" || name == "xlink:href" {
-            if out == format!("#{id}") {
-                out = format!("#{new}");
-            }
+        if (name == "href" || name == "xlink:href") && out == format!("#{id}") {
+            out = format!("#{new}");
         }
     }
     out
@@ -349,103 +357,109 @@ fn rewrite_css_refs(css: &str, ids: &[String], rename: &impl Fn(&str) -> String)
     out
 }
 
-/// What a visitor sees while walking the tree.
-pub(crate) enum Visit {
-    Filter,
-    Mask,
-    Pattern,
-    Blend,
-    Gif,
-    Webp,
-}
-
-/// Walks the tree in drawing order, reporting the features the PDF vector
-/// path cannot draw. `visit` returns `false` to stop walking.
-pub(crate) fn walk(group: &usvg::Group, visit: &mut impl FnMut(Visit) -> bool) {
-    if !group.filters().is_empty() && !visit(Visit::Filter) {
-        return;
-    }
-    if group.mask().is_some() && !visit(Visit::Mask) {
-        return;
-    }
-    if group_needs_layer(group) && !visit(Visit::Blend) {
-        return;
-    }
-    for node in group.children() {
-        match node {
-            usvg::Node::Group(g) => walk(g, visit),
-            usvg::Node::Path(p) => {
-                if path_has_pattern(p.fill().map(|f| f.paint())) {
-                    visit(Visit::Pattern);
-                }
-                if path_has_pattern(p.stroke().map(|s| s.paint())) {
-                    visit(Visit::Pattern);
-                }
-            }
-            usvg::Node::Text(t) => walk(t.flattened(), visit),
-            usvg::Node::Image(img) => match img.kind() {
-                usvg::ImageKind::GIF(_) => {
-                    visit(Visit::Gif);
-                }
-                usvg::ImageKind::WEBP(_) => {
-                    visit(Visit::Webp);
-                }
-                _ => {}
-            },
-        }
-    }
-}
-
-fn path_has_pattern(paint: Option<&usvg::Paint>) -> bool {
-    matches!(paint, Some(usvg::Paint::Pattern(_)))
-}
-
-/// A group needs an explicit layer in the PDF when it blends or isolates, or
-/// when its opacity is below 1: krilla applies opacity to one object at a
-/// time unless the group is pushed as an isolated layer, which is what SVG
-/// group opacity means.
-pub(crate) fn group_needs_layer(group: &usvg::Group) -> bool {
-    group.blend_mode() != usvg::BlendMode::Normal
-        || group.isolate()
-        || group.opacity().get() < 1.0
-}
-
 /// Returns the reason the PDF path cannot draw this image as vector content,
 /// or `None` when it can.
+///
+/// Blend modes, isolation and group opacity are drawn as PDF transparency
+/// groups (krilla's `push_blend_mode`, `push_isolated` and `push_opacity`).
+/// Filters, masks and patterns have no krilla equivalent and are rasterised.
+/// Embedded GIF and WebP bitmaps are decoded to pixels for the PDF (see
+/// [`decode_gif`] and [`decode_webp`]); bytes that do not decode make the
+/// item fail with an issue rather than the export.
 pub(crate) fn unrepresentable(prepared: &PreparedSvg) -> Option<RasterisedReason> {
-    let mut reason = None;
-    let mut visit = |kind: Visit| -> bool {
-        if reason.is_none() {
-            reason = Some(match kind {
-                Visit::Filter => RasterisedReason::Filter,
-                Visit::Mask => RasterisedReason::Mask,
-                Visit::Pattern => RasterisedReason::Pattern,
-                Visit::Blend => RasterisedReason::BlendMode,
-                Visit::Gif | Visit::Webp => RasterisedReason::EmbeddedImage,
-            });
+    fn walk(
+        group: &usvg::Group,
+        find: &mut dyn FnMut(&usvg::Node) -> Option<RasterisedReason>,
+    ) -> Option<RasterisedReason> {
+        if !group.filters().is_empty() {
+            return Some(RasterisedReason::Filter);
         }
-        reason.is_none()
+        if group.mask().is_some() {
+            return Some(RasterisedReason::Mask);
+        }
+        for node in group.children() {
+            if let Some(r) = find(node) {
+                return Some(r);
+            }
+            let nested: Option<RasterisedReason> = match node {
+                usvg::Node::Group(g) => walk(g, find),
+                usvg::Node::Text(t) => walk(t.flattened(), find),
+                usvg::Node::Path(p) => {
+                    let pat = |paint: Option<&usvg::Paint>| matches!(paint, Some(usvg::Paint::Pattern(_)));
+                    if pat(p.fill().map(|f| f.paint())) || pat(p.stroke().map(|s| s.paint())) {
+                        Some(RasterisedReason::Pattern)
+                    } else {
+                        None
+                    }
+                }
+                usvg::Node::Image(_) => None,
+            };
+            if nested.is_some() {
+                return nested;
+            }
+        }
+        None
+    }
+    walk(prepared.tree.root(), &mut |_| None)
+}
+
+/// Decodes the first frame of a GIF to straight-alpha RGBA8 pixels.
+pub(crate) fn decode_gif(data: &[u8]) -> RasterResult {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options
+        .read_info(std::io::Cursor::new(data))
+        .map_err(|e| format!("embedded GIF did not decode: {e}"))?;
+    let frame = decoder
+        .read_next_frame()
+        .map_err(|e| format!("embedded GIF did not decode: {e}"))?
+        .ok_or_else(|| "embedded GIF is empty".to_string())?;
+    let (w, h) = (u32::from(frame.width), u32::from(frame.height));
+    let need = w as usize * h as usize * 4;
+    if frame.buffer.len() < need || w == 0 || h == 0 {
+        return Err("embedded GIF frame is malformed".to_string());
+    }
+    Ok((w, h, frame.buffer[..need].to_vec()))
+}
+
+/// Decodes the first frame of a WebP to straight-alpha RGBA8 pixels.
+pub(crate) fn decode_webp(data: &[u8]) -> RasterResult {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(data))
+        .map_err(|e| format!("embedded WebP did not decode: {e}"))?;
+    let (w, h) = decoder.dimensions();
+    let size = decoder
+        .output_buffer_size()
+        .ok_or_else(|| "embedded WebP is too large".to_string())?;
+    let pixels = w as usize * h as usize;
+    if w == 0 || h == 0 || (size != pixels * 3 && size != pixels * 4) {
+        return Err("embedded WebP has an invalid size".to_string());
+    }
+    let mut buf = vec![0u8; size];
+    decoder
+        .read_image(&mut buf)
+        .map_err(|e| format!("embedded WebP did not decode: {e}"))?;
+    let rgba = if decoder.has_alpha() {
+        buf
+    } else {
+        let mut out = Vec::with_capacity(w as usize * h as usize * 4);
+        for px in buf.chunks_exact(3) {
+            out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+        out
     };
-    walk(prepared.tree.root(), &mut visit);
-    reason
+    Ok((w, h, rgba))
 }
 
 /// Rasterises the prepared image at `scale` pixels per unit of its size.
 /// The result is cached in `prepared`.
-pub(crate) fn rasterise(
-    prepared: &PreparedSvg,
-    scale: f64,
-) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+pub(crate) fn rasterise(prepared: &PreparedSvg, scale: f64) -> RasterResult {
     let result = prepared
         .raster
         .get_or_init(|| rasterise_uncached(prepared, scale));
     result.clone()
 }
 
-fn rasterise_uncached(
-    prepared: &PreparedSvg,
-    scale: f64,
-) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+fn rasterise_uncached(prepared: &PreparedSvg, scale: f64) -> RasterResult {
     if !scale.is_finite() || scale <= 0.0 {
         return Err("SVG raster scale is not positive".to_string());
     }

@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
             bytes.push(std::fs::read(path)?);
         }
     }
-    ink_engine::fonts::add(bytes);
+    bytes.into_iter().for_each(ink_transfer::fonts::add);
     let look = Look {
         background: true,
         pattern: true,

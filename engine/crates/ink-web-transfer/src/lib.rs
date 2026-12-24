@@ -56,7 +56,7 @@ pub struct Svg {
 
 #[wasm_bindgen]
 pub fn add_font(bytes: Vec<u8>) {
-    ink_engine::fonts::add([bytes]);
+    ink_transfer::fonts::add(bytes);
 }
 
 #[wasm_bindgen]
@@ -212,8 +212,14 @@ impl PdfFile {
             .collect())
     }
 
-    pub fn page_svg(&self, index: usize) -> Result<String, JsError> {
-        self.pdf.page_svg(index).map_err(pdf_error)
+    pub fn page_svg(&self, index: usize) -> Result<Svg, JsError> {
+        let svg = self.pdf.page_svg(index).map_err(pdf_error)?;
+        let (svg, size) = ink_transfer::svg::normalize_pdf_page(&svg).map_err(damaged)?;
+        Ok(Svg {
+            svg,
+            width: size[0],
+            height: size[1],
+        })
     }
 
     /// `scale` is in pixels per document unit for a page that gets the given width.

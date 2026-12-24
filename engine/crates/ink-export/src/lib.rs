@@ -77,35 +77,28 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Why an SVG image in a PDF was rasterised instead of drawn as vector
 /// content.
+///
+/// Blend modes, isolation and group opacity are drawn as PDF transparency
+/// groups, embedded JPEG/PNG/GIF/WebP bitmaps are embedded as images (or
+/// decoded to pixels), and text is drawn as outlines, so none of those
+/// rasterise. A rasterised image that then cannot be drawn at all is an
+/// issue, not a reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RasterisedReason {
-    /// The SVG could not be drawn into the bitmap.
-    RenderFailed,
     /// The image uses a filter.
     Filter,
     /// The image uses a mask.
     Mask,
     /// The image uses a pattern.
     Pattern,
-    /// The image uses a group blend mode PDF cannot express, or an isolated
-    /// group that needs an explicit layer.
-    BlendMode,
-    /// The image embeds a GIF or WebP image whose pixels could not be decoded.
-    EmbeddedImage,
-    /// The image did not fit the PDF size limit.
-    TooLarge,
 }
 
 impl std::fmt::Display for RasterisedReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {
-            RasterisedReason::RenderFailed => "SVG could not be drawn",
             RasterisedReason::Filter => "SVG filter",
             RasterisedReason::Mask => "SVG mask",
             RasterisedReason::Pattern => "SVG pattern",
-            RasterisedReason::BlendMode => "SVG blend mode or isolation",
-            RasterisedReason::EmbeddedImage => "embedded GIF or WebP could not be decoded",
-            RasterisedReason::TooLarge => "image too large",
         };
         f.write_str(s)
     }
@@ -125,16 +118,19 @@ pub struct Rasterised {
 /// What an export skipped or could not keep as vector content.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExportReport {
-    /// Items that were skipped, with the reason. An SVG image whose text
-    /// references glyphs no supplied font has is exported without those
-    /// glyphs and reported here.
+    /// Items that were skipped, with the reason, ordered by item; and items
+    /// that were drawn with something left out — an SVG image whose text no
+    /// supplied font covers is exported without those glyphs, and an image
+    /// whose embedded bitmap does not decode is exported without it. Every
+    /// item that is not drawn in full appears here.
     pub issues: Vec<ExportIssue>,
     /// Distinct bitmaps embedded.
     pub bitmaps_embedded: usize,
-    /// SVG images drawn as vector content (PDF) or counted as drawn (SVG,
-    /// PNG and JPEG, which always draw them).
+    /// SVG images drawn (vector in the PDF; counted as drawn in SVG, PNG and
+    /// JPEG, which always draw them).
     pub svg_groups: usize,
-    /// SVG images that became bitmaps, with the reason (PDF and JPEG only).
+    /// SVG images that became bitmaps, with the reason (PDF only; the other
+    /// formats draw SVG images with resvg or embed them).
     pub rasterised: Vec<Rasterised>,
     /// Pages written.
     pub pages: usize,
@@ -199,10 +195,11 @@ impl Fonts {
 
     /// usvg options that use this font set. The database is shared, not
     /// copied.
-    pub(crate) fn options(&self) -> usvg::Options<'static> {
-        let mut options = usvg::Options::default();
-        options.fontdb = std::sync::Arc::clone(&self.db);
-        options
+    pub fn options(&self) -> usvg::Options<'static> {
+        usvg::Options {
+            fontdb: std::sync::Arc::clone(&self.db),
+            ..Default::default()
+        }
     }
 }
 

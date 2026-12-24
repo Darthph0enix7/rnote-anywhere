@@ -335,7 +335,7 @@ fn draw_commands(
                 );
             }
             DrawCmd::Stroke { path, rgba, width, style } => {
-                if rgba & 0xff == 0 || path.is_empty() || !(*width > 0.0) {
+                if rgba & 0xff == 0 || path.is_empty() || *width <= 0.0 {
                     continue;
                 }
                 let Some(top) = frames.last() else {

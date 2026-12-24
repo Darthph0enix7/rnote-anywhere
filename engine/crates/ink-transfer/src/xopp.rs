@@ -296,6 +296,7 @@ fn export_image(
         &page,
         &ink_export::PngOptions {
             scale: crate::export::BITMAP_SCALE,
+            fonts: crate::fonts::for_svg(),
             ..Default::default()
         },
     )?;

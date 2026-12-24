@@ -16,10 +16,11 @@ interface SyncAccessHandle {
 const ROOT = 'recovery';
 const HEADER = 24;
 const COPIES = ['document-a', 'document-b'];
+const LABEL = 'label';
 
 export type Request =
   | { type: 'list' }
-  | { type: 'write'; id: string; counter: number; time: number; document: Uint8Array; images: { name: string; pixels: Uint8Array }[] }
+  | { type: 'write'; id: string; counter: number; time: number; label: string; document: Uint8Array; images: { name: string; pixels: Uint8Array }[] }
   | { type: 'read'; id: string }
   | { type: 'remove'; id: string };
 
@@ -75,11 +76,12 @@ async function copies(dir: FileSystemDirectoryHandle): Promise<Copy[]> {
 async function handle(request: Request): Promise<unknown> {
   const base = await root();
   if (request.type === 'list') {
-    const out: { id: string; time: number }[] = [];
+    const out: { id: string; time: number; label: string }[] = [];
     for await (const [id, entry] of base as unknown as AsyncIterable<[string, FileSystemHandle]>) {
       if (entry.kind !== 'directory') continue;
       const newest = (await copies(entry as FileSystemDirectoryHandle))[0];
-      out.push({ id, time: newest?.time ?? 0 });
+      const label = await readBytes(entry as FileSystemDirectoryHandle, LABEL);
+      out.push({ id, time: newest?.time ?? 0, label: new TextDecoder().decode(label ?? undefined) });
     }
     return out;
   }
@@ -99,6 +101,7 @@ async function handle(request: Request): Promise<unknown> {
   const dir = await base.getDirectoryHandle(request.id, { create: true });
   // Images first, so that a complete document never refers to a missing one
   for (const { name, pixels } of request.images) await writeFile(dir, `image-${name}`, pixels);
+  await writeFile(dir, LABEL, new TextEncoder().encode(request.label));
   const { counter, time, document } = request;
   await writeFile(dir, COPIES[counter % 2]!, document, new Float64Array([counter, time, document.length]));
   return null;

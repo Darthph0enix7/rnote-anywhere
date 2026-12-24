@@ -6,6 +6,8 @@ export interface UnsavedDocument {
   id: string;
   /** When the copy was written, in milliseconds since 1970. */
   time: number;
+  /** What the editor was told to store with it, or an empty text. */
+  label: string;
 }
 
 const lockName = (id: string) => `rnote-recovery-${id}`;
@@ -70,10 +72,10 @@ export class Recovery {
     });
   }
 
-  async write(document: Uint8Array, images: { name: string; pixels: Uint8Array }[]): Promise<void> {
+  async write(document: Uint8Array, images: { name: string; pixels: Uint8Array }[], label: string): Promise<void> {
     const id = this.id;
     const counter = ++this.counter;
-    await this.call({ type: 'write', id, counter, time: Date.now(), document, images });
+    await this.call({ type: 'write', id, counter, time: Date.now(), label, document, images });
     if (id === this.id) for (const image of images) this.images.add(image.name);
   }
 

@@ -189,10 +189,7 @@ fn write_commands(
             DrawCmd::Clip(path) => {
                 // An empty clip hides everything that follows, as in the
                 // raster and PDF outputs.
-                let d = match path_data(path) {
-                    Some(d) => d,
-                    None => String::new(),
-                };
+                let d = path_data(path).unwrap_or_default();
                 flush_transform(out, top);
                 let id = ids.next("clip");
                 if d.is_empty() {
@@ -225,7 +222,7 @@ fn write_commands(
                 ));
             }
             DrawCmd::Stroke { path, rgba, width, style } => {
-                if rgba & 0xff == 0 || path.is_empty() || !(*width > 0.0) {
+                if rgba & 0xff == 0 || path.is_empty() || *width <= 0.0 {
                     continue;
                 }
                 let d = match path_data(path) {

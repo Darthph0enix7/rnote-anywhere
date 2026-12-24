@@ -6,7 +6,7 @@
 use ink_compose::scene::DrawCmd;
 use ink_export::{
     export_jpeg, export_pdf, export_png, export_svg, Bitmap, Fonts, Item, JpegOptions, Page,
-    PdfOptions, PngOptions, RasterisedReason, SvgImage, SvgOptions,
+    PdfOptions, PngOptions, SvgImage, SvgOptions,
 };
 use kurbo::{Affine, BezPath, Shape};
 use tiny_skia::Pixmap;
@@ -98,12 +98,6 @@ fn fault1_svg_broken_commands_do_not_leak_transform_or_clip() {
 // Fault 2: SVG images in the PDF used abs_bounding_box with the group
 // transform already applied.
 // ---------------------------------------------------------------------------
-
-const JPEG_AND_SVG_IMAGE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-  <g transform="translate(10 10)">
-    <image x="5" y="5" width="20" height="20" href="data:image/png;base64,_PNG_"/>
-  </g>
-</svg>"##;
 
 fn one_px_png(color: [u8; 4]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -284,9 +278,10 @@ fn fault4_svg_text_with_supplied_font_draws_in_png_and_svg() {
 /// Finds a TrueType font for text tests. Looks in the web package fonts
 /// first, then a few common system paths.
 fn test_fonts() -> Option<Fonts> {
+    // The test runs with the package directory as its working directory,
+    // inside the container at /repo/engine/crates/ink-export.
     let candidates = [
-        "../web/src/engine-pkg/fonts",
-        "../../web/src/engine-pkg/fonts",
+        "../../../web/src/engine-pkg/fonts",
         "web/src/engine-pkg/fonts",
         "/usr/share/fonts/truetype/dejavu",
         "/usr/share/fonts/truetype/liberation",
@@ -335,16 +330,43 @@ fn fault5_empty_draw_clip_hides_everything_in_all_formats() {
     assert_eq!(report.issues.len(), 0);
 }
 
+// A clipPath with a `transform` and `clipPathUnits="objectBoundingBox"`
+// (which usvg also folds into the clip path's transform). SVG 1.1 does not
+// allow a `<g>` inside a clipPath; usvg ignores such children and then drops
+// the clipped element entirely, so the group case cannot be written as an
+// SVG input.
 const CLIP_TRANSFORM_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
   <defs>
     <clipPath id="c" transform="translate(10 10)">
-      <g transform="translate(5 5)">
-        <rect x="0" y="0" width="10" height="10" fill-rule="evenodd"/>
-      </g>
+      <rect x="0" y="0" width="10" height="10" fill-rule="evenodd"/>
     </clipPath>
   </defs>
   <rect x="0" y="0" width="40" height="40" fill="#ff0000" clip-path="url(#c)"/>
 </svg>"##;
+
+const CLIP_OBB_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <defs>
+    <clipPath id="c" clipPathUnits="objectBoundingBox">
+      <rect x="0" y="0" width="0.25" height="1"/>
+    </clipPath>
+  </defs>
+  <rect x="10" y="0" width="20" height="40" fill="#ff0000" clip-path="url(#c)"/>
+</svg>"##;
+
+#[test]
+fn fault5_clip_units_object_bounding_box_place_the_clip() {
+    // The object bbox of the rect is 10..30 x 0..40; the clip is its left
+    // quarter, 10..15 x 0..40 => page 40..45 x 30..70.
+    let page = page_with(vec![Item::Svg(svg_item(CLIP_OBB_SVG, 20.0, (50.0, 50.0)))]);
+    let out = export_png(&page, &PngOptions::default()).unwrap();
+    assert_eq!(out.report.issues.len(), 0, "{:?}", out.report.issues);
+    let pm = decode_png(&out.bytes);
+    assert_eq!(pixel(&pm, 42, 50), [255, 0, 0, 255], "inside the clip");
+    assert_eq!(pixel(&pm, 48, 50), [255, 255, 255, 255], "outside the clip");
+    let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
+    assert_eq!(report.issues.len(), 0, "{:?}", report.issues);
+    assert!(report.rasterised.is_empty(), "{:?}", report.rasterised);
+}
 
 #[test]
 fn fault5_svg_clip_transform_and_group_transforms_apply_to_the_clip_shape() {
@@ -353,10 +375,10 @@ fn fault5_svg_clip_transform_and_group_transforms_apply_to_the_clip_shape() {
     assert_eq!(out.report.issues.len(), 0, "{:?}", out.report.issues);
     let pm = decode_png(&out.bytes);
     // Source (0,0)..(40,40) maps to page 30..70 (centre 50, half extent 20).
-    // The clip rect is at source 15..25 => page 45..55 in both axes.
-    assert_eq!(pixel(&pm, 50, 50), [255, 0, 0, 255], "inside the transformed clip");
+    // The clip rect is at source 10..20 => page 40..50 in both axes.
+    assert_eq!(pixel(&pm, 45, 45), [255, 0, 0, 255], "inside the transformed clip");
     assert_eq!(pixel(&pm, 36, 36), [255, 255, 255, 255], "outside the clip");
-    assert_eq!(pixel(&pm, 65, 65), [255, 255, 255, 255], "outside the clip");
+    assert_eq!(pixel(&pm, 55, 55), [255, 255, 255, 255], "outside the clip");
 
     // The PDF must place the clip the same way (vector, not rasterised).
     let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
@@ -422,15 +444,12 @@ fn fault6_blend_mode_in_svg_is_handled_in_pdf() {
     let page = page_with(vec![Item::Svg(svg_item(BLEND_SVG, 20.0, (50.0, 50.0)))]);
     let (pdf, report) = export_pdf(&[page.clone()], &PdfOptions::default()).unwrap();
     assert_eq!(report.issues.len(), 0, "{:?}", report.issues);
-    // Either drawn as vector with a blend mode (pdf has /BM /Multiply) or
-    // rasterised and counted.
-    if report.rasterised.is_empty() {
-        let text = String::from_utf8_lossy(&pdf);
-        assert!(text.contains("/Multiply"), "blend mode in the PDF");
-    } else {
-        assert_eq!(report.rasterised.len(), 1);
-        assert_eq!(report.rasterised[0].reason, RasterisedReason::BlendMode);
-    }
+    // Drawn as vector: the PDF has the blend mode as a graphics state, not a
+    // rasterised image of the group.
+    assert!(report.rasterised.is_empty(), "{:?}", report.rasterised);
+    assert_eq!(report.svg_groups, 1);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/Multiply"), "blend mode in the PDF");
     // PNG draws it: red * 0.502 = 128 red.
     let pm = decode_png(&export_png(&page, &PngOptions::default()).unwrap().bytes);
     let [r, g, b, _] = pixel(&pm, 50, 50);
@@ -445,10 +464,12 @@ const ISOLATE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40"
 #[test]
 fn fault6_isolated_group_is_drawn() {
     let page = page_with(vec![Item::Svg(svg_item(ISOLATE_SVG, 20.0, (50.0, 50.0)))]);
-    let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
+    let (pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
     assert_eq!(report.issues.len(), 0, "{:?}", report.issues);
-    // Vector with an isolated layer, or counted as rasterised.
-    assert!(report.rasterised.len() <= 1);
+    // Vector, drawn as an isolated transparency group.
+    assert!(report.rasterised.is_empty(), "{:?}", report.rasterised);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/Group"), "transparency group in the PDF");
 }
 
 // ---------------------------------------------------------------------------
@@ -484,4 +505,54 @@ fn fault8_every_failure_is_reported_and_nothing_else_lost() {
         let items: Vec<usize> = report.issues.iter().map(|i| i.item).collect();
         assert_eq!(items, vec![0, 2], "{name}: {:?}", report.issues);
     }
+}
+
+#[test]
+fn fault2_nested_svg_image_is_placed_once_with_its_viewbox() {
+    // A nested SVG image (data URL) with its own viewBox offset and a
+    // non-square size, inside a translated group of the outer SVG.
+    fn b64(data: &[u8]) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut s = String::new();
+        for c in data.chunks(3) {
+            let n = ((c[0] as u32) << 16)
+                | ((*c.get(1).unwrap_or(&0) as u32) << 8)
+                | *c.get(2).unwrap_or(&0) as u32;
+            s.push(A[((n >> 18) & 63) as usize] as char);
+            s.push(A[((n >> 12) & 63) as usize] as char);
+            s.push(if c.len() > 1 {
+                A[((n >> 6) & 63) as usize] as char
+            } else {
+                '='
+            });
+            s.push(if c.len() > 2 {
+                A[(n & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+        s
+    }
+    let inner = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="10 5 20 10"><rect x="10" y="5" width="10" height="10" fill="#ff0000"/><rect x="20" y="5" width="10" height="10" fill="#0000ff"/></svg>"##;
+    let uri = format!("data:image/svg+xml;base64,{}", b64(inner.as_bytes()));
+    let outer = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <g transform="translate(10 10)"><image x="5" y="5" width="20" height="10" href="{uri}"/></g>
+</svg>"##
+    );
+    let page = page_with(vec![Item::Svg(svg_item(&outer, 20.0, (50.0, 50.0)))]);
+    let out = export_png(&page, &PngOptions::default()).unwrap();
+    assert_eq!(out.report.issues.len(), 0, "{:?}", out.report.issues);
+    let pm = decode_png(&out.bytes);
+    // Source (0,0)..(40,40) maps to page 30..70. The image is at source
+    // 15..35 x 15..25 (group 10,10 + x=5,y=5, 20x10) => page 45..65 x 45..55.
+    // Its left half is red, right half blue.
+    assert_eq!(pixel(&pm, 50, 50), [255, 0, 0, 255], "red half");
+    assert_eq!(pixel(&pm, 60, 50), [0, 0, 255, 255], "blue half");
+    assert_eq!(pixel(&pm, 42, 50), [255, 255, 255, 255], "left of it");
+    assert_eq!(pixel(&pm, 50, 60), [255, 255, 255, 255], "below it");
+
+    let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
+    assert_eq!(report.issues.len(), 0, "{:?}", report.issues);
+    assert!(report.rasterised.is_empty(), "{:?}", report.rasterised);
 }

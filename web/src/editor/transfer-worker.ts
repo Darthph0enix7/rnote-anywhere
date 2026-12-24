@@ -72,7 +72,7 @@ const actions = {
     });
   },
   pdfPageSvg(page: number): Picture {
-    const { svg, width, height } = normalize_svg(opened(pdf).page_svg(page));
+    const { svg, width, height } = opened(pdf).page_svg(page);
     return { kind: 'svg', svg, width, height };
   },
   pdfPageBitmap(page: number, placedWidth: number, scale: number): Picture {

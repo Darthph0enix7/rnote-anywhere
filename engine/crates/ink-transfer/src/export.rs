@@ -97,6 +97,7 @@ pub fn document(engine: &Engine, title: &str, prefs: &DocPrefs) -> anyhow::Resul
                 .collect::<anyhow::Result<Vec<_>>>()?;
             let options = PdfOptions {
                 title: Some(title.to_string()),
+                fonts: crate::fonts::for_svg(),
                 ..Default::default()
             };
             let (bytes, report) = ink_export::export_pdf(&pages, &options)?;
@@ -128,6 +129,7 @@ pub fn content(content: &StrokeContent, prefs: &PagePrefs) -> anyhow::Result<Exp
             &page,
             &PngOptions {
                 scale,
+                fonts: crate::fonts::for_svg(),
                 ..Default::default()
             },
         )?,
@@ -136,6 +138,7 @@ pub fn content(content: &StrokeContent, prefs: &PagePrefs) -> anyhow::Result<Exp
             &JpegOptions {
                 scale,
                 quality: prefs.jpg_quality.clamp(1, 100),
+                fonts: crate::fonts::for_svg(),
                 ..Default::default()
             },
         )?,
@@ -147,7 +150,12 @@ pub fn content(content: &StrokeContent, prefs: &PagePrefs) -> anyhow::Result<Exp
 }
 
 fn svg(page: &Page) -> anyhow::Result<Exported> {
-    let output = ink_export::export_svg(page, &SvgOptions::default())?;
+    let output = ink_export::export_svg(
+        page,
+        &SvgOptions {
+            fonts: crate::fonts::for_svg(),
+        },
+    )?;
     Ok(Exported {
         bytes: output.svg.into_bytes(),
         problems: problems(&output.report),

@@ -59,8 +59,8 @@ export class Autosave {
   private failureCode: string | undefined;
   private retries = 0;
   private closed = false;
-  /** Resolves when the current write cycle is idle. */
-  private idleWaiters: Array<() => void> = [];
+  /** The latest write. Never rejects. */
+  private current: Promise<boolean> = Promise.resolve(true);
 
   constructor(options: AutosaveOptions) {
     this.options = options;
@@ -87,19 +87,18 @@ export class Autosave {
   }
 
   /**
-   * Writes now and waits for the result, if anything is unsaved. Used before
-   * closing a note or a tab. A failure is reported through the state and the
-   * promise resolves false.
+   * Writes now and waits until nothing is unsaved. Used before closing a note
+   * or a tab. Resolves false if a write failed, or if the document kept
+   * changing all the time; the note is still unsaved then.
    */
   async flush(): Promise<boolean> {
-    this.cancelTimer();
-    if (!this.changedSinceWrite && !this.writing) return !this.failed || this.state.kind === 'saved';
-    if (!this.writing && this.changedSinceWrite) {
-      const ok = await this.writeNow();
-      return ok;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (this.writing) await this.current;
+      this.cancelTimer();
+      if (!this.changedSinceWrite) return true;
+      if (!(await this.writeNow())) return false;
     }
-    await this.idle();
-    return this.state.kind === 'saved';
+    return !this.changedSinceWrite;
   }
 
   /** A write failed: let the retry wait run out now. */
@@ -113,7 +112,6 @@ export class Autosave {
   close(): void {
     this.closed = true;
     this.cancelTimer();
-    this.resolveIdle();
   }
 
   private setState(state: SaveState): void {
@@ -155,11 +153,13 @@ export class Autosave {
     }
   }
 
-  private async writeNow(): Promise<boolean> {
-    if (this.writing) {
-      this.writeAgain = true;
-      return this.idleThenSaved();
-    }
+  private writeNow(): Promise<boolean> {
+    if (this.writing) this.writeAgain = true;
+    else this.current = this.write();
+    return this.current;
+  }
+
+  private async write(): Promise<boolean> {
     this.writing = true;
     this.writeAgain = false;
     this.cancelTimer();
@@ -188,7 +188,7 @@ export class Autosave {
     } finally {
       this.writing = false;
       if (this.closed) {
-        this.resolveIdle();
+        // Nobody listens any more
       } else if (this.writeAgain || (ok && this.changedSinceWrite)) {
         // Something changed while writing: write once more after the pause.
         this.writeAgain = false;
@@ -197,27 +197,9 @@ export class Autosave {
         this.schedule();
       } else {
         this.setState({ kind: 'saved' });
-        this.resolveIdle();
       }
     }
     return ok;
-  }
-
-  private async idleThenSaved(): Promise<boolean> {
-    await this.idle();
-    return this.state.kind === 'saved';
-  }
-
-  private idle(): Promise<void> {
-    if (!this.writing && !this.changedSinceWrite) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
-
-  private resolveIdle(): void {
-    if (this.writing) return;
-    const waiters = this.idleWaiters;
-    this.idleWaiters = [];
-    for (const resolve of waiters) resolve();
   }
 }
 

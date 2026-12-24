@@ -80,12 +80,10 @@ pub(crate) fn export_pdf(pages: &[Page], options: &PdfOptions) -> Result<(Vec<u8
         if let Some(clip) = rect_path(page.width, page.height) {
             surface.push_clip(&clip, FillRule::NonZero);
         }
-        if let Some(bg) = page.background {
-            if let Some(rect) = rect_path(page.width, page.height) {
-                surface.raw.set_fill(Some(fill_solid(bg)));
-                surface.raw.set_stroke(None);
-                surface.raw.draw_path(&rect);
-            }
+        if let (Some(bg), Some(rect)) = (page.background, rect_path(page.width, page.height)) {
+            surface.raw.set_fill(Some(fill_solid(bg)));
+            surface.raw.set_stroke(None);
+            surface.raw.draw_path(&rect);
         }
 
         let issues_start = report.issues.len();
@@ -322,7 +320,10 @@ fn draw_commands(surface: &mut SurfaceExt, cmds: &[DrawCmd]) -> std::result::Res
             }
             DrawCmd::Clip(path) => match clip_to_krilla(path) {
                 Some(ts) => surface.push_clip(&ts, FillRule::NonZero),
-                None => surface.push_clip(&empty_clip(), FillRule::NonZero),
+                None => match empty_clip() {
+                    Some(c) => surface.push_clip(&c, FillRule::NonZero),
+                    None => return Err("clip path could not be built".to_string()),
+                },
             },
             DrawCmd::Fill { path, rgba, even_odd } => {
                 if rgba & 0xff == 0 || path.is_empty() {
@@ -340,7 +341,7 @@ fn draw_commands(surface: &mut SurfaceExt, cmds: &[DrawCmd]) -> std::result::Res
                 surface.raw.draw_path(&ts);
             }
             DrawCmd::Stroke { path, rgba, width, style } => {
-                if rgba & 0xff == 0 || path.is_empty() || !(*width > 0.0) {
+                if rgba & 0xff == 0 || path.is_empty() || *width <= 0.0 {
                     continue;
                 }
                 let Some(ts) = to_krilla_path(path) else { continue };
@@ -375,15 +376,12 @@ fn clip_to_krilla(path: &BezPath) -> Option<Path> {
 /// A clip that hides everything. krilla skips paths whose bounds have no
 /// area, so a zero-size rectangle would not clip; a tiny sliver far outside
 /// the page is used, which clips all content away.
-fn empty_clip() -> Path {
+fn empty_clip() -> Option<Path> {
+    let rect = krilla::geom::Rect::from_xywh(-4.0, -4.0, 1e-3, 1e-3)
+        .or_else(|| krilla::geom::Rect::from_xywh(0.0, 0.0, 1.0, 1.0))?;
     let mut pb = PathBuilder::new();
-    pb.push_rect(
-        krilla::geom::Rect::from_xywh(-4.0, -4.0, 1e-3, 1e-3)
-            .unwrap_or_else(|| krilla::geom::Rect::from_xywh(0.0, 0.0, 1.0, 1.0).unwrap()),
-    );
-    // The two rectangles above always build a path; the fallback only
-    // exists so this function cannot panic.
-    pb.finish().unwrap_or_else(|| empty_clip())
+    pb.push_rect(rect);
+    pb.finish()
 }
 
 fn draw_bitmap(surface: &mut SurfaceExt, bitmap: &crate::Bitmap) -> std::result::Result<(), String> {
@@ -418,10 +416,10 @@ fn draw_svg_tree(
 /// Push order for a group, outermost first:
 ///  * the group's transform;
 ///  * the clip (baked into one path in the group's user space, see
-///    [`clip_path_to_krilla`]);
-///  * a blend mode and an isolated layer when the group blends, isolates or
-///    has opacity below 1, so the group composites once as SVG requires;
-///  * an opacity below 1, applied to the layer contents.
+///    [`clip_path_to_krilla`], plus any clip on the clip path itself);
+///  * a blend mode, and an isolated layer when the group blends or isolates,
+///    so the group is painted as one transparency group as SVG requires;
+///  * an opacity below 1, applied to the group's contents as one.
 ///
 /// Every push made here is popped again before returning (also on error), so
 /// a broken group cannot leave transforms or clips active for later items.
@@ -436,10 +434,13 @@ fn draw_group(surface: &mut SurfaceExt, group: &usvg::Group) -> std::result::Res
             push_clip_chain(surface, clip)?;
         }
         let op = group.opacity().get();
-        if crate::svgembed::group_needs_layer(group) {
-            // PDF blend modes only take effect through an isolated group;
-            // an isolated group also makes opacity apply to the composite.
+        if group.blend_mode() != usvg::BlendMode::Normal {
+            // PDF blend modes apply when an object is painted; the group is
+            // painted as one transparency group, so the blend mode sits on
+            // that group.
             surface.push_blend_mode(usvg_blend_mode(group.blend_mode()));
+            surface.push_isolated();
+        } else if group.isolate() {
             surface.push_isolated();
         }
         if op < 1.0 {
@@ -518,9 +519,15 @@ fn push_clip_chain(
     match clip_path_to_krilla(clip) {
         Some((pb, rule)) => match pb.finish() {
             Some(p) => surface.push_clip(&p, rule),
-            None => surface.push_clip(&empty_clip(), FillRule::NonZero),
+            None => match empty_clip() {
+                Some(c) => surface.push_clip(&c, FillRule::NonZero),
+                None => return Err("clip path could not be built".to_string()),
+            },
         },
-        None => surface.push_clip(&empty_clip(), FillRule::NonZero),
+        None => match empty_clip() {
+            Some(c) => surface.push_clip(&c, FillRule::NonZero),
+            None => return Err("clip path could not be built".to_string()),
+        },
     }
     if let Some(outer) = clip.clip_path() {
         push_clip_chain(surface, outer)?;
@@ -566,8 +573,7 @@ fn append_transformed(pb: &mut PathBuilder, path: &tiny_skia::Path, t: &usvg::Tr
 
 fn append_tiny_skia_path(pb: &mut PathBuilder, path: &tiny_skia::Path) {
     use tiny_skia::PathSegment;
-    let mut segs = path.segments();
-    while let Some(seg) = segs.next() {
+    for seg in path.segments() {
         match seg {
             PathSegment::MoveTo(p) => pb.move_to(p.x, p.y),
             PathSegment::LineTo(p) => pb.line_to(p.x, p.y),
@@ -707,10 +713,10 @@ fn draw_usvg_path(surface: &mut SurfaceExt, path: &usvg::Path) -> std::result::R
     Ok(())
 }
 
-/// Draws a usvg image node. The image's own rectangle `(0,0)..(w,h)` (its
-/// `bounding_box()`) is drawn in the parent group's user space; usvg wraps
-/// every image in a group carrying the view box transform, which the walk
-/// has already applied.
+/// Draws a usvg image node. krilla draws an image into `(0,0)..(w,h)` of the
+/// current user space, which is exactly the image's own rectangle in its
+/// parent group's user space: usvg wraps every image in a group carrying the
+/// view box transform, which the walk has already applied.
 fn draw_usvg_image(
     surface: &mut SurfaceExt,
     img: &usvg::Image,
@@ -720,14 +726,6 @@ fn draw_usvg_image(
     }
     let bbox = img.bounding_box();
     let mark = surface.depth;
-    surface.push_transform(&Transform::from_row(
-        bbox.width(),
-        0.0,
-        0.0,
-        bbox.height(),
-        0.0,
-        0.0,
-    ));
     let result = match img.kind() {
         usvg::ImageKind::PNG(bytes) => draw_raster_bytes(surface, bytes, "PNG"),
         usvg::ImageKind::JPEG(bytes) => match Image::from_jpeg(krilla::Data::from(bytes.as_ref().clone()), true) {
@@ -739,34 +737,24 @@ fn draw_usvg_image(
             Err(e) => Err(format!("embedded JPEG could not be embedded: {e}")),
         },
         usvg::ImageKind::GIF(bytes) => {
-            match Image::from_gif(krilla::Data::from(bytes.as_ref().clone()), true) {
-                Ok(image) => {
-                    let (w, h) = image.size();
-                    surface.raw.draw_image(image, image_size(w, h)?);
-                    Ok(())
-                }
-                Err(e) => Err(format!("embedded GIF could not be embedded: {e}")),
-            }
+            let (w, h, rgba) = crate::svgembed::decode_gif(bytes)?;
+            let image = Image::from_rgba8(rgba, w, h);
+            surface.raw.draw_image(image, image_size(w, h)?);
+            Ok(())
         }
         usvg::ImageKind::WEBP(bytes) => {
-            match Image::from_webp(krilla::Data::from(bytes.as_ref().clone()), true) {
-                Ok(image) => {
-                    let (w, h) = image.size();
-                    surface.raw.draw_image(image, image_size(w, h)?);
-                    Ok(())
-                }
-                Err(e) => Err(format!("embedded WebP could not be embedded: {e}")),
-            }
+            let (w, h, rgba) = crate::svgembed::decode_webp(bytes)?;
+            let image = Image::from_rgba8(rgba, w, h);
+            surface.raw.draw_image(image, image_size(w, h)?);
+            Ok(())
         }
         usvg::ImageKind::SVG(tree) => {
-            let size = tree.size();
-            surface.push_transform(&Transform::from_scale(
-                bbox.width() / size.width(),
-                bbox.height() / size.height(),
-            ));
-            let r = draw_group(surface, tree.root());
-            surface.pop_to(mark + 1);
-            r
+            // The inner tree's coordinates are its own size; usvg wraps the
+            // image in a group whose transform maps that rectangle onto the
+            // image's view box, which the walk has applied.
+            let type_size = tree.size();
+            let _ = (type_size, bbox);
+            draw_group(surface, tree.root())
         }
     };
     surface.pop_to(mark);
@@ -795,7 +783,9 @@ fn draw_svg_raster(
     scale: f64,
 ) -> std::result::Result<(), String> {
     let (w, h, data) = crate::svgembed::rasterise(prepared, scale)?;
-    let image = Image::from_rgba8(data, w, h);
+    // resvg renders into a premultiplied tiny-skia pixmap; krilla takes
+    // straight alpha.
+    let image = Image::from_rgba8(crate::premul_to_straight(&data), w, h);
     let mark = surface.depth;
     // The raster covers the source's own rectangle; map that through the
     // placement and draw the pixels into it.

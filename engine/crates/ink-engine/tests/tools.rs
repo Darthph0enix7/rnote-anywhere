@@ -410,3 +410,15 @@ fn the_laser_fades_and_leaves_nothing() {
     assert!(pen.engine.pen_overlay().is_empty());
     assert!(pen.strokes().is_empty() && !pen.engine.can_undo());
 }
+
+#[test]
+fn a_cleared_document_can_be_restored() {
+    let mut pen = Pen::with_two_shapes();
+    pen.select_first();
+    let now = pen.now();
+    let _ = pen.engine.clear_document(now);
+    assert_eq!((pen.strokes().len(), pen.selected()), (0, 0));
+    let now = pen.now();
+    let _ = pen.engine.undo(now);
+    assert_eq!(pen.strokes().len(), 2);
+}

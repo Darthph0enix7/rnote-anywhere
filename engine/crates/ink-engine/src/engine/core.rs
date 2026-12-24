@@ -723,6 +723,42 @@ impl Engine {
 
     // Document
 
+    /// Remove everything from the pages. Can be undone.
+    pub fn clear_document(&mut self, now: Instant) -> WidgetFlags {
+        let mut widget_flags = self.pen_finish(now);
+        let keys = self.store.stroke_keys_as_rendered();
+        if !keys.is_empty() {
+            self.store.set_selected_keys(&keys, false);
+            self.store.set_trashed_keys(&keys, true);
+            widget_flags |= self.finish_change(now);
+        }
+        widget_flags | self.return_to_origin()
+    }
+
+    /// Show the upper left corner of the first page.
+    pub fn return_to_origin(&mut self) -> WidgetFlags {
+        let zoom = self.camera.total_zoom();
+        let margin = -Document::SHADOW_WIDTH * zoom;
+        let page_width = self.document.config.format.width() * zoom;
+        let view_width = self.camera.size()[0];
+        let x = if page_width <= view_width {
+            (page_width - view_width) * 0.5
+        } else {
+            margin
+        };
+        self.set_view_offset(na::vector![x, margin])
+    }
+
+    /// Make the document as small as its content allows.
+    pub fn resize_to_fit_content(&mut self) -> WidgetFlags {
+        let mut widget_flags = self
+            .document
+            .resize_to_fit_content(&self.store, &self.camera)
+            | self.camera.set_offset(self.camera.offset(), &self.document);
+        widget_flags.redraw = true;
+        widget_flags
+    }
+
     /// Add a page. Only for the layout with a fixed size.
     pub fn add_page(&mut self) -> WidgetFlags {
         let mut widget_flags = WidgetFlags::default();

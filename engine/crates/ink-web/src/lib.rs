@@ -517,6 +517,18 @@ impl WebEngine {
 
     // Pages
 
+    pub fn clear_document(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.clear_document(Instant::from_millis_f64(now)))
+    }
+
+    pub fn return_to_origin(&mut self) -> u32 {
+        to_bits(self.inner.return_to_origin())
+    }
+
+    pub fn resize_to_fit_content(&mut self) -> u32 {
+        to_bits(self.inner.resize_to_fit_content())
+    }
+
     pub fn add_page(&mut self) -> u32 {
         to_bits(self.inner.add_page())
     }
