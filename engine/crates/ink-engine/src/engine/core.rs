@@ -66,6 +66,8 @@ pub struct Engine {
     pub camera: Camera,
     pub store: StrokeStore,
     pub config: EngineConfig,
+    /// Inserted pictures are made small enough not to cross a page border.
+    pub respect_borders: bool,
     /// The modifier keys that are held at the moment.
     pub modifier_keys: HashSet<ModifierKey>,
     penholder: PenHolder,
@@ -549,7 +551,7 @@ impl Engine {
             layout_fixed_width: self.document.config.layout.is_fixed_width(),
             max_viewpoint: Some(self.camera.viewport().maxs),
             restrain_to_viewport: true,
-            respect_borders: false,
+            respect_borders: self.respect_borders,
         };
         calculate_resize_ratio(resize, size, pos)
     }

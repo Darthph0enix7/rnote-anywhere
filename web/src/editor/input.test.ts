@@ -39,6 +39,7 @@ beforeEach(() => {
     panBy: log('pan'),
     zoomBy: log('zoom'),
     longPress: log('long press'),
+    contextMenu: log('menu'),
     penHover: (eraserEnd) => hovers.push(eraserEnd),
     penLeave: () => {},
     setModifiers: (bits) => modifiers.push(bits),
@@ -286,6 +287,26 @@ describe('buttons and keys for the engine', () => {
   });
 });
 
+describe('moving the page with Alt', () => {
+  it('moves, zooms with Shift, and never draws', () => {
+    send('pointerdown', 1, 'pen', 0, { altKey: true });
+    send('pointermove', 1, 'pen', 10, { altKey: true, button: -1 });
+    send('pointerup', 1, 'pen', 10, { altKey: true, buttons: 0 });
+    expect(calls).toEqual([['pan', -10, 0]]);
+    calls.length = 0;
+    send('pointerdown', 1, 'mouse', 50, { altKey: true, shiftKey: true });
+    send('pointermove', 1, 'mouse', 50, { altKey: true, shiftKey: true, button: -1, clientY: -20 });
+    send('pointerup', 1, 'mouse', 50, { buttons: 0 });
+    expect(names()).toEqual(['zoom']);
+    expect(calls[0]![1] as number).toBeCloseTo(Math.exp(0.1));
+    expect(calls[0]!.slice(2)).toEqual([50, 0]);
+    calls.length = 0;
+    send('pointerdown', 1, 'pen', 0);
+    send('pointerup', 1, 'pen', 0, { buttons: 0 });
+    expect(names()).toEqual(['down', 'up']);
+  });
+});
+
 describe('touch', () => {
   beforeEach(() => (time += 1000));
 
@@ -320,6 +341,26 @@ describe('touch', () => {
     expect(press(() => send('pointermove', 2, 'touch', 160))).toBe(0);
     expect(press(() => send('pointerup', 2, 'touch', 100))).toBe(0);
     expect(press(() => {})).toBe(1);
+  });
+
+  it('opens the menu for one resting finger only', () => {
+    send('pointerdown', 1, 'touch', 30);
+    vi.advanceTimersByTime(1000);
+    expect(calls).toEqual([['menu', 30, 0]]);
+    send('pointermove', 1, 'touch', 90);
+    send('pointerup', 1, 'touch', 90);
+    send('pointerdown', 1, 'touch', 30);
+    send('pointermove', 1, 'touch', 60);
+    vi.advanceTimersByTime(1000);
+    expect(names()).toEqual(['menu', 'pan']);
+  });
+
+  it('can move with two fingers without zooming', () => {
+    input.options.blockPinchZoom = true;
+    send('pointerdown', 1, 'touch', 0);
+    send('pointerdown', 2, 'touch', 100);
+    send('pointermove', 2, 'touch', 200);
+    expect(names()).toEqual(['pan']);
   });
 
   it('drops the stroke when all input is reset', () => {

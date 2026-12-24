@@ -524,9 +524,13 @@ export class Editor implements InputTarget, TextTarget {
     this.apply(bits);
   }
 
-  /** Insert text at the cursor, or as a new text on the visible part of the page. */
-  insertText(text: string): void {
-    this.apply(this.engine.insert_text(text.replace(/\r\n?/g, '\n'), performance.now()));
+  /** Insert text at the cursor, or as a new text on the visible part of the page or at a position. */
+  insertText(text: string, at?: { x: number; y: number }): void {
+    const [clean, now] = [text.replace(/\r\n?/g, '\n'), performance.now()];
+    if (at) {
+      const [ox, oy, zoom] = this.engine.view() as unknown as [number, number, number];
+      this.apply(this.engine.insert_text_at(clean, (ox + at.x) / zoom, (oy + at.y) / zoom, now));
+    } else this.apply(this.engine.insert_text(clean, now));
     this.textInput.reset();
   }
 
@@ -612,6 +616,24 @@ export class Editor implements InputTarget, TextTarget {
       this.pasteStrokes(strokes);
     } else if (text) this.insertText(text);
   };
+
+  /** Settings of the drawing area that do not belong to a pen. */
+  setView(options: { blockPinchZoom: boolean; inertia: boolean; respectBorders: boolean }): void {
+    this.input.options.blockPinchZoom = options.blockPinchZoom;
+    this.input.options.inertia = options.inertia;
+    this.engine.set_respect_borders(options.respectBorders);
+  }
+
+  private menuListener: ((x: number, y: number) => void) | null = null;
+
+  /** Called when a finger rests on the page. The position is in the drawing area. */
+  onContextMenu(listener: (x: number, y: number) => void): void {
+    this.menuListener = listener;
+  }
+
+  contextMenu(x: number, y: number): void {
+    this.menuListener?.(x, y);
+  }
 
   setTouchDrawing(on: boolean): void {
     if (this.input.options.touchDrawing === on) return;
@@ -784,6 +806,8 @@ export class Editor implements InputTarget, TextTarget {
     if (this.penIsDown && tool === 'typewriter') this.contact |= this.countClick(sample);
     if (this.inking) this.renderer.drawLive();
     else this.apply(this.contact);
+    // For the cursor
+    if (this.penIsDown) this.host.dataset['drawing'] = '';
     this.brushSound = null;
     if (this.inking && this.sounds) {
       this.brushSound = this.brush.style === 'marker' ? 'marker' : 'brush';
@@ -814,6 +838,7 @@ export class Editor implements InputTarget, TextTarget {
   penUp(sample: Float64Array): void {
     this.contact |= this.engine.pen_up(sample);
     this.penIsDown = false;
+    delete this.host.dataset['drawing'];
     if (this.inking) this.renderer.finishLive(true);
     else this.renderer.update(true);
     this.syncText();
@@ -824,6 +849,7 @@ export class Editor implements InputTarget, TextTarget {
   penDiscard(): void {
     const bits = this.contact | this.engine.pen_discard(performance.now());
     this.penIsDown = false;
+    delete this.host.dataset['drawing'];
     this.renderer.clearLive();
     this.renderer.update();
     if (!this.inking && bits & MODIFIED) this.documentChanged();

@@ -27,7 +27,10 @@ export interface InputTarget {
   penLeave(): void;
   /** Bits of held keys: 1 shift, 2 ctrl or command, 4 alt. Only called when they change. */
   setModifiers(bits: number): void;
+  /** Two fingers rest on the page. */
   longPress(): void;
+  /** One finger rests on the page. */
+  contextMenu(x: number, y: number): void;
   panBy(dx: number, dy: number): void;
   zoomBy(factor: number, x: number, y: number): void;
 }
@@ -36,6 +39,10 @@ export interface InputOptions {
   touchDrawing: boolean;
   /** Chrome on Android reports the side button as the tip while hovering. Elsewhere it is noise. */
   hoverTipIsButton: boolean;
+  /** Two fingers only move the page. */
+  blockPinchZoom: boolean;
+  /** The page keeps moving for a while after a finger pushed it. */
+  inertia: boolean;
 }
 
 /** A stroke this short before the pan button was pressed is an accident, not ink. */
@@ -52,6 +59,14 @@ const LONG_PRESS_PX = 10;
 /** Fingers are ignored for this long after the pen, because the hand is still resting there. */
 const PALM_MS = 400;
 const WHEEL_LINE_PX = 40;
+/** Zoom change for each pixel of dragging with Alt and Shift, as on desktop. */
+const DRAG_ZOOM_STEP = 0.005;
+/** The speed of a finger is measured over this time before it is lifted. */
+const SPEED_MS = 80;
+/** The speed after inertia started falls to a third in this time. */
+const INERTIA_MS = 325;
+/** Slower than this, in pixels per millisecond, the page stands still. */
+const MIN_SPEED = 0.05;
 /** Bits of PointerEvent.buttons. */
 const TIP_BUTTON = 1;
 const BARREL_BUTTON = 2;
@@ -68,6 +83,8 @@ type Sample = [x: number, y: number, pressure: number, time: number];
 export class PointerInput {
   readonly options: InputOptions = {
     touchDrawing: false,
+    blockPinchZoom: false,
+    inertia: false,
     hoverTipIsButton: /Android|Harmony/i.test(globalThis.navigator?.userAgent ?? ''),
   };
   private drawing: {
@@ -80,7 +97,11 @@ export class PointerInput {
     /** The latest sample, to end the stroke with if the browser never reports the end. */
     last: Sample;
   } | null = null;
-  private panning: { id: number; last: Point } | null = null;
+  /** `alt` moves and `zoom` zooms the page while the tip or left button is held, with Alt. */
+  private panning: { id: number; last: Point; start: Point; by: 'middle' | 'alt' | 'zoom' } | null = null;
+  /** The latest movements of a single finger. */
+  private track: { x: number; y: number; time: number }[] = [];
+  private gliding = 0;
   private readonly fingers = new Map<number, Point>();
   private lastPen = -Infinity;
   /** The button that was seen while hovering. */
@@ -163,6 +184,7 @@ export class PointerInput {
   dispose(): void {
     this.notLifted();
     clearTimeout(this.pressTimer);
+    this.stopGliding();
     this.abort.abort();
   }
 
@@ -181,6 +203,7 @@ export class PointerInput {
     this.panning = null;
     this.fingers.clear();
     clearTimeout(this.pressTimer);
+    this.stopGliding();
     this.hoverButton = PenButton.Tip;
     this.waitForLift = null;
   }
@@ -208,6 +231,7 @@ export class PointerInput {
 
   private down(e: PointerEvent): void {
     e.preventDefault();
+    this.stopGliding();
     this.readModifiers(e);
     // The interface hears about it first, so it can close panels before the stroke starts.
     for (const listener of this.beforeInput) listener(e);
@@ -216,7 +240,8 @@ export class PointerInput {
     this.waitForLift = null;
     this.mayStart = null;
     // Pen buttons can be set to a middle click, so this is not only for mice
-    if (e.button === 1 || (e.buttons & MIDDLE_BUTTON) !== 0) return this.startPan(e);
+    if (e.button === 1 || (e.buttons & MIDDLE_BUTTON) !== 0) return this.startPan(e, 'middle');
+    if (e.altKey && e.button === 0) return this.startPan(e, e.shiftKey ? 'zoom' : 'alt');
     if (!this.wantsInk(e)) {
       // The tip can touch while this button is held, which is only reported as a movement
       if (e.pointerType === 'pen') this.mayStart = { id: e.pointerId, button: this.buttonOf(e) };
@@ -251,7 +276,7 @@ export class PointerInput {
     this.startDrawing(e, button);
   }
 
-  private startPan(e: PointerEvent): void {
+  private startPan(e: PointerEvent, by: 'middle' | 'alt' | 'zoom'): void {
     if (this.drawing) {
       if (e.timeStamp - this.drawing.start < ACCIDENT_MS) {
         this.notLifted();
@@ -259,7 +284,8 @@ export class PointerInput {
         this.target.penDiscard();
       } else this.finish();
     }
-    this.panning = { id: e.pointerId, last: this.point(e) };
+    const at = this.point(e);
+    this.panning = { id: e.pointerId, last: at, start: at, by };
   }
 
   /** End the stroke where it was last seen. */
@@ -339,6 +365,8 @@ export class PointerInput {
     this.pressMoved += Math.hypot(now.x - old.x, now.y - old.y);
     if (this.pressMoved > LONG_PRESS_PX) clearTimeout(this.pressTimer);
     if (!other) {
+      this.track.push({ ...now, time: e.timeStamp });
+      if (this.track.length > 20) this.track.shift();
       this.target.panBy(old.x - now.x, old.y - now.y);
       return;
     }
@@ -346,7 +374,7 @@ export class PointerInput {
     const distance = (p: Point) => Math.max(1, Math.hypot(p.x - other.x, p.y - other.y));
     const [from, to] = [centre(old), centre(now)];
     this.target.panBy(from.x - to.x, from.y - to.y);
-    this.target.zoomBy(distance(now) / distance(old), to.x, to.y);
+    if (!this.options.blockPinchZoom) this.target.zoomBy(distance(now) / distance(old), to.x, to.y);
   }
 
   /** A movement that is not part of a stroke, or one that starts or ends an action. */
@@ -363,15 +391,18 @@ export class PointerInput {
       }
     }
     const middle = (e.buttons & MIDDLE_BUTTON) !== 0;
-    if (middle && !this.panning) this.startPan(e);
+    if (middle && !this.panning) this.startPan(e, 'middle');
     if (e.buttons === 0 && e.pointerId === this.waitForLift) this.waitForLift = null;
 
     if (this.panning) {
       // The button and the movement can belong to different pointers, so any movement counts
       const now = this.point(e);
-      this.target.panBy(this.panning.last.x - now.x, this.panning.last.y - now.y);
+      const { last, start, by } = this.panning;
+      if (by === 'zoom') this.target.zoomBy(Math.exp((last.y - now.y) * DRAG_ZOOM_STEP), start.x, start.y);
+      else this.target.panBy(last.x - now.x, last.y - now.y);
       this.panning.last = now;
-      if (e.pointerId === this.panning.id && !middle) {
+      const held = by === 'middle' ? middle : this.touches(e);
+      if (e.pointerId === this.panning.id && !held) {
         this.panning = null;
         if (e.buttons !== 0) this.waitForLift = e.pointerId;
       }
@@ -402,8 +433,15 @@ export class PointerInput {
     if (penActive || e.timeStamp - this.lastPen < PALM_MS || this.fingers.size >= 2) return;
     this.fingers.set(e.pointerId, this.point(e));
     clearTimeout(this.pressTimer);
-    if (this.fingers.size === 2) {
-      this.pressMoved = 0;
+    this.pressMoved = 0;
+    this.track = [];
+    if (this.fingers.size === 1 && !this.options.touchDrawing) {
+      const { x, y } = this.point(e);
+      this.pressTimer = setTimeout(() => {
+        this.fingers.clear();
+        this.target.contextMenu(x, y);
+      }, LONG_PRESS_MS);
+    } else if (this.fingers.size === 2) {
       this.pressTimer = setTimeout(() => this.target.longPress(), LONG_PRESS_MS);
     }
     if (!this.options.touchDrawing) return;
@@ -423,7 +461,11 @@ export class PointerInput {
     if (this.waitForLift === e.pointerId) this.waitForLift = null;
     if (this.mayStart?.id === e.pointerId) this.mayStart = null;
     if (this.panning?.id === e.pointerId) this.panning = null;
-    if (this.fingers.delete(e.pointerId)) clearTimeout(this.pressTimer);
+    if (this.fingers.delete(e.pointerId)) {
+      clearTimeout(this.pressTimer);
+      if (this.fingers.size === 0 && !cancelled) this.glide(e.timeStamp);
+      this.track = [];
+    }
     if (!this.drawing?.ids.includes(e.pointerId)) return;
     this.notLifted();
     const { type, last } = this.drawing;
@@ -437,8 +479,33 @@ export class PointerInput {
     }
   }
 
+  /** Let the page run on with the speed of the finger. */
+  private glide(now: number): void {
+    const recent = this.track.filter((p) => now - p.time <= SPEED_MS);
+    const [first, last] = [recent[0], recent.at(-1)];
+    if (!this.options.inertia || this.options.touchDrawing || !first || !last || last.time <= first.time) return;
+    const time = last.time - first.time;
+    let [vx, vy] = [(first.x - last.x) / time, (first.y - last.y) / time];
+    let before = performance.now();
+    const step = (at: number) => {
+      const passed = Math.min(50, Math.max(0, at - before));
+      before = at;
+      this.target.panBy(vx * passed, vy * passed);
+      const slower = Math.exp(-passed / INERTIA_MS);
+      [vx, vy] = [vx * slower, vy * slower];
+      this.gliding = Math.hypot(vx, vy) > MIN_SPEED ? requestAnimationFrame(step) : 0;
+    };
+    if (Math.hypot(vx, vy) > MIN_SPEED) this.gliding = requestAnimationFrame(step);
+  }
+
+  private stopGliding(): void {
+    if (this.gliding) cancelAnimationFrame(this.gliding);
+    this.gliding = 0;
+  }
+
   private wheel(e: WheelEvent): void {
     e.preventDefault();
+    this.stopGliding();
     const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PX : 1;
     // Trackpad pinches arrive as wheel events with ctrlKey set
     if (e.ctrlKey || e.metaKey) {

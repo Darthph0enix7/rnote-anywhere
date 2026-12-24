@@ -191,6 +191,11 @@ impl WebEngine {
             .transpose()
     }
 
+    /// Whether inserted pictures may cross a page border.
+    pub fn set_respect_borders(&mut self, on: bool) {
+        self.inner.respect_borders = on;
+    }
+
     /// How much a picture has to be scaled down to be visible as a whole.
     pub fn fit_ratio(&self, width: f64, height: f64, x: f64, y: f64) -> f64 {
         self.inner.fit_ratio(vector![width, height], vector![x, y])
