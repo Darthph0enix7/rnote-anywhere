@@ -151,3 +151,19 @@ fn an_exported_document_can_be_imported_again() {
         );
     }
 }
+
+#[test]
+fn a_picture_that_fills_a_page_is_only_exported_on_that_page() {
+    let picture = |y: f64| {
+        page(&format!(
+            "<image left=\"0\" top=\"{y}\" right=\"600\" bottom=\"{}\">{PNG}</image>\n",
+            y + 800.0
+        ))
+    };
+    let source = document(&(picture(0.0) + &picture(0.0) + &picture(0.0)));
+    let mut engine = ink_engine::Engine::default();
+    let _ = engine.load_snapshot(import(source.as_bytes(), 96.0).unwrap().snapshot);
+    let (bytes, _) = ink_transfer::xopp::export(&engine, Default::default()).unwrap();
+    let again = import(&bytes, 96.0).unwrap().snapshot;
+    assert_eq!(again.stroke_components.len(), 3);
+}

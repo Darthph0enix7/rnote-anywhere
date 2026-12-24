@@ -7,6 +7,7 @@ import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey, Te
 import { PointerInput, type InputTarget, type PenButton } from './input';
 import { Recovery, type UnsavedDocument } from './recovery';
 import { Renderer } from './renderer';
+import { penSounds } from './sounds';
 import type { Transfer } from './transfer';
 import { TransferClient } from './transfer-client';
 import { IS_MAC, modifierBits, TextInput, textKey, type TextTarget } from './textinput';
@@ -444,7 +445,12 @@ export class Editor implements InputTarget, TextTarget {
 
   set config(config: EngineConfig) {
     this.apply(this.engine.set_engine_config(JSON.stringify(config), performance.now()));
+    if (config.pen_sounds && !this.sounds) penSounds.prepare();
+    this.sounds = config.pen_sounds;
   }
+
+  /** Whether sounds are on, because the settings are too slow to read for every event. */
+  private sounds = false;
 
   /** Show what a call to the engine changed. */
   private apply(bits: number): void {
@@ -496,6 +502,7 @@ export class Editor implements InputTarget, TextTarget {
     this.engine.set_modifiers(0);
     for (let i = 0; i < remove; i++) bits |= this.engine.key_pressed('Backspace', now);
     if (insert) bits |= this.engine.text_input(insert, now);
+    if (this.sounds) penSounds.key(insert ? null : 'Backspace');
     this.apply(bits);
   }
 
@@ -705,7 +712,10 @@ export class Editor implements InputTarget, TextTarget {
     this.engine.set_modifiers(bits);
     const result = this.engine.key_pressed(key, performance.now());
     this.engine.set_modifiers(modifierBits(e));
-    if (result & HANDLED) this.textInput.reset();
+    if (result & HANDLED) {
+      this.textInput.reset();
+      if (typing && this.sounds) penSounds.key(key);
+    }
     if (result & ~1) this.apply(result);
     return (result & HANDLED) !== 0;
   }
@@ -745,6 +755,7 @@ export class Editor implements InputTarget, TextTarget {
   private inking = false;
   /** What the current contact changed so far. */
   private contact = 0;
+  private brushSound: 'marker' | 'brush' | null = null;
 
   penDown(button: PenButton, sample: Float64Array): boolean {
     this.renderer.clearLive();
@@ -755,6 +766,11 @@ export class Editor implements InputTarget, TextTarget {
     if (this.penIsDown && tool === 'typewriter') this.contact |= this.countClick(sample);
     if (this.inking) this.renderer.drawLive();
     else this.apply(this.contact);
+    this.brushSound = null;
+    if (this.inking && this.sounds) {
+      this.brushSound = this.brush.style === 'marker' ? 'marker' : 'brush';
+      penSounds[this.brushSound]();
+    }
     return this.penIsDown;
   }
 
@@ -771,6 +787,7 @@ export class Editor implements InputTarget, TextTarget {
   penMove(samples: Float64Array): void {
     const bits = this.engine.pen_move(samples);
     this.contact |= bits;
+    if (this.brushSound === 'brush') penSounds.brush();
     if (this.inking) this.renderer.drawLive();
     else this.renderer.update();
     if (bits & VIEW) this.notify();

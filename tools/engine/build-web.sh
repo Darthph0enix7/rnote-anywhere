@@ -10,7 +10,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 OUT="${REPO_ROOT}/web/src/engine-pkg"
 
-"${HERE}/run.sh" cargo build --release -p ink-web -p ink-web-transfer --target wasm32-unknown-unknown
+# SIMD is available since Chrome 91, Firefox 89 and Safari 16.4. It makes image work much faster.
+"${HERE}/run.sh" env RUSTFLAGS="-C target-feature=+simd128" cargo build --release -p ink-web -p ink-web-transfer --target wasm32-unknown-unknown
 for name in ink_web ink_web_transfer; do
     "${HERE}/run.sh" wasm-bindgen --target web --out-dir target/web-pkg \
         "target/wasm32-unknown-unknown/release/${name}.wasm"
@@ -23,6 +24,8 @@ for name in ink_web ink_web_transfer; do
     done
 done
 printf '*\n' > "${OUT}/.gitignore"
+
+python3 "${HERE}/make-sounds.py" "${REPO_ROOT}/crates/rnote-engine/data/sounds" "${OUT}/sounds"
 
 mkdir -p "${OUT}/fonts"
 rm -f -- "${OUT}/fonts/"*.ttf

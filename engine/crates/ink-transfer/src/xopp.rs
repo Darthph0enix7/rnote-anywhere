@@ -9,7 +9,7 @@ use crate::xoppformat::{
 };
 use anyhow::Context;
 use ink_compose::penpath::Element;
-use ink_compose::shapes::Rectangle;
+use ink_compose::shapes::{Rectangle, Shapeable};
 use ink_compose::style::PressureCurve;
 use ink_compose::style::smooth::SmoothOptions;
 use ink_compose::{Color, PenPath, SplitOrder, Style, Transform};
@@ -20,6 +20,7 @@ use ink_engine::image::{Image, ImageBytes};
 use ink_engine::store::chrono_comp::StrokeLayer;
 use ink_engine::strokes::textstroke::TextStyle;
 use ink_engine::strokes::{BitmapImage, BrushStroke, Stroke, TextStroke};
+use p2d::bounding_volume::Aabb;
 use std::sync::Arc;
 
 const DPI_MIN: f64 = 1.0;
@@ -194,6 +195,11 @@ pub fn export(engine: &Engine, order: SplitOrder) -> anyhow::Result<(Vec<u8>, Ve
     for (i, bounds) in engine.pages_with_content(order).into_iter().enumerate() {
         let (mut strokes, mut images) = (Vec::new(), Vec::new());
         for stroke in engine.area_content(bounds).strokes {
+            // Neighbouring pages share a border, so a picture that fills a page touches the others
+            let is_picture = !matches!(stroke.as_ref(), Stroke::BrushStroke(_));
+            if is_picture && !overlaps(stroke.bounds(), bounds) {
+                continue;
+            }
             if let Stroke::BrushStroke(brushstroke) = stroke.as_ref() {
                 strokes.extend(export_stroke(brushstroke, bounds.mins.coords, scale));
                 continue;
@@ -284,6 +290,45 @@ fn export_stroke(
     })
 }
 
+/// Whether more than a border is shared.
+fn overlaps(a: Aabb, b: Aabb) -> bool {
+    const BORDER: f64 = 1.0;
+    let shared = a.maxs.coords.inf(&b.maxs.coords) - a.mins.coords.sup(&b.mins.coords);
+    // Small things can be thinner than the border
+    let needed = (a.extents() * 0.5).inf(&na::Vector2::repeat(BORDER));
+    shared[0] >= needed[0] && shared[1] >= needed[1]
+}
+
+/// The pixels of an upright bitmap, without scaling them.
+fn original_pixels(stroke: &Stroke) -> Option<Vec<u8>> {
+    let Stroke::BitmapImage(bitmap) = stroke else {
+        return None;
+    };
+    let m = bitmap.rectangle.transform.affine.matrix();
+    let upright = m[(0, 1)].abs() < 1e-9 && m[(1, 0)].abs() < 1e-9;
+    if !upright || m[(0, 0)] <= 0.0 || m[(1, 1)] <= 0.0 || !bitmap.image.is_valid() {
+        return None;
+    }
+    encode_image(&bitmap.image)
+}
+
+/// Write an image as a PNG file.
+fn encode_image(image: &Image) -> Option<Vec<u8>> {
+    let mut pixels = image.data.to_vec();
+    ink_export::premultiply_to_straight_in_place(&mut pixels);
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::write_buffer_with_format(
+        &mut out,
+        &pixels,
+        image.pixel_width,
+        image.pixel_height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .ok()?;
+    Some(out.into_inner())
+}
+
 fn export_image(
     stroke: &Arc<Stroke>,
     offset: na::Vector2<f64>,
@@ -291,18 +336,24 @@ fn export_image(
 ) -> anyhow::Result<XoppImage> {
     let content = StrokeContent::default().with_strokes(vec![Arc::clone(stroke)]);
     let bounds = content.bounds().context("it is empty")?;
-    let page = crate::export::to_page(&content, Look::STROKES_ONLY, 0.0)?;
-    let png = ink_export::export_png(
-        &page,
-        &ink_export::PngOptions {
-            scale: crate::export::BITMAP_SCALE,
-            fonts: crate::fonts::for_svg(),
-            ..Default::default()
-        },
-    )?;
-    if let Some(issue) = png.report.issues.first() {
-        anyhow::bail!("{}", issue.reason);
-    }
+    let png = match original_pixels(stroke) {
+        Some(png) => png,
+        None => {
+            let page = crate::export::to_page(&content, Look::STROKES_ONLY, 0.0)?;
+            let png = ink_export::export_png(
+                &page,
+                &ink_export::PngOptions {
+                    scale: crate::export::BITMAP_SCALE,
+                    fonts: crate::fonts::for_svg(),
+                    ..Default::default()
+                },
+            )?;
+            if let Some(issue) = png.report.issues.first() {
+                anyhow::bail!("{}", issue.reason);
+            }
+            png.bytes
+        }
+    };
     let (mins, maxs) = (
         (bounds.mins.coords - offset) * scale,
         (bounds.maxs.coords - offset) * scale,
@@ -312,7 +363,7 @@ fn export_image(
         top: mins[1],
         right: maxs[0],
         bottom: maxs[1],
-        data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png.bytes),
+        data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png),
     })
 }
 
