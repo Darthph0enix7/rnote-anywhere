@@ -62,6 +62,11 @@ export class Renderer {
   /** Ink above the live stroke. Only visible while that stroke belongs below ink. */
   readonly over = document.createElement('canvas');
   private readonly overCtx = context(this.over);
+  /** What the pen shows: shapes in progress, selection handles, the laser. */
+  readonly overlay = document.createElement('canvas');
+  private readonly overlayCtx = context(this.overlay);
+  private overlayUsed = false;
+  private overlayFrame = 0;
   private split = false;
   private readonly pageCtx = context(this.page, { alpha: false });
   private readonly liveCtx = context(this.live, { desynchronized: true });
@@ -94,7 +99,7 @@ export class Renderer {
 
   resize(width: number, height: number, dpr: number): void {
     this.dpr = dpr;
-    for (const canvas of [this.page, this.live, this.over, this.ink]) {
+    for (const canvas of [this.page, this.live, this.over, this.overlay, this.ink]) {
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
       canvas.style.width = `${width}px`;
@@ -260,15 +265,44 @@ export class Renderer {
     }
   }
 
+  // Overlay
+
+  /** Redraw only the overlay, for example because the pen hovers over a handle. */
+  requestOverlay(): void {
+    if (this.frame || this.overlayFrame) return;
+    this.overlayFrame = requestAnimationFrame((now) => {
+      this.overlayFrame = 0;
+      this.drawOverlay(now);
+    });
+  }
+
+  private drawOverlay(now: number): void {
+    const animated = this.engine.needs_animation_frame() && this.engine.animation_frame(now);
+    const data = this.engine.pen_overlay();
+    const ctx = this.overlayCtx;
+    if (this.overlayUsed) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
+    }
+    this.overlayUsed = data.length > 0;
+    if (this.overlayUsed) {
+      const [ox, oy] = this.origin();
+      const scale = this.scale();
+      ctx.setTransform(scale, 0, 0, scale, -ox, -oy);
+      replay(ctx, decode(data));
+    }
+    if (animated) this.requestOverlay();
+  }
+
   // Frames
 
   requestFrame(): void {
-    if (!this.frame) this.frame = requestAnimationFrame(() => this.drawFrame());
+    if (!this.frame) this.frame = requestAnimationFrame((now) => this.drawFrame(now));
   }
 
   /** Whether all visible tiles are drawn. For tests. */
   get idle(): boolean {
-    return this.frame === 0;
+    return this.frame === 0 && this.overlayFrame === 0;
   }
 
   private tileArea(tile: Tile): Box {
@@ -281,8 +315,10 @@ export class Renderer {
     };
   }
 
-  private drawFrame(): void {
+  private drawFrame(now: number): void {
     this.frame = 0;
+    cancelAnimationFrame(this.overlayFrame);
+    this.overlayFrame = 0;
     this.clock++;
     const start = performance.now();
     const [ox, oy] = this.origin();
@@ -328,6 +364,7 @@ export class Renderer {
     this.frame = 0;
     if (pending) this.requestFrame();
     this.evict();
+    this.drawOverlay(now);
   }
 
   private compose(

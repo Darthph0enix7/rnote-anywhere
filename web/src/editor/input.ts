@@ -3,17 +3,34 @@
 // The pen always draws. Fingers move the page: one pans, two pan and zoom. With touch drawing on,
 // one finger draws until a second one turns it into a gesture.
 
+/** What a stroke starts with. The numbers are part of the interface of the engine. */
+export enum PenButton {
+  Tip = 0,
+  EraserEnd = 1,
+  Side = 2,
+  SecondSide = 3,
+  RightMouse = 4,
+}
+
+const BUTTON_NAMES = ['ink', 'eraser end', 'side button', 'second side button', 'right mouse button'];
+
 export interface InputTarget {
-  penDown(erase: boolean, sample: Float64Array): boolean;
+  /** Returns whether something started. */
+  penDown(button: PenButton, sample: Float64Array): boolean;
   penMove(samples: Float64Array): void;
   penUp(sample: Float64Array): void;
   penDiscard(): void;
+  /** The pen or mouse moves without touching. */
+  penHover(eraserEnd: boolean, sample: Float64Array): void;
+  penLeave(): void;
+  /** Bits of held keys: 1 shift, 2 ctrl or command, 4 alt. Only called when they change. */
+  setModifiers(bits: number): void;
+  longPress(): void;
   panBy(dx: number, dy: number): void;
   zoomBy(factor: number, x: number, y: number): void;
 }
 
 export interface InputOptions {
-  eraser: boolean;
   touchDrawing: boolean;
   /** Chrome on Android reports the side button as the tip while hovering. Elsewhere it is noise. */
   hoverTipIsButton: boolean;
@@ -27,6 +44,9 @@ const ACCIDENT_MS = 150;
  */
 const LIFT_MS = 100;
 const LOG_SIZE = 600;
+/** Two fingers resting for this long, without moving further than this. */
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_PX = 10;
 /** Fingers are ignored for this long after the pen, because the hand is still resting there. */
 const PALM_MS = 400;
 const WHEEL_LINE_PX = 40;
@@ -45,14 +65,13 @@ type Sample = [x: number, y: number, pressure: number, time: number];
 
 export class PointerInput {
   readonly options: InputOptions = {
-    eraser: false,
     touchDrawing: false,
     hoverTipIsButton: /Android|Harmony/i.test(globalThis.navigator?.userAgent ?? ''),
   };
   private drawing: {
     /** Usually one. A tablet can report the touch as a mouse and the movement as a pen. */
     ids: number[];
-    erase: boolean;
+    button: PenButton;
     type: string;
     raw: boolean;
     start: number;
@@ -62,10 +81,14 @@ export class PointerInput {
   private panning: { id: number; last: Point } | null = null;
   private readonly fingers = new Map<number, Point>();
   private lastPen = -Infinity;
-  private hoverErase = false;
+  /** The button that was seen while hovering. */
+  private hoverButton = PenButton.Tip;
+  private modifiers = 0;
+  private pressTimer: ReturnType<typeof setTimeout> | undefined;
+  private pressMoved = 0;
   private liftTimer: ReturnType<typeof setTimeout> | undefined;
   /** This pointer may start a stroke with a movement, because its pointerdown was used up. */
-  private mayStart: { id: number; erase: boolean } | null = null;
+  private mayStart: { id: number; button: PenButton } | null = null;
   private readonly log: string[] = [];
   /** After panning with the tip on the surface, nothing is drawn until this pointer is lifted. */
   private waitForLift: number | null = null;
@@ -92,6 +115,9 @@ export class PointerInput {
     on('lostpointercapture', (e) => this.lost(e));
     on('contextmenu', (e) => e.preventDefault());
     on('wheel', (e) => this.wheel(e));
+    on('pointerleave', (e) => {
+      if (e.pointerType !== 'touch' && !this.drawing) this.target.penLeave();
+    });
     // Exactly one source for the samples of a stroke. Raw updates arrive before the matching
     // pointermove, but only over HTTPS. Use them once one was really received, not when the
     // browser merely claims to support them.
@@ -134,6 +160,7 @@ export class PointerInput {
 
   dispose(): void {
     this.notLifted();
+    clearTimeout(this.pressTimer);
     this.abort.abort();
   }
 
@@ -151,7 +178,8 @@ export class PointerInput {
     this.mayStart = null;
     this.panning = null;
     this.fingers.clear();
-    this.hoverErase = false;
+    clearTimeout(this.pressTimer);
+    this.hoverButton = PenButton.Tip;
     this.waitForLift = null;
   }
 
@@ -168,8 +196,17 @@ export class PointerInput {
     return [x, y, pressure, e.timeStamp];
   }
 
+  /** Also needed by the keyboard, whose events are not handled here. */
+  readModifiers(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): void {
+    const bits = (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 2 : 0) | (e.altKey ? 4 : 0);
+    if (bits === this.modifiers) return;
+    this.modifiers = bits;
+    this.target.setModifiers(bits);
+  }
+
   private down(e: PointerEvent): void {
     e.preventDefault();
+    this.readModifiers(e);
     // The interface hears about it first, so it can close panels before the stroke starts.
     for (const listener of this.beforeInput) listener(e);
     this.capture(e.pointerId);
@@ -180,25 +217,27 @@ export class PointerInput {
     if (e.button === 1 || (e.buttons & MIDDLE_BUTTON) !== 0) return this.startPan(e);
     if (!this.wantsInk(e)) {
       // The tip can touch while this button is held, which is only reported as a movement
-      if (e.pointerType === 'pen') this.mayStart = { id: e.pointerId, erase: this.wantsErase(e) };
+      if (e.pointerType === 'pen') this.mayStart = { id: e.pointerId, button: this.buttonOf(e) };
       return;
     }
     if (this.drawing?.type === 'pen' && e.pointerType === 'mouse') return;
-    this.startInk(e, this.wantsErase(e));
+    this.startInk(e, this.buttonOf(e));
   }
 
   /** Whether the tip touches, as opposed to a side button that is pressed while hovering. */
   private wantsInk(e: PointerEvent): boolean {
-    if (e.pointerType === 'mouse') return e.button === 0 || (e.buttons & TIP_BUTTON) !== 0;
+    if (e.pointerType === 'mouse') return e.button === 0 || e.button === 2;
     return e.button === 0 || e.pressure > 0;
   }
 
-  private wantsErase(e: PointerEvent): boolean {
-    if (e.pointerType !== 'pen') return false;
-    return (e.buttons & (BARREL_BUTTON | ERASER_BUTTON)) !== 0 || this.hoverErase;
+  private buttonOf(e: PointerEvent): PenButton {
+    if (e.pointerType === 'mouse') return e.button === 2 ? PenButton.RightMouse : PenButton.Tip;
+    if (e.pointerType !== 'pen') return PenButton.Tip;
+    if ((e.buttons & ERASER_BUTTON) !== 0) return PenButton.EraserEnd;
+    return (e.buttons & BARREL_BUTTON) !== 0 ? PenButton.Side : this.hoverButton;
   }
 
-  private startInk(e: PointerEvent, erase: boolean): void {
+  private startInk(e: PointerEvent, button: PenButton): void {
     this.panning = null;
     // The pen wins against a finger. Any other unfinished stroke is one whose end got lost.
     if (this.drawing?.type === 'touch') {
@@ -207,7 +246,7 @@ export class PointerInput {
     } else this.finish();
     this.fingers.clear();
     this.mayStart = null;
-    this.startDrawing(e, this.options.eraser || erase);
+    this.startDrawing(e, button);
   }
 
   private startPan(e: PointerEvent): void {
@@ -238,7 +277,7 @@ export class PointerInput {
   private touches(e: PointerEvent): boolean {
     if (e.pointerType === 'touch') return true;
     if ((e.buttons & TIP_BUTTON) !== 0) return true;
-    if (e.pointerType !== 'pen') return false;
+    if (e.pointerType !== 'pen') return (e.buttons & BARREL_BUTTON) !== 0;
     return (e.buttons & ERASER_BUTTON) !== 0 || ((e.buttons & BARREL_BUTTON) !== 0 && e.pressure > 0);
   }
 
@@ -248,10 +287,10 @@ export class PointerInput {
     this.liftTimer = setTimeout(() => {
       this.liftTimer = undefined;
       if (!this.drawing) return;
-      const { ids, erase } = this.drawing;
+      const { ids, button } = this.drawing;
       this.finish();
       // If it did not lift after all, the next movement continues in the same way
-      this.mayStart = { id: ids.at(-1)!, erase };
+      this.mayStart = { id: ids.at(-1)!, button };
     }, LIFT_MS);
   }
 
@@ -265,18 +304,19 @@ export class PointerInput {
     if (this.drawing?.ids.includes(e.pointerId)) this.maybeLifted();
   }
 
-  private startDrawing(e: PointerEvent, erase: boolean): void {
+  private startDrawing(e: PointerEvent, button: PenButton): void {
     const sample = this.sample(e);
-    const accepted = this.target.penDown(erase, new Float64Array(sample));
+    const accepted = this.target.penDown(button, new Float64Array(sample));
     this.notLifted();
-    this.note(`-> ${erase ? 'erase' : 'ink'}${accepted ? '' : ', outside of the page'}`);
+    this.note(`-> ${BUTTON_NAMES[button]}${accepted ? '' : ', not used'}`);
     this.drawing = accepted
-      ? { ids: [e.pointerId], erase, type: e.pointerType, raw: false, start: e.timeStamp, last: sample }
+      ? { ids: [e.pointerId], button, type: e.pointerType, raw: false, start: e.timeStamp, last: sample }
       : null;
   }
 
   private draw(e: PointerEvent): void {
     if (!this.drawing) return;
+    this.readModifiers(e);
     this.notLifted();
     const events = e.getCoalescedEvents?.() ?? [];
     const samples = (events.length > 0 ? events : [e]).map((s) => this.sample(s));
@@ -294,6 +334,8 @@ export class PointerInput {
     if (!old) return;
     const other = [...this.fingers].find(([id]) => id !== e.pointerId)?.[1];
     this.fingers.set(e.pointerId, now);
+    this.pressMoved += Math.hypot(now.x - old.x, now.y - old.y);
+    if (this.pressMoved > LONG_PRESS_PX) clearTimeout(this.pressTimer);
     if (!other) {
       this.target.panBy(old.x - now.x, old.y - now.y);
       return;
@@ -308,11 +350,14 @@ export class PointerInput {
   /** A movement that is not part of a stroke, or one that starts or ends an action. */
   private penOrMouseMove(e: PointerEvent): void {
     const pen = e.pointerType === 'pen';
+    this.readModifiers(e);
     if (pen) {
       this.lastPen = e.timeStamp;
       if (!this.drawing) {
-        const side = BARREL_BUTTON | ERASER_BUTTON | (this.options.hoverTipIsButton ? TIP_BUTTON : 0);
-        this.hoverErase = e.pressure === 0 && (e.buttons & side) !== 0;
+        const side = BARREL_BUTTON | (this.options.hoverTipIsButton ? TIP_BUTTON : 0);
+        if (e.pressure !== 0) this.hoverButton = PenButton.Tip;
+        else if ((e.buttons & ERASER_BUTTON) !== 0) this.hoverButton = PenButton.EraserEnd;
+        else this.hoverButton = (e.buttons & side) !== 0 ? PenButton.Side : PenButton.Tip;
       }
     }
     const middle = (e.buttons & MIDDLE_BUTTON) !== 0;
@@ -344,17 +389,24 @@ export class PointerInput {
       return;
     }
     // Hovering has no pressure, even if the browser reports a button for it
-    if (!touching || e.pressure === 0 || this.waitForLift === e.pointerId) return;
-    if (this.mayStart?.id === e.pointerId) this.startInk(e, this.mayStart.erase);
+    if (this.waitForLift === e.pointerId) return;
+    if (!touching || e.pressure === 0) {
+      this.target.penHover((e.buttons & ERASER_BUTTON) !== 0, new Float64Array(this.sample(e)));
+    } else if (this.mayStart?.id === e.pointerId) this.startInk(e, this.mayStart.button);
   }
 
   private fingerDown(e: PointerEvent): void {
     const penActive = this.drawing?.type === 'pen';
     if (penActive || e.timeStamp - this.lastPen < PALM_MS || this.fingers.size >= 2) return;
     this.fingers.set(e.pointerId, this.point(e));
+    clearTimeout(this.pressTimer);
+    if (this.fingers.size === 2) {
+      this.pressMoved = 0;
+      this.pressTimer = setTimeout(() => this.target.longPress(), LONG_PRESS_MS);
+    }
     if (!this.options.touchDrawing) return;
     if (this.fingers.size === 1) {
-      this.startDrawing(e, this.options.eraser);
+      this.startDrawing(e, PenButton.Tip);
     } else if (this.drawing?.type === 'touch') {
       this.drawing = null;
       this.target.penDiscard();
@@ -364,12 +416,12 @@ export class PointerInput {
   private up(e: PointerEvent, cancelled: boolean): void {
     if (e.pointerType === 'pen') {
       this.lastPen = e.timeStamp;
-      this.hoverErase = false;
+      this.hoverButton = PenButton.Tip;
     }
     if (this.waitForLift === e.pointerId) this.waitForLift = null;
     if (this.mayStart?.id === e.pointerId) this.mayStart = null;
     if (this.panning?.id === e.pointerId) this.panning = null;
-    this.fingers.delete(e.pointerId);
+    if (this.fingers.delete(e.pointerId)) clearTimeout(this.pressTimer);
     if (!this.drawing?.ids.includes(e.pointerId)) return;
     this.notLifted();
     const { type, last } = this.drawing;

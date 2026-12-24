@@ -26,8 +26,7 @@ async function openApp(page: Page, path = '/'): Promise<void> {
   expect(response?.status()).toBe(200);
   await expect(page.locator(STAGE)).toBeVisible();
   await expect(page.locator('[data-testid="tool-brush"]')).toBeEnabled();
-  // The editor subscribes on the frame after create; give it a moment to be ready.
-  await page.waitForTimeout(150);
+  await expect(page.locator(STAGE)).toHaveAttribute('data-ready', 'true');
 }
 
 /**
@@ -135,9 +134,9 @@ test.describe('Rnote app', () => {
     await expect(page.locator('[data-testid="undo"]')).toBeDisabled();
     await expect(page.locator('[data-testid="redo"]')).toBeDisabled();
     await expect(page.locator('[data-testid="zoom-level"]')).toHaveText('100%');
-    // The editor attaches three canvases: page, live ink, and ink above a live highlighter.
+    // Page, live ink, ink above a live highlighter, and what the pen shows, such as handles.
     const canvases = await page.locator(`${STAGE} > canvas`).count();
-    expect(canvases).toBe(3);
+    expect(canvases).toBe(4);
     expect(problems, problems.join('\n')).toEqual([]);
   });
 
@@ -486,6 +485,27 @@ test.describe('Rnote app', () => {
     await reopen();
     await next.waitForTimeout(1000);
     await expect(offer()).toHaveCount(0);
+  });
+
+  test('the first stroke is recoverable even if the storage starts slowly', async ({ page, context }) => {
+    let delayed = 0;
+    await context.route(/recovery-worker.*\.js/, async (route) => {
+      delayed++;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.goto('/');
+    // As early as possible: draw as soon as the page reacts to the pen
+    await expect(async () => {
+      await penStroke(page, { x: 300, y: 260 }, { x: 620, y: 300 });
+      expect((await ink(page)).inked).toBeGreaterThan(50);
+    }).toPass({ timeout: 15_000, intervals: [50] });
+    expect(delayed).toBe(1);
+    await page.waitForTimeout(3500);
+    await page.close();
+    const next = await context.newPage();
+    await openApp(next);
+    await expect(next.locator('[data-testid="recovery-offer"]')).toBeVisible({ timeout: 10_000 });
   });
 
   test('cancelling the save dialog keeps the note unsaved and its recovery copy', async ({ page, context }) => {

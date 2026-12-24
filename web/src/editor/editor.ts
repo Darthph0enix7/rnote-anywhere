@@ -3,38 +3,24 @@
 import init, { WebEngine } from '../engine-pkg/ink_web';
 import wasmUrl from '../engine-pkg/ink_web_bg.wasm?url';
 import type { Color, DocumentConfig } from './background';
-import { PointerInput, type InputTarget } from './input';
+import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey } from './config';
+import { PointerInput, type InputTarget, type PenButton } from './input';
 import { Recovery, type UnsavedDocument } from './recovery';
 import { Renderer } from './renderer';
 import { layoutText, type TextStroke } from './text';
 
-export type BrushStyle = 'marker' | 'solid' | 'textured';
-export type PressureCurve = 'const' | 'linear' | 'sqrt' | 'cbrt' | 'pow2' | 'pow3';
+export type * from './config';
 
-export interface StrokeOptions {
-  stroke_width: number;
-  stroke_color: Color | null;
-  pressure_curve: PressureCurve;
-}
-
-/** Fields that are not listed here are kept as they are. */
-export interface BrushConfig {
-  builder_type: 'simple' | 'curved' | 'modeled';
-  style: BrushStyle;
-  marker_options: StrokeOptions;
-  solid_options: StrokeOptions;
-  textured_options: StrokeOptions & { density: number };
-  /** Look of the textured brush. The density only affects dots, the texture of desktop Rnote. */
-  texture: 'bristles' | 'dots';
-}
-
-export interface EraserConfig {
-  width: number;
-  style: 'trash_colliding_strokes' | 'split_colliding_strokes';
-}
+/** Bits returned by the engine. The numbers must match engine/crates/ink-web/src/lib.rs. */
+const VIEW = 2;
+const MODIFIED = 4;
+const HANDLED = 32;
 
 export interface EditorState {
-  tool: 'brush' | 'eraser';
+  /** The pen in use, including one that is only active while a button is held. */
+  tool: PenStyle;
+  /** Number of selected strokes. */
+  selected: number;
   touchDrawing: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -55,7 +41,6 @@ export class Editor implements InputTarget {
   private readonly observer: ResizeObserver;
   private readonly listeners = new Set<(state: EditorState) => void>();
   private zoomTimer: ReturnType<typeof setTimeout> | undefined;
-  private erasing = false;
   private modified = false;
   /** Counts changes, to notice those made while a file is being written. */
   private revision = 0;
@@ -63,9 +48,11 @@ export class Editor implements InputTarget {
   private notifyQueued = false;
 
   static async create(host: HTMLElement): Promise<Editor> {
-    await init({ module_or_path: wasmUrl });
+    // Both before the editor exists, because it accepts strokes from then on. Otherwise the first
+    // ones would have no recovery copy.
+    const [recovery] = await Promise.all([Recovery.open(), init({ module_or_path: wasmUrl })]);
     const editor = new Editor(host, new WebEngine());
-    editor.recovery = await Recovery.open();
+    editor.recovery = recovery;
     return editor;
   }
 
@@ -74,13 +61,14 @@ export class Editor implements InputTarget {
     private readonly engine: WebEngine,
   ) {
     this.renderer = new Renderer(engine);
-    for (const canvas of [this.renderer.page, this.renderer.live, this.renderer.over]) {
+    for (const canvas of [this.renderer.page, this.renderer.live, this.renderer.over, this.renderer.overlay]) {
       canvas.style.position = 'absolute';
       canvas.style.inset = '0';
       host.append(canvas);
     }
     this.renderer.live.style.pointerEvents = 'none';
     this.renderer.over.style.pointerEvents = 'none';
+    this.renderer.overlay.style.pointerEvents = 'none';
     this.input = new PointerInput(host, this);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
@@ -115,7 +103,8 @@ export class Editor implements InputTarget {
 
   get state(): EditorState {
     return {
-      tool: this.input.options.eraser ? 'eraser' : 'brush',
+      tool: this.engine.pen_style() as PenStyle,
+      selected: this.engine.selection_len(),
       touchDrawing: this.input.options.touchDrawing,
       canUndo: this.engine.can_undo(),
       canRedo: this.engine.can_redo(),
@@ -310,9 +299,29 @@ export class Editor implements InputTarget {
 
   // Tools and settings
 
-  setTool(tool: EditorState['tool']): void {
-    this.input.options.eraser = tool === 'eraser';
-    this.notify();
+  setTool(tool: PenStyle): void {
+    this.input.reset();
+    this.apply(this.engine.change_pen_style(tool, performance.now()));
+  }
+
+  /** Run what is assigned to a button, for buttons that are not handled by the editor itself. */
+  runShortcut(key: ShortcutKey): void {
+    this.apply(this.engine.shortcut_key(key, performance.now()));
+  }
+
+  get config(): EngineConfig {
+    return JSON.parse(this.engine.engine_config()) as EngineConfig;
+  }
+
+  set config(config: EngineConfig) {
+    this.apply(this.engine.set_engine_config(JSON.stringify(config), performance.now()));
+  }
+
+  /** Show what a call to the engine changed. */
+  private apply(bits: number): void {
+    this.renderer.update();
+    if (bits & MODIFIED) this.documentChanged();
+    else this.notify();
   }
 
   setTouchDrawing(on: boolean): void {
@@ -349,15 +358,64 @@ export class Editor implements InputTarget {
   }
 
   undo(): void {
-    this.engine.undo(performance.now());
-    this.renderer.update();
-    this.documentChanged();
+    this.apply(this.engine.undo(performance.now()) | MODIFIED);
   }
 
   redo(): void {
-    this.engine.redo(performance.now());
-    this.renderer.update();
-    this.documentChanged();
+    this.apply(this.engine.redo(performance.now()) | MODIFIED);
+  }
+
+  // Selection and pages
+
+  selectAll(): void {
+    this.apply(this.engine.select_all(performance.now()));
+  }
+
+  deselectAll(): void {
+    this.apply(this.engine.deselect_all(performance.now()));
+  }
+
+  duplicateSelection(): void {
+    this.apply(this.engine.duplicate_selection(performance.now()));
+  }
+
+  deleteSelection(): void {
+    this.apply(this.engine.trash_selection(performance.now()));
+  }
+
+  invertSelectionColors(): void {
+    this.apply(this.engine.invert_selection_colors(performance.now()));
+  }
+
+  colorSelection(target: 'stroke' | 'fill', { r, g, b, a }: Color): void {
+    this.apply(this.engine.color_selection(target === 'fill', r, g, b, a, performance.now()));
+  }
+
+  addPage(): void {
+    this.apply(this.engine.add_page());
+  }
+
+  removePage(): void {
+    this.apply(this.engine.remove_page(performance.now()));
+  }
+
+  // Keyboard
+
+  /** Returns whether the key was used. Not to be called while a text field has the focus. */
+  keyDown(e: KeyboardEvent): boolean {
+    this.input.readModifiers(e);
+    if (this.penIsDown) return false;
+    if (e.key === ' ' && (e.ctrlKey || e.metaKey)) {
+      this.runShortcut('keyboard_ctrl_space');
+      return true;
+    }
+    const bits = this.engine.key_pressed(e.key, performance.now());
+    if (bits & ~1) this.apply(bits);
+    return (bits & HANDLED) !== 0;
+  }
+
+  keyUp(e: KeyboardEvent): void {
+    this.input.readModifiers(e);
   }
 
   // View
@@ -387,37 +445,65 @@ export class Editor implements InputTarget {
   // Pen, called by the input handling
 
   private penIsDown = false;
+  /** Whether the current contact draws a brush stroke. */
+  private inking = false;
+  /** What the current contact changed so far. */
+  private contact = 0;
 
-  penDown(erase: boolean, sample: Float64Array): boolean {
+  penDown(button: PenButton, sample: Float64Array): boolean {
     this.renderer.clearLive();
-    this.erasing = erase;
-    this.penIsDown = this.engine.pen_down(erase, sample);
-    if (this.penIsDown) this.showPen();
+    this.contact = this.engine.pen_down(button, sample);
+    this.penIsDown = (this.contact & HANDLED) !== 0;
+    this.inking = this.penIsDown && this.engine.pen_style() === 'brush';
+    if (this.inking) this.renderer.drawLive();
+    else this.apply(this.contact);
     return this.penIsDown;
   }
 
   penMove(samples: Float64Array): void {
-    this.engine.pen_move(samples);
-    this.showPen();
+    const bits = this.engine.pen_move(samples);
+    this.contact |= bits;
+    if (this.inking) this.renderer.drawLive();
+    else this.renderer.update();
+    if (bits & VIEW) this.notify();
   }
 
   penUp(sample: Float64Array): void {
-    this.engine.pen_up(sample);
+    this.contact |= this.engine.pen_up(sample);
     this.penIsDown = false;
-    this.renderer.finishLive(!this.erasing);
-    this.documentChanged();
+    if (this.inking) this.renderer.finishLive(true);
+    else this.renderer.update(true);
+    if (this.contact & MODIFIED) this.documentChanged();
+    else this.notify();
   }
 
   penDiscard(): void {
-    this.engine.pen_discard();
+    const bits = this.contact | this.engine.pen_discard(performance.now());
     this.penIsDown = false;
     this.renderer.clearLive();
     this.renderer.update();
-    this.notify();
+    if (!this.inking && bits & MODIFIED) this.documentChanged();
+    else this.notify();
   }
 
-  private showPen(): void {
-    if (this.erasing) this.renderer.update();
-    else this.renderer.drawLive();
+  penHover(eraserEnd: boolean, sample: Float64Array): void {
+    const before = this.engine.pen_style();
+    this.engine.pen_hover(eraserEnd, sample);
+    // Hovering with the eraser end changes the pen
+    if (this.engine.pen_style() !== before) this.apply(0);
+    else this.renderer.requestOverlay();
+  }
+
+  penLeave(): void {
+    this.engine.pen_leave(performance.now());
+    this.renderer.requestOverlay();
+  }
+
+  setModifiers(bits: number): void {
+    this.engine.set_modifiers(bits);
+  }
+
+  longPress(): void {
+    this.runShortcut('touch_two_finger_long_press');
   }
 }

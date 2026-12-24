@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PointerInput } from './input';
+import { PenButton, PointerInput } from './input';
 
 type Call = [string, ...unknown[]];
 
 let calls: Call[];
+let buttons: PenButton[];
+let hovers: boolean[];
+let modifiers: number[];
 let input: PointerInput;
 let element: EventTarget;
 
@@ -12,6 +15,9 @@ afterEach(() => vi.useRealTimers());
 beforeEach(() => {
   vi.useFakeTimers();
   calls = [];
+  buttons = [];
+  hovers = [];
+  modifiers = [];
   element = Object.assign(new EventTarget(), {
     style: {},
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
@@ -21,12 +27,21 @@ beforeEach(() => {
     calls.push([name, ...args.map((a) => (a instanceof Float64Array ? [...a] : a))]);
   };
   input = new PointerInput(element as HTMLElement, {
-    penDown: (erase, sample) => (log('down')(erase, sample), true),
+    // The tests below only ask whether something other than the tip is used
+    penDown: (button, sample) => {
+      buttons.push(button);
+      log('down')(button !== PenButton.Tip, sample);
+      return true;
+    },
     penMove: log('move'),
     penUp: log('up'),
     penDiscard: log('discard'),
     panBy: log('pan'),
     zoomBy: log('zoom'),
+    longPress: log('long press'),
+    penHover: (eraserEnd) => hovers.push(eraserEnd),
+    penLeave: () => {},
+    setModifiers: (bits) => modifiers.push(bits),
   });
 });
 
@@ -240,6 +255,37 @@ describe('unreliable tablets', () => {
   });
 });
 
+describe('buttons and keys for the engine', () => {
+  it('tells the buttons apart', () => {
+    send('pointerdown', 1, 'pen', 0, { buttons: 32, button: 5 });
+    send('pointerup', 1, 'pen', 0, { buttons: 0 });
+    send('pointerdown', 1, 'pen', 0, { buttons: 3 });
+    send('pointerup', 1, 'pen', 0, { buttons: 0 });
+    send('pointerdown', 1, 'mouse', 0, { buttons: 2, button: 2 });
+    send('pointermove', 1, 'mouse', 10, { buttons: 2, button: -1 });
+    send('pointerup', 1, 'mouse', 10, { buttons: 0, button: 2 });
+    expect(buttons).toEqual([PenButton.EraserEnd, PenButton.Side, PenButton.RightMouse]);
+    expect(names().slice(-3)).toEqual(['down', 'move', 'up']);
+  });
+
+  it('reports hovering only while nothing touches', () => {
+    send('pointermove', 1, 'pen', 0, { button: -1, buttons: 0, pressure: 0 });
+    send('pointermove', 1, 'pen', 0, { button: -1, buttons: 32, pressure: 0 });
+    send('pointerdown', 1, 'pen', 0);
+    send('pointermove', 1, 'pen', 5);
+    expect(hovers).toEqual([false, true]);
+  });
+
+  it('reports modifier keys when they change', () => {
+    send('pointerdown', 1, 'pen', 0, { ctrlKey: true });
+    send('pointermove', 1, 'pen', 5, { ctrlKey: true });
+    send('pointermove', 1, 'pen', 9, { ctrlKey: true, shiftKey: true });
+    send('pointerup', 1, 'pen', 9, { buttons: 0 });
+    send('pointermove', 1, 'pen', 9, { button: -1, buttons: 0, pressure: 0 });
+    expect(modifiers).toEqual([2, 3, 0]);
+  });
+});
+
 describe('touch', () => {
   beforeEach(() => (time += 1000));
 
@@ -259,6 +305,21 @@ describe('touch', () => {
     send('pointerdown', 2, 'touch', 100);
     send('pointermove', 2, 'touch', 200);
     expect(names()).toEqual(['down', 'move', 'discard', 'pan', 'zoom']);
+  });
+
+  it('notices two resting fingers, but not moving or lifted ones', () => {
+    const press = (then: () => void) => {
+      send('pointerdown', 1, 'touch', 0);
+      send('pointerdown', 2, 'touch', 100);
+      then();
+      vi.advanceTimersByTime(1000);
+      send('pointerup', 1, 'touch', 0);
+      send('pointerup', 2, 'touch', 100);
+      return names().filter((n) => n === 'long press').length;
+    };
+    expect(press(() => send('pointermove', 2, 'touch', 160))).toBe(0);
+    expect(press(() => send('pointerup', 2, 'touch', 100))).toBe(0);
+    expect(press(() => {})).toBe(1);
   });
 
   it('drops the stroke when all input is reset', () => {

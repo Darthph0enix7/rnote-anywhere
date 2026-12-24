@@ -4,10 +4,13 @@
 //! Stroke keys are passed as u64 (BigInt), rectangles as `[min x, min y, max x, max y]` in document
 //! coordinates, and pen samples as `[x, y, pressure, time]` in surface pixels and milliseconds.
 
+use ink_compose::Color;
+use ink_compose::penevent::{KeyboardKey, ModifierKey};
 use ink_compose::penpath::Element;
 use ink_compose::scene::Scene;
 use ink_compose::time::Instant;
 use ink_engine::PenButton;
+use ink_engine::pens::ClipboardContent;
 use ink_engine::store::StrokeKey;
 use ink_engine::store::chrono_comp::StrokeLayer;
 use ink_engine::strokes::Stroke;
@@ -26,6 +29,8 @@ pub mod flags {
     pub const MODIFIED: u32 = 4;
     pub const REFRESH_UI: u32 = 8;
     pub const RESIZE: u32 = 16;
+    /// The input was used.
+    pub const HANDLED: u32 = 32;
 }
 
 fn to_bits(f: WidgetFlags) -> u32 {
@@ -38,6 +43,10 @@ fn to_bits(f: WidgetFlags) -> u32 {
         | bit(f.store_modified, flags::MODIFIED)
         | bit(f.refresh_ui, flags::REFRESH_UI)
         | bit(f.resize, flags::RESIZE)
+}
+
+fn handled(value: bool) -> u32 {
+    if value { flags::HANDLED } else { 0 }
 }
 
 fn encode(scene: &Scene) -> Vec<f64> {
@@ -56,6 +65,11 @@ fn to_json<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
 
 fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
     Ok(serde_json::from_str(json)?)
+}
+
+/// Parse a name as used in the settings.
+fn from_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, JsError> {
+    Ok(serde_json::from_value(name.into())?)
 }
 
 /// Changes since the last call to `take_changes`.
@@ -147,19 +161,187 @@ impl WebEngine {
         )
     }
 
-    /// Returns false if the position is outside of the document.
-    pub fn pen_down(&mut self, erase: bool, sample: &[f64]) -> bool {
+    /// `button` is 0 for the tip, 1 for the eraser end, 2 and 3 for the side buttons of a pen and 4
+    /// for the right mouse button. The result contains HANDLED if something started.
+    pub fn pen_down(&mut self, button: u32, sample: &[f64]) -> u32 {
         if sample.len() < SAMPLE_LEN {
-            return false;
+            return 0;
         }
         let (element, now) = self.element(sample);
-        let button = if erase {
-            PenButton::Eraser
-        } else {
-            PenButton::None
+        let button = match button {
+            1 => PenButton::Eraser,
+            2 => PenButton::StylusPrimary,
+            3 => PenButton::StylusSecondary,
+            4 => PenButton::MouseSecondary,
+            _ => PenButton::None,
         };
-        self.inner.pen_down(button, element, now).0
+        let (accepted, f) = self.inner.pen_down(button, element, now);
+        to_bits(f) | handled(accepted)
     }
+
+    /// The pen or mouse moves without touching.
+    pub fn pen_hover(&mut self, eraser_end: bool, sample: &[f64]) -> u32 {
+        if sample.len() < SAMPLE_LEN {
+            return 0;
+        }
+        let (element, now) = self.element(sample);
+        to_bits(self.inner.pen_hover(eraser_end, element, now))
+    }
+
+    pub fn pen_leave(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.pen_leave(Instant::from_millis_f64(now)))
+    }
+
+    /// Bits of the keys that are held: 1 for shift, 2 for ctrl or command, 4 for alt.
+    pub fn set_modifiers(&mut self, bits: u32) {
+        let keys = [
+            ModifierKey::KeyboardShift,
+            ModifierKey::KeyboardCtrl,
+            ModifierKey::KeyboardAlt,
+        ];
+        self.inner.modifier_keys = (keys.into_iter().enumerate())
+            .filter(|(i, _)| bits & (1 << i) != 0)
+            .map(|(_, key)| key)
+            .collect();
+    }
+
+    /// `name` is a value of `KeyboardEvent.key`. The result contains HANDLED if it was used.
+    pub fn key_pressed(&mut self, name: &str, now: f64) -> u32 {
+        let mut chars = name.chars();
+        let key = match (name, chars.next(), chars.next()) {
+            (_, Some(c), None) => KeyboardKey::Unicode(c),
+            ("Backspace", ..) => KeyboardKey::BackSpace,
+            ("Tab", ..) => KeyboardKey::HorizontalTab,
+            ("Enter", ..) => KeyboardKey::CarriageReturn,
+            ("Escape", ..) => KeyboardKey::Escape,
+            ("Delete", ..) => KeyboardKey::Delete,
+            ("ArrowUp", ..) => KeyboardKey::NavUp,
+            ("ArrowDown", ..) => KeyboardKey::NavDown,
+            ("ArrowLeft", ..) => KeyboardKey::NavLeft,
+            ("ArrowRight", ..) => KeyboardKey::NavRight,
+            ("Home", ..) => KeyboardKey::Home,
+            ("End", ..) => KeyboardKey::End,
+            _ => return 0,
+        };
+        let (used, f) = self.inner.key_pressed(key, Instant::from_millis_f64(now));
+        to_bits(f) | handled(used)
+    }
+
+    pub fn text_input(&mut self, text: String, now: f64) -> u32 {
+        to_bits(self.inner.text_input(text, Instant::from_millis_f64(now)))
+    }
+
+    /// Run the action assigned to a button. The names are those of the settings.
+    pub fn shortcut_key(&mut self, name: &str, now: f64) -> Result<u32, JsError> {
+        let key = from_name(name)?;
+        let now = Instant::from_millis_f64(now);
+        Ok(to_bits(self.inner.pressed_shortcut_key(key, now)))
+    }
+
+    /// The pen in use, including temporary changes. The names are those of the settings.
+    pub fn pen_style(&self) -> String {
+        self.inner.pen_style().to_string()
+    }
+
+    pub fn change_pen_style(&mut self, name: &str, now: f64) -> Result<u32, JsError> {
+        let now = Instant::from_millis_f64(now);
+        Ok(to_bits(self.inner.change_pen_style(from_name(name)?, now)))
+    }
+
+    /// What the pen shows above the document, like handles or a shape that is being drawn.
+    pub fn pen_overlay(&self) -> Vec<f64> {
+        encode(&self.inner.pen_overlay())
+    }
+
+    pub fn needs_animation_frame(&self) -> bool {
+        self.inner.needs_animation_frame()
+    }
+
+    /// Returns whether another frame is needed.
+    pub fn animation_frame(&mut self, now: f64) -> bool {
+        self.inner.animation_frame(Instant::from_millis_f64(now))
+    }
+
+    // Selection
+
+    pub fn selection_len(&self) -> usize {
+        self.inner.selection_keys().len()
+    }
+
+    pub fn select_all(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.select_all(Instant::from_millis_f64(now)))
+    }
+
+    pub fn deselect_all(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.deselect_all(Instant::from_millis_f64(now)))
+    }
+
+    pub fn duplicate_selection(&mut self, now: f64) -> u32 {
+        to_bits(
+            self.inner
+                .duplicate_selection(Instant::from_millis_f64(now)),
+        )
+    }
+
+    pub fn trash_selection(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.trash_selection(Instant::from_millis_f64(now)))
+    }
+
+    pub fn invert_selection_colors(&mut self, now: f64) -> u32 {
+        to_bits(
+            self.inner
+                .invert_selection_colors(Instant::from_millis_f64(now)),
+        )
+    }
+
+    /// Color values from 0 to 1.
+    pub fn color_selection(&mut self, fill: bool, r: f64, g: f64, b: f64, a: f64, now: f64) -> u32 {
+        let (color, now) = (Color { r, g, b, a }, Instant::from_millis_f64(now));
+        to_bits(if fill {
+            self.inner.change_selection_fill_color(color, now)
+        } else {
+            self.inner.change_selection_stroke_color(color, now)
+        })
+    }
+
+    /// The selected strokes in the format desktop Rnote uses for its clipboard.
+    pub fn copy_strokes(&self) -> Result<Option<String>, JsError> {
+        match self.inner.clipboard_content() {
+            Some(ClipboardContent::Strokes(content)) => to_json(&content).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    /// Paste strokes and select them. The position is in document coordinates.
+    pub fn paste_strokes(
+        &mut self,
+        json: &str,
+        x: f64,
+        y: f64,
+        fit: bool,
+        now: f64,
+    ) -> Result<u32, JsError> {
+        let now = Instant::from_millis_f64(now);
+        let content = from_json(json)?;
+        Ok(to_bits(self.inner.insert_stroke_content(
+            content,
+            vector![x, y],
+            fit,
+            now,
+        )))
+    }
+
+    // Pages
+
+    pub fn add_page(&mut self) -> u32 {
+        to_bits(self.inner.add_page())
+    }
+
+    pub fn remove_page(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.remove_page(Instant::from_millis_f64(now)))
+    }
+
+    // Movement of the pen while it touches
 
     /// Takes any number of samples, oldest first.
     pub fn pen_move(&mut self, samples: &[f64]) -> u32 {
@@ -181,8 +363,8 @@ impl WebEngine {
         to_bits(self.inner.pen_finish(Instant::from_millis_f64(now)))
     }
 
-    pub fn pen_discard(&mut self) {
-        let _ = self.inner.pen_discard(Instant::default());
+    pub fn pen_discard(&mut self, now: f64) -> u32 {
+        to_bits(self.inner.pen_discard(Instant::from_millis_f64(now)))
     }
 
     pub fn take_new_ink(&mut self) -> Vec<f64> {
@@ -363,6 +545,16 @@ impl WebEngine {
 
     pub fn set_document_config(&mut self, json: &str) -> Result<u32, JsError> {
         Ok(to_bits(self.inner.set_document_config(from_json(json)?)))
+    }
+
+    /// All settings that belong to the app instead of the document.
+    pub fn engine_config(&self) -> Result<String, JsError> {
+        to_json(&self.inner.config)
+    }
+
+    pub fn set_engine_config(&mut self, json: &str, now: f64) -> Result<u32, JsError> {
+        let now = Instant::from_millis_f64(now);
+        Ok(to_bits(self.inner.set_config(from_json(json)?, now)))
     }
 
     pub fn brush_config(&self) -> Result<String, JsError> {

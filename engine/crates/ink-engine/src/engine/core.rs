@@ -3,7 +3,7 @@
 // Imports
 use crate::document::{Background, DocumentConfig, Format, Layout};
 use crate::engine::view::{engine_view, engine_view_mut};
-use crate::engine::{Animation, EngineConfig, EngineSnapshot};
+use crate::engine::{Animation, EngineConfig, EngineSnapshot, StrokeContent};
 use crate::image::ImageBytes;
 use crate::pens::{
     Brush, BrushConfig, ClipboardContent, EraserConfig, Pen, PenHolder, PenMode, PenStyle,
@@ -11,6 +11,7 @@ use crate::pens::{
 use crate::store::render_comp::RenderChanges;
 use crate::store::{StrokeKey, StrokeStore};
 use crate::strokes::Stroke;
+use crate::strokes::resize::{Resize, calculate_resize_ratio};
 use crate::{Camera, Document, DrawableOnDoc, WidgetFlags};
 use ink_compose::Color;
 use ink_compose::PenEvent;
@@ -495,6 +496,38 @@ impl Engine {
     ) -> (Option<ClipboardContent>, WidgetFlags) {
         self.penholder
             .cut_clipboard_content(now, &mut engine_view_mut!(self))
+    }
+
+    /// Insert copied strokes and select them. With `fit`, they are made small enough for the page.
+    pub fn insert_stroke_content(
+        &mut self,
+        content: StrokeContent,
+        pos: na::Vector2<f64>,
+        fit: bool,
+        now: Instant,
+    ) -> WidgetFlags {
+        let Some(size) = content.size() else {
+            return WidgetFlags::default();
+        };
+        let keys = self.selection_keys();
+        self.store.set_selected_keys(&keys, false);
+        let widget_flags = self.change_pen_style(PenStyle::Selector, now);
+        let ratio = if fit {
+            let resize = Resize {
+                width: self.document.config.format.width(),
+                height: self.document.config.format.height(),
+                layout_fixed_width: self.document.config.layout.is_fixed_width(),
+                max_viewpoint: Some(self.camera.viewport().maxs),
+                restrain_to_viewport: true,
+                respect_borders: false,
+            };
+            calculate_resize_ratio(resize, size, pos)
+        } else {
+            1.0
+        };
+        let inserted = self.store.insert_stroke_content(content, ratio, pos);
+        self.store.update_geometry_for_strokes(&inserted);
+        widget_flags | self.finish_change(now)
     }
 
     // Document

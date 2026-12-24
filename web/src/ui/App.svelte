@@ -160,6 +160,7 @@
   let editor = $state<Editor | null>(null);
   let editorState = $state<EditorState>({
     tool: 'brush',
+    selected: 0,
     touchDrawing: false,
     canUndo: false,
     canRedo: false,
@@ -1052,7 +1053,7 @@
   <div
     class="stage"
     bind:this={stage}
-    data-testid="stage"
+    data-testid="stage" data-ready={editor !== null}
     role="application"
     aria-label="Drawing area"
     style="touch-action: none"
