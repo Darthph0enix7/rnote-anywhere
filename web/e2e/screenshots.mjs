@@ -90,38 +90,41 @@ for (const size of SIZES) {
     await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1200);
     const shot = (state) => page.screenshot({ path: `${OUT}/${size.name}-${scheme}-${state}.png` });
-
-    // A couple of strokes so that there is a page to judge the chrome against.
+    await page.locator('[data-testid="tool-brush"]').click();
+    await page.waitForTimeout(200);
     await penStroke(page, 260, 240, 560, 290, 22);
     await penStroke(page, 280, 330, 520, 370, -14);
     await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
     await shot('main');
-
     await page.locator('[data-testid="tool-brush"]').click();
     await page.waitForTimeout(300);
     await shot('brush-panel');
-    await page.locator('[data-testid="style-textured"]').click();
+    await page.locator('[data-testid="brush-style-textured"]').click();
     await page.waitForTimeout(250);
     await shot('brush-textured');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-
-    await page.locator('[data-testid="page-toggle"]').click();
-    await page.waitForTimeout(300);
-    await shot('page-panel');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-
-    await page.locator('[data-testid="file-menu-toggle"]').click();
+    await page.locator('[data-testid="tool-shaper"]').click();
     await page.waitForTimeout(250);
-    await shot('file-menu');
+    await shot('shaper');
+    await page.locator('[data-testid="sidebar-tab-workspace"]').click();
+    await page.waitForTimeout(400);
+    await shot('workspace');
+    await page.locator('[data-testid="sidebar-tab-settings"]').click();
+    await page.waitForTimeout(400);
+    await shot('settings');
+    await page.locator('[data-testid="app-menu-toggle"]').click();
+    await page.waitForTimeout(250);
+    await shot('app-menu');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
-
-    // Eraser options (switches the tool; the brush is no longer active after this).
     await page.locator('[data-testid="tool-eraser"]').click();
     await page.waitForTimeout(300);
     await shot('eraser-panel');
+    await page.locator('[data-testid="overview-toggle"]').click();
+    await page.waitForTimeout(250);
+    await shot('overview');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
 
     await context.close();
   }

@@ -5,11 +5,6 @@ export const EXTENSION = '.rnote';
 export const MAX_FILE_BYTES = 400 * 1024 * 1024;
 const MAX_NAME = 80;
 
-interface PickerFile {
-  name: string;
-  getFile(): Promise<File>;
-}
-
 interface PickerOptions {
   multiple?: boolean;
   excludeAcceptAllOption?: boolean;
@@ -19,13 +14,15 @@ interface PickerOptions {
 }
 
 interface WindowWithPickers extends Window {
-  showOpenFilePicker?: (options: PickerOptions) => Promise<PickerFile[]>;
+  showOpenFilePicker?: (options: PickerOptions) => Promise<FileSystemFileHandle[]>;
   showSaveFilePicker?: (options: PickerOptions) => Promise<FileSystemFileHandle>;
 }
 
 export interface OpenedFile {
   name: string;
   bytes: Uint8Array;
+  /** To save to the same file again. Null if the browser gave none. */
+  handle: FileSystemFileHandle | null;
 }
 
 export interface SavedFile {
@@ -81,7 +78,7 @@ function checkSize(file: { size: number; name: string }): void {
 export async function openWithPicker(): Promise<OpenResult> {
   const show = pickers().showOpenFilePicker;
   if (!show) throw new Error('This browser has no file picker.');
-  let picked: PickerFile[];
+  let picked: FileSystemFileHandle[];
   try {
     picked = await show({ multiple: false, excludeAcceptAllOption: true, types: RTYPES, mode: 'read' });
   } catch (error) {
@@ -98,7 +95,7 @@ export async function openWithPicker(): Promise<OpenResult> {
   if (!first) return { status: 'cancelled' };
   const file = await first.getFile();
   checkSize(file);
-  return { status: 'ok', file: { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } };
+  return { status: 'ok', file: { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), handle: first } };
 }
 
 /** After a cancelled picker, a download would close the page; return it instead. */
@@ -120,7 +117,7 @@ export function pickWithInput(input: HTMLInputElement): Promise<File | null> {
 
 export async function readPicked(file: File): Promise<OpenedFile> {
   checkSize(file);
-  return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+  return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), handle: null };
 }
 
 export async function saveWithPicker(bytes: Uint8Array, name: string, handle: FileSystemFileHandle | null): Promise<SavedFile> {
