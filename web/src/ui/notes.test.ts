@@ -218,6 +218,77 @@ describe('changes from outside', () => {
   });
 });
 
+describe('files on the computer', () => {
+  /** A file that other programs can change. */
+  function fakeFile(content: string) {
+    let [text, time, there] = [content, 1, true];
+    const handle = {
+      name: 'x.rnote',
+      isSameEntry: async (other: unknown) => other === handle,
+      getFile: async () => {
+        if (!there) throw new DOMException('gone', 'NotFoundError');
+        return { size: text.length, lastModified: time, arrayBuffer: async () => encode(text).buffer };
+      },
+      createWritable: async () => {
+        let next = '';
+        return { write: async (b: Uint8Array) => void (next = decode(b)), close: async () => handle.change(next), abort: async () => {} };
+      },
+      change: (next: string) => { text = next; time++; },
+      remove: () => { there = false; },
+      text: () => text,
+    };
+    return handle;
+  }
+  async function openFile(content = 'X') {
+    const file = fakeFile(content);
+    const note = (await notes.openFile('x.rnote', encode(content), file as unknown as FileSystemFileHandle))!;
+    return { file, note };
+  }
+
+  it('are saved again and again without a question', async () => {
+    const { file, note } = await openFile();
+    for (const text of ['1', '2']) {
+      editorOf(note).draw(text);
+      expect(await notes.save(note)).toBe('saved');
+      await notes.checkFiles();
+    }
+    expect([file.text(), note.conflict, note.unsaved]).toEqual(['X12', false, false]);
+  });
+
+  it('are not overwritten if another program changed them', async () => {
+    const { file, note } = await openFile();
+    editorOf(note).draw('mine');
+    file.change('desktop');
+    expect(await notes.save(note)).toBe('failed');
+    expect([file.text(), note.conflict, note.unsaved]).toEqual(['desktop', true, true]);
+    expect(await notes.solveConflict(note, 'mine')).toBe(true);
+    expect([file.text(), note.conflict]).toEqual(['Xmine', false]);
+  });
+
+  it('can be loaded again, or kept beside the other version', async () => {
+    const { file, note } = await openFile();
+    file.change('desktop');
+    await notes.checkFiles();
+    expect(note.conflict).toBe(true);
+    expect(await notes.solveConflict(note, 'theirs')).toBe(true);
+    expect([editorOf(note).content, note.unsaved]).toEqual(['desktop', false]);
+
+    editorOf(note).draw('+');
+    file.change('again');
+    await notes.checkFiles();
+    expect(await notes.solveConflict(note, 'copy')).toBe(false);
+    expect([note.handle, note.unsaved, file.text()]).toEqual([null, true, 'again']);
+    expect(await notes.save(note)).toBe('needs-place');
+  });
+
+  it('that were deleted leave the note open and unsaved', async () => {
+    const { file, note } = await openFile();
+    file.remove();
+    await notes.checkFiles();
+    expect([note.handle, note.unsaved]).toEqual([null, true]);
+  });
+});
+
 describe('recovery', () => {
   const crash = async (r: NoteRef, content: string) => {
     const { stamp } = await store.readNote(r);

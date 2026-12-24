@@ -101,6 +101,12 @@ const pathOf = (ref: NoteRef): string[] => [ref.workspace, ...ref.segments, ref.
 const keyOf = (ref: NoteRef): string => JSON.stringify(pathOf(ref));
 const sameStamp = (a: NoteStamp, b: NoteStamp): boolean => a.size === b.size && a.modified === b.modified;
 
+/** Size and time of a file on the computer. */
+async function stampOfFile(handle: FileSystemFileHandle): Promise<NoteStamp> {
+  const { size, lastModified } = await handle.getFile();
+  return { size, modified: lastModified };
+}
+
 /** Mark the note as open here. Returns null if another window has it. */
 function claim(ref: NoteRef): Promise<(() => void) | null> {
   const locks = globalThis.navigator?.locks;
@@ -334,7 +340,8 @@ export class Notes {
       }
     }
     try {
-      return await this.show(bytes, { fileName: name, handle });
+      const stamp = handle ? await stampOfFile(handle) : undefined;
+      return await this.show(bytes, { fileName: name, handle, stamp });
     } catch (error) {
       this.options.message(`${name} could not be opened. ${reason(error)}`, 'error');
       return null;
@@ -371,15 +378,24 @@ export class Notes {
   /** Returns false if it failed or the user changed their mind. */
   async saveToComputer(note: Note, name: string, handle: FileSystemFileHandle | null = null): Promise<boolean> {
     if (!note.editor) return false;
+    const before = note.saveState;
     try {
+      // Another program can have changed the file since it was read
+      if (handle && handle === note.handle && note.stamp && !sameStamp(await stampOfFile(handle), note.stamp)) {
+        this.setConflict(note);
+        return false;
+      }
+      note.saveState = 'saving';
       const { bytes, markSaved } = await note.editor.prepareSave();
       const file = handle || hasSavePicker() ? await saveWithPicker(bytes, name, handle) : download(bytes, name);
+      const stamp = file.handle ? await stampOfFile(file.handle) : undefined;
       markSaved();
       if (note.ref) this.giveFree(note);
-      this.place(note, { fileName: file.name, handle: file.handle });
+      this.place(note, { fileName: file.name, handle: file.handle, stamp });
       this.options.message(file.how === 'download' ? `Saved as a download named ${file.name}.` : `Saved ${file.name}.`);
       return true;
     } catch (error) {
+      note.saveState = before;
       if (error instanceof DOMException && error.name === 'AbortError') return false;
       this.options.message(`The file could not be saved. ${reason(error)}`, 'error');
       return false;
@@ -461,16 +477,17 @@ export class Notes {
   /** Look for files that other programs or windows changed. */
   async checkFiles(): Promise<void> {
     const store = this.options.store();
-    if (!store) return;
     for (const note of [...this.list]) {
-      const { ref, stamp } = note;
-      if (!ref || !stamp || note.conflict || note.saveState === 'saving') continue;
+      const { ref, handle, stamp } = note;
+      if (!stamp || note.conflict || note.saveState === 'saving') continue;
+      // Our own writes change the file as well, also while it is looked at
+      const same = () => note.ref === ref && note.handle === handle && note.stamp === stamp && note.saveState !== 'saving';
       try {
-        const now = await store.stampNote(ref);
-        // Our own writes change the stamp as well
-        if (note.ref === ref && note.stamp === stamp && !sameStamp(now, stamp)) this.setConflict(note);
+        const now = ref ? await store?.stampNote(ref) : handle && (await stampOfFile(handle));
+        if (now && same() && !sameStamp(now, stamp)) this.setConflict(note);
       } catch (error) {
-        if (isWorkspaceError(error, 'file-not-found') && note.ref === ref) this.lost(note);
+        const gone = isWorkspaceError(error, 'file-not-found') || (error instanceof DOMException && error.name === 'NotFoundError');
+        if (gone && same()) this.lost(note);
       }
     }
   }
@@ -479,6 +496,7 @@ export class Notes {
    * `mine` replaces the file, `theirs` loads it and drops the changes made here, `copy` keeps both.
    */
   async solveConflict(note: Note, choice: 'mine' | 'theirs' | 'copy'): Promise<boolean> {
+    if (note.handle) return this.solveFileConflict(note, note.handle, choice);
     const store = this.options.store();
     const { ref } = note;
     if (!store || !ref || !note.editor) return false;
@@ -495,6 +513,32 @@ export class Notes {
       note.editor.touch();
       note.autosave!.changed();
       return await note.autosave!.flush();
+    } catch (error) {
+      this.options.message(`That did not work. ${reason(error)}`, 'error');
+      return false;
+    }
+  }
+
+  /** For `copy`, the note loses its file, and the user has to choose a new place. */
+  private async solveFileConflict(note: Note, handle: FileSystemFileHandle, choice: 'mine' | 'theirs' | 'copy'): Promise<boolean> {
+    if (!note.editor) return false;
+    const { fileName } = note;
+    try {
+      if (choice === 'copy') {
+        this.place(note, { fileName: `${note.title} (copy)` });
+        note.editor.touch();
+        return false;
+      }
+      const stamp = await stampOfFile(handle);
+      if (choice === 'mine') {
+        this.place(note, { fileName, handle, stamp });
+        note.editor.touch();
+        return await this.saveToComputer(note, fileName ?? '', handle);
+      }
+      const document = await this.options.read(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+      note.editor.open(document);
+      this.place(note, { fileName, handle, stamp });
+      return true;
     } catch (error) {
       this.options.message(`That did not work. ${reason(error)}`, 'error');
       return false;

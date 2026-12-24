@@ -23,3 +23,8 @@ The library measurements come from the experiments in `engine/spikes/` (see its 
 ## Still to be measured on the tablet
 
 Pen latency, hover, side button, palm rejection, tile drawing time, and memory with large documents. The test page is `/probe.html`.
+
+## To settle before the public release
+
+- Font Virgil: its project states the OFL, but the font file says "Freeware for personal use". Adam keeps it for now and will probably replace it. Facts are in `engine/crates/ink-text/fonts/LICENSES.md`.
+- Pen sound "Pencil, Writing, Close, A" by InspectorJ (CC BY 3.0) needs credit in the About dialog.
