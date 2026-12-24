@@ -1,0 +1,33 @@
+# Differential tests: the ported `ink-compose` against upstream `rnote-compose` 0.14.2.
+#
+# A standalone package on purpose. It sits inside engine/ so that the Docker runner
+# (tools/engine/run.sh, working directory engine/) can reach it, but it is not a
+# member of the engine workspace.
+[workspace]
+
+[package]
+name = "parity"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+ink-compose = { path = "../crates/ink-compose" }
+rnote-compose = { path = "../../crates/rnote-compose" }
+piet = "0.8.0"
+piet-cairo = "0.8.0"
+cairo-rs = { version = "0.21.1", features = ["png"] }
+glib = "0.21.1"
+kurbo = "0.11.2"
+nalgebra = "0.34.0"
+parry2d-f64 = "0.25.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rand = "0.10.0"
+anyhow = "1.0"
+
+[profile.dev]
+opt-level = 1

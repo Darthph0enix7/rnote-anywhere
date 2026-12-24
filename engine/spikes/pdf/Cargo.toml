@@ -1,0 +1,27 @@
+[package]
+name = "spike-pdf"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "pdf-krilla"
+path = "src/krilla_doc.rs"
+
+[[bin]]
+name = "pdf-svg2pdf"
+path = "src/svg2pdf_doc.rs"
+
+[dependencies]
+anyhow.workspace = true
+krilla = { version = "0.8", default-features = false, features = ["raster-images", "simple-text"] }
+resvg = { version = "0.47", default-features = false, features = ["text", "raster-images"] }
+pdf-writer = "0.12"
+svg2pdf = { version = "0.13", default-features = false, features = ["image", "text"] }
+ttf-parser = "0.25"
+subsetter = "0.2"
+flate2 = "1"
+
+[[bin]]
+name = "svg2pdf-standalone"
+path = "src/svg2pdf_standalone.rs"

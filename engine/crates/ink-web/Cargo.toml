@@ -1,0 +1,25 @@
+[package]
+name = "ink-web"
+description = "Browser bindings of the Web v2 engine"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ink-compose = { workspace = true }
+ink-engine = { workspace = true }
+
+nalgebra = { workspace = true }
+parry2d-f64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+slotmap = { workspace = true }
+# Must match the wasm-bindgen CLI in tools/engine/Dockerfile
+wasm-bindgen = "=0.2.130"

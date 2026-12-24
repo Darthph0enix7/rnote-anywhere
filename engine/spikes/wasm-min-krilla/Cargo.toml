@@ -1,0 +1,11 @@
+[package]
+name = "wasm-min-krilla"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+krilla = { version = "0.8", default-features = false, features = ["simple-text"] }

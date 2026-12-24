@@ -1,0 +1,12 @@
+[package]
+name = "wasm-min-parley"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+parley = { version = "0.13", default-features = false, features = ["std"] }
+parlance = "=0.1.1"

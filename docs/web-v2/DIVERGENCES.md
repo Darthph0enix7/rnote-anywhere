@@ -1,0 +1,29 @@
+# Web v2: intended differences from desktop Rnote
+
+Every place where we deliberately behave differently from upstream 0.14.2. Anything not listed here should match, and a mismatch is a bug.
+
+## Upstream problems we fix
+
+| Area | Upstream | Ours |
+|---|---|---|
+| Undo | After an undo, an action that changes nothing is compared with the newest entry instead of the current one. It then discards the redo steps | Compared with the current entry, so redo survives |
+| Undo | Rebuilds the search index and redraws every stroke | Only strokes that differ are updated |
+| Splitting eraser | Copies every visible stroke, including ones it does not touch | Copies only strokes that are hit |
+| Eraser | Erases only at the reported pen positions, so fast movements leave gaps | Erases along the whole movement |
+| Search index | Updating one stroke searches the whole index | Constant-time lookup of the old position |
+| Duplicate | The copy moves to the default layer, so a copied highlighter covers ink | The copy keeps its layer |
+| Text formatting | Setting one attribute on a range removes other attributes that overlap it | Other attributes stay |
+| Unsupported styles | A rough pen stroke or a textured shape in a file crashes the app | Drawn as a smooth stroke of the same width and colour |
+| Mirrored scaling | Scaling by a negative factor on one axis makes the stroke width invalid | The size of the factor is used |
+
+## Our own additions
+
+Agreed with Adam. Not implemented yet: flat brush ends, and the fixed order for constraints, which comes with the shape tools. See [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md), section 6.
+
+- Heavy Oil Bristles brush, an option of the textured style. The default is upstream's dots. Stored as Rnote's textured style plus a `texture` field on the stroke. Desktop ignores the field, draws its dots, and drops the field when it saves.
+- Optional flat ends for brush strokes, stored in an extra field.
+- Adjustable background line thickness (`pattern_width`), stored in an extra field.
+- Pages narrower than the view are centred horizontally (fixed and continuous layouts).
+- The curved brush keeps its final point, which desktop drops.
+- Constraint ties are resolved in a fixed order.
+- An unfinished stroke is dropped when a second finger turns the touch into a gesture. Desktop keeps it.

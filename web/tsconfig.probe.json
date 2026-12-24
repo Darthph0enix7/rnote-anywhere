@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src/probe/**/*.ts", "src/probe/**/*.d.ts", "src/lib/stats.ts", "src/lib/rand.ts", "src/lib/strokes.ts", "src/lib/tiles.ts", "src/lib/report.ts", "src/lib/recorder.ts", "src/lib/checklist.ts"]
+}

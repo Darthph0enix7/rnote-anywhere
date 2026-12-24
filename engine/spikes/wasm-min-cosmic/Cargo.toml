@@ -1,0 +1,12 @@
+[package]
+name = "wasm-min-cosmic"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cosmic-text = { version = "0.19", default-features = false, features = ["std"] }
+fontdb = "0.23"

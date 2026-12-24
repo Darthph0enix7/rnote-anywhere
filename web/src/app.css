@@ -1,0 +1,1172 @@
+/*
+ * Rnote Web: interface chrome only. The page itself keeps its own colours and
+ * is drawn by the editor canvas, so this file never styles the document.
+ *
+ * Layers: --z-bar (toolbar), --z-panel (springs, popovers, dialogs), --z-drag,
+ * --z-busy (last, so a blocked page still shows it), --z-toast.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --z-bar: 20;
+  --z-bar-top: 30;
+  --z-panel: 40;
+  --z-drag: 50;
+  --z-busy: 60;
+  --z-toast: 70;
+
+  --tap: 44px;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --gap: 6px;
+  --pad: 8px;
+  --bar-size: 52px;
+  --panel-w: 328px;
+
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+
+  /* Light interface */
+  --bg: #f2f2ef;
+  --desk: #d5d7db;
+  --surface: #ffffff;
+  --surface-2: #f4f4f2;
+  --surface-3: #e9e9e6;
+  --line: rgb(20 22 26 / 12%);
+  --line-strong: rgb(20 22 26 / 22%);
+  --text: #1b1e22;
+  --muted: #565c64;
+  --accent: #1a5fb4;
+  --accent-hover: #155295;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(26 95 180 / 12%);
+  --danger: #a41d2d;
+  --danger-soft: rgb(164 29 45 / 10%);
+  --warn-bg: #fff4d6;
+  --warn-text: #4f3a00;
+  --warn-line: #e2b53e;
+  --shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 8px 24px rgb(0 0 0 / 12%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 10%);
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #191b1e;
+    --desk: #2d3034;
+    --surface: #26292d;
+    --surface-2: #2f3237;
+    --surface-3: #3a3e44;
+    --line: rgb(255 255 255 / 12%);
+    --line-strong: rgb(255 255 255 / 24%);
+    --text: #eceef0;
+    --muted: #b3b9c0;
+    --accent: #8ab4ff;
+    --accent-hover: #a5c6ff;
+    --accent-fg: #0b1424;
+    --accent-soft: rgb(138 180 255 / 18%);
+    --danger: #ff8a96;
+    --danger-soft: rgb(255 138 150 / 14%);
+    --warn-bg: #3b3112;
+    --warn-text: #ffe2a0;
+    --warn-line: #8a6d1f;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 45%);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+    --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+  }
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--desk);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  font-size: 15px;
+  line-height: 1.3;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+#app,
+.app {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+}
+
+.app {
+  position: relative;
+  overflow: hidden;
+  background: var(--desk);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The chrome never selects text, never shows a callout and never zooms on double tap. */
+.chrome {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The page itself has touch-action: none, so a tap on a toolbar button can
+   not scroll or zoom the document. Lists that need to scroll say so. */
+.chrome .menu,
+.chrome .sidebar-body {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.chrome input[type='range'] {
+  touch-action: pan-x;
+}
+
+/* ---- Focus ---- */
+
+:where(button, [role='button'], a, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+:where(button, input, select):focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ---- Shared controls ---- */
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.icon-btn:active:not(:disabled) {
+  background: var(--line-strong);
+}
+
+.icon-btn:disabled {
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.icon-btn[aria-pressed='true'],
+.icon-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.icon-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.text-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.text-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.text-btn.primary:hover {
+  background: var(--accent-hover);
+}
+
+.text-btn.danger {
+  color: var(--danger);
+  border-color: var(--line);
+}
+
+.text-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.seg > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg > button:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.seg > button[aria-pressed='true'],
+.seg > button[aria-checked='true'] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.seg > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.seg > button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field > .label,
+.field > label,
+.field-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.input {
+  min-height: var(--tap);
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.input-num {
+  width: 92px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+
+.check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---- Main area ---- */
+
+.main {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--desk);
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+}
+
+.stage > canvas {
+  display: block;
+}
+
+/* Below the top bars, so file and zoom stay reachable while a panel is open. */
+/* Clear of the vertical toolbar on wide screens, under the top bars. */
+.sidebar {
+  position: absolute;
+  top: calc(var(--safe-t) + 58px);
+  bottom: 0;
+  left: calc(var(--safe-l) + 64px);
+  width: var(--panel-w);
+  max-width: 92vw;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 var(--safe-b) var(--safe-l);
+  z-index: var(--z-panel);
+  border-radius: 0 14px 0 0;
+}
+
+.sidebar.right {
+  left: auto;
+  right: calc(var(--safe-r) + 64px);
+  border-right: none;
+  border-left: 1px solid var(--line);
+  padding: 0 var(--safe-r) var(--safe-b) 0;
+  border-radius: 14px 0 0 0;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.sidebar-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.sidebar-body {
+  overflow: auto;
+  padding: 12px 14px 20px;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  overscroll-behavior: contain;
+}
+
+/* ---- Toolbar ---- */
+
+.toolbar {
+  position: absolute;
+  z-index: var(--z-bar);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.toolbar.left {
+  left: calc(var(--safe-l) + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+}
+
+.toolbar.right {
+  right: calc(var(--safe-r) + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+}
+
+.toolbar.bottom {
+  left: 50%;
+  bottom: calc(var(--safe-b) + 8px);
+  transform: translateX(-50%);
+  flex-direction: row;
+  max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 12px);
+}
+
+.toolbar .sep {
+  width: 1px;
+  height: 28px;
+  background: var(--line);
+  margin: 0 2px;
+  flex: none;
+}
+
+.toolbar.bottom .sep {
+  width: 1px;
+  height: 28px;
+}
+
+.toolbar.left .sep,
+.toolbar.right .sep {
+  width: 28px;
+  height: 1px;
+}
+
+.toolbar .icon-btn {
+  border-radius: 10px;
+}
+
+.toolbar .icon-btn[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.toolbar .icon-btn[aria-pressed='true']:hover {
+  background: var(--accent-hover);
+}
+
+/* ---- Top bar: file, zoom, page ---- */
+
+.topbar {
+  position: absolute;
+  z-index: var(--z-bar-top);
+  top: calc(var(--safe-t) + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 12px);
+}
+
+.topbar.start {
+  left: calc(var(--safe-l) + 8px);
+}
+
+.topbar.end {
+  right: calc(var(--safe-r) + 8px);
+}
+
+.topbar .sep {
+  width: 1px;
+  height: 28px;
+  background: var(--line);
+  margin: 0 2px;
+  flex: none;
+}
+
+.topbar .icon-btn {
+  border-radius: 10px;
+}
+
+.topbar .icon-btn.open,
+.topbar .icon-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.zoom-label {
+  min-width: 52px;
+  min-height: var(--tap);
+  padding: 0 6px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.zoom-label:hover {
+  background: var(--surface-3);
+}
+
+/* ---- Popovers ---- */
+
+.menu {
+  position: absolute;
+  z-index: var(--z-panel);
+  top: calc(var(--safe-t) + 60px);
+  left: calc(var(--safe-l) + 8px);
+  min-width: 232px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 2px;
+}
+
+.menu.right {
+  left: auto;
+  right: calc(var(--safe-r) + 8px);
+}
+
+.menu > button,
+.menu > a.menu-item,
+.menu > label.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  width: 100%;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu > button:hover:not(:disabled),
+.menu > a.menu-item:hover,
+.menu > label.menu-item:hover {
+  background: var(--surface-3);
+}
+
+.menu > label.menu-item input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.menu > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menu svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.menu .menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 2px;
+}
+
+.menu .shortcut {
+  margin-left: auto;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.menu h3.menu-title {
+  margin: 4px 8px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* ---- Option panels inside the sidebar ---- */
+
+.panel-section {
+  display: block;
+}
+
+.panel-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--surface-3);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.chip[aria-pressed='true']:hover {
+  background: var(--accent-hover);
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.hint-row {
+  margin-top: 6px;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+
+.file-name {
+  display: inline-block;
+  max-width: 38vw;
+  padding-right: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+/* ---- Colours ---- */
+
+/* On a phone the panel becomes a sheet touching the bottom edge. */
+@media (max-width: 600px) {
+  .sidebar {
+    top: calc(var(--safe-t) + 58px);
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+    border-right: none;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
+    padding-left: var(--safe-l);
+    padding-right: var(--safe-r);
+    box-shadow: 0 -8px 30px rgb(0 0 0 / 22%);
+  }
+  .sidebar.right {
+    left: 0;
+    right: 0;
+    border-left: none;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .sidebar .sidebar-body {
+    padding-bottom: calc(var(--safe-b) + 24px);
+  }
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.swatch-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.swatch.small {
+  width: var(--tap);
+  min-width: var(--tap);
+  height: var(--tap);
+  min-height: var(--tap);
+  aspect-ratio: auto;
+}
+
+.swatch.small::before {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+.swatch::before {
+  content: '';
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--swatch);
+}
+
+.swatch:hover::before {
+  transform: scale(1.08);
+}
+
+.swatch[aria-pressed='true']::before {
+  transform: scale(1.1);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+.swatch.transparent::before {
+  background: conic-gradient(#bbb 25%, #fff 0 50%, #bbb 0 75%, #fff 0) 0 0 / 10px 10px;
+}
+
+.swatch.dark-check::before {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%);
+}
+
+.swatch[aria-pressed='true'].dark-check::before {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.color-preview,
+.color-preview::after {
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex: none;
+}
+
+/* The colour at its real opacity over a checkerboard. */
+.color-preview {
+  background: conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0) 0 0 / 10px 10px;
+  border: 1px solid var(--line-strong);
+  position: relative;
+  overflow: hidden;
+}
+
+.color-preview::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--preview);
+}
+
+.color-input {
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+
+.color-input::-webkit-color-swatch-wrapper {
+  padding: 3px;
+}
+
+.color-input::-webkit-color-swatch {
+  border: none;
+  border-radius: 7px;
+}
+
+.color-input::-moz-color-swatch {
+  border: none;
+  border-radius: 7px;
+}
+
+input[type='range'].range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: var(--tap);
+  background: transparent;
+  margin: 0;
+  cursor: pointer;
+}
+
+input[type='range'].range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+
+input[type='range'].range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+input[type='range'].range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+
+input[type='range'].range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+
+/* ---- Busy, toast, drop overlay ---- */
+
+.busy {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-busy);
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 28%);
+}
+
+.busy-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid var(--line-strong);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.toast {
+  position: fixed;
+  z-index: var(--z-toast);
+  left: 50%;
+  bottom: calc(var(--safe-b) + 76px);
+  transform: translateX(-50%);
+  max-width: min(92vw, 560px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1.35;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.toast.error {
+  background: var(--danger);
+  color: #fff;
+}
+
+.toast button {
+  flex: none;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.drop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drag);
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 35%);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.drop-card {
+  padding: 22px 30px;
+  border: 2px dashed rgb(255 255 255 / 80%);
+  border-radius: 18px;
+  background: rgb(0 0 0 / 35%);
+}
+
+/* ---- Dialogs ---- */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-panel);
+  background: rgb(0 0 0 / 35%);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.dialog {
+  width: min(440px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  padding: 18px 18px 14px;
+  display: grid;
+  gap: 14px;
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dialog p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---- Offer to restore a note. Small and without a backdrop, so drawing stays possible. ---- */
+
+.notice {
+  position: fixed;
+  z-index: var(--z-bar);
+  top: calc(var(--safe-t) + 68px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(92vw, 560px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.notice p {
+  margin: 0;
+  flex: 1 1 200px;
+  font-size: 14px;
+}
+
+.notice-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---- Loading / start screen ---- */
+
+.loading {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-toast);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.loading-card {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  text-align: center;
+  max-width: 30rem;
+}
+
+.loading-card h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.loading-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.loading-error {
+  color: var(--danger) !important;
+  white-space: pre-wrap;
+}
+
+/* ---- Small screens: wide bottom toolbar ---- */
+
+@media (max-width: 600px) {
+  .toolbar.bottom {
+    border-radius: 16px;
+  }
+  /* Leave room for the zoom bar next to it */
+  .topbar.start {
+    max-width: calc(100vw - 240px);
+  }
+  .topbar.start .file-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .toolbar.bottom .icon-btn {
+    width: 42px;
+    min-width: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinner {
+    animation: none;
+    border-top-color: var(--accent);
+  }
+}
+
+/* Coarse pointers (touch): a little more room for finger targets. */
+@media (pointer: coarse) {
+  .toolbar.bottom {
+    gap: 4px;
+  }
+  .toolbar .icon-btn {
+    min-width: 46px;
+    width: 46px;
+    height: 46px;
+  }
+  .topbar .icon-btn {
+    min-width: 46px;
+    width: 46px;
+    height: 46px;
+  }
+}
+
