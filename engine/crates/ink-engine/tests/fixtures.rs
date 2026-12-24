@@ -172,3 +172,21 @@ fn recovery_restores_images_from_separately_stored_pixels() {
         store(&full(&engine))["chrono_components"] == store(&full(&restored))["chrono_components"]
     );
 }
+
+#[test]
+fn pixels_can_be_taken_out_and_put_back_without_changing_the_file() {
+    for fixture in FIXTURES {
+        let whole = EngineSnapshot::load_from_rnote_bytes(&read(fixture)).unwrap();
+        let mut parts = whole.clone();
+        let pixels = parts.take_pixels().unwrap();
+        let light = parts.save_as_rnote_bytes().unwrap();
+        let mut joined = EngineSnapshot::load_from_rnote_bytes(&light).unwrap();
+        for (key, bytes) in pixels {
+            assert!(joined.put_pixels(key, bytes.to_vec()));
+        }
+        assert!(
+            joined.save_as_rnote_bytes().unwrap() == whole.save_as_rnote_bytes().unwrap(),
+            "{fixture}"
+        );
+    }
+}

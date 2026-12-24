@@ -95,6 +95,49 @@ pub struct Changes {
     pub damage: Vec<f64>,
 }
 
+/// A document as it is stored, without an engine. For work on files away from the page: loading a
+/// file into an engine would adapt the document to the size of the window.
+#[wasm_bindgen]
+pub struct DocumentFile {
+    snapshot: EngineSnapshot,
+    pixels: Vec<(StrokeKey, ImageBytes)>,
+}
+
+#[wasm_bindgen]
+impl DocumentFile {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> Result<Self, JsError> {
+        let snapshot = EngineSnapshot::load_from_rnote_bytes(bytes)
+            .map_err(|e| JsError::new(&format!("{e:#}")))?;
+        Ok(Self {
+            snapshot,
+            pixels: Vec::new(),
+        })
+    }
+
+    /// Take the pixels out of the document. Returns the keys of the images, or undefined if one of
+    /// them is damaged.
+    pub fn take_pixels(&mut self) -> Option<Vec<u64>> {
+        self.pixels = self.snapshot.take_pixels()?;
+        Some(self.pixels.iter().map(|(k, _)| k.data().as_ffi()).collect())
+    }
+
+    /// The pixels of one of the images, in the order of the keys.
+    pub fn taken(&self, index: usize) -> Option<Vec<u8>> {
+        self.pixels.get(index).map(|(_, pixels)| pixels.to_vec())
+    }
+
+    pub fn put_pixels(&mut self, stroke: u64, pixels: Vec<u8>) -> bool {
+        self.snapshot.put_pixels(key(stroke), pixels)
+    }
+
+    pub fn save(&self) -> Result<Vec<u8>, JsError> {
+        self.snapshot
+            .save_as_rnote_bytes()
+            .map_err(|e| JsError::new(&format!("{e:#}")))
+    }
+}
+
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct WebEngine {

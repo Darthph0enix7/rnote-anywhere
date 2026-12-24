@@ -4,6 +4,8 @@ import init, { WebEngine } from '../engine-pkg/ink_web';
 import wasmUrl from '../engine-pkg/ink_web_bg.wasm?url';
 import type { Color, DocumentConfig } from './background';
 import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey, TextAlignment, TextAttribute } from './config';
+import { readDocument, writeDocument, type ReadDocument } from './document-client';
+import { putParts, takeParts } from './document-worker';
 import { PointerInput, type InputTarget, type PenButton } from './input';
 import { Recovery, type UnsavedDocument } from './recovery';
 import { Renderer } from './renderer';
@@ -14,6 +16,7 @@ import { IS_MAC, modifierBits, TextInput, textKey, type TextTarget } from './tex
 
 export type * from './config';
 export * from './transfer';
+export { readDocument, type ReadDocument };
 
 /** Bits returned by the engine. The numbers must match engine/crates/ink-web/src/lib.rs. */
 const VIEW = 2;
@@ -282,9 +285,24 @@ export class Editor implements InputTarget, TextTarget {
     this.loaded();
   }
 
-  prepareSave(): PendingSave {
-    const bytes = this.engine.save();
+  /** Show a document that was read with readDocument. If this throws, the old one stays open. */
+  open(document: ReadDocument): void {
+    if ('whole' in document) return this.load(document.whole);
+    this.input.reset();
+    putParts(this.engine, document.parts);
+    this.loaded();
+  }
+
+  /** The document as it is now. Only a small part of the work blocks the page. */
+  async prepareSave(): Promise<PendingSave> {
     const { revision } = this;
+    const parts = takeParts(this.engine);
+    let bytes = parts && (await writeDocument(parts));
+    if (!bytes) {
+      if (this.disposed) throw new Error('The note is closed.');
+      if (this.revision !== revision) return this.prepareSave();
+      bytes = this.engine.save();
+    }
     return {
       bytes,
       markSaved: () => {

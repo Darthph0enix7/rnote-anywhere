@@ -1,5 +1,6 @@
 // Imports
 use crate::fileformats::rnoteformat;
+use crate::image::ImageBytes;
 use crate::store::{ChronoComponent, StrokeKey};
 use crate::strokes::Stroke;
 use crate::{Camera, Document};
@@ -54,5 +55,36 @@ impl EngineSnapshot {
     /// The same content, but faster and larger.
     pub fn save_as_rnote_bytes_fast(&self) -> anyhow::Result<Vec<u8>> {
         rnoteformat::save_snapshot(self, Vec::new(), rnoteformat::COMPRESSION_FAST)
+    }
+
+    /// Take the pixels out of all images. Returns None, without a change, if an image is damaged.
+    pub fn take_pixels(&mut self) -> Option<Vec<(StrokeKey, ImageBytes)>> {
+        let bitmaps: Vec<_> = (self.stroke_components.iter())
+            .filter_map(|(key, stroke)| match stroke.as_ref() {
+                Stroke::BitmapImage(bitmap) => Some((key, bitmap.image.is_valid())),
+                _ => None,
+            })
+            .collect();
+        if bitmaps.iter().any(|(_, valid)| !valid) {
+            return None;
+        }
+        let strokes = Arc::make_mut(&mut self.stroke_components);
+        let mut pixels = Vec::new();
+        for (key, _) in bitmaps {
+            if let Some(Stroke::BitmapImage(bitmap)) = strokes.get_mut(key).map(Arc::make_mut) {
+                pixels.push((key, std::mem::take(&mut bitmap.image.data)));
+            }
+        }
+        Some(pixels)
+    }
+
+    /// Give an image its pixels back. Returns false if they do not fit.
+    pub fn put_pixels(&mut self, key: StrokeKey, pixels: Vec<u8>) -> bool {
+        let strokes = Arc::make_mut(&mut self.stroke_components);
+        let Some(Stroke::BitmapImage(bitmap)) = strokes.get_mut(key).map(Arc::make_mut) else {
+            return false;
+        };
+        bitmap.image.data = ImageBytes::new(pixels);
+        bitmap.image.is_valid()
     }
 }
