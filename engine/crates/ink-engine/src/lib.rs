@@ -5,6 +5,7 @@
 // Modules
 pub mod camera;
 pub mod document;
+pub mod drawable;
 pub mod engine;
 pub mod fileformats;
 pub mod image;
@@ -20,7 +21,8 @@ pub mod widgetflags;
 // Re-exports
 pub use camera::Camera;
 pub use document::Document;
-pub use engine::{Engine, EngineSnapshot, Tool};
+pub use drawable::DrawableOnDoc;
+pub use engine::{Engine, EngineSnapshot, PenButton};
 pub use image::Image;
 pub use selectioncollision::SelectionCollision;
 pub use store::StrokeStore;

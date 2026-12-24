@@ -5,19 +5,25 @@
 //! touch turns out to be a gesture, and the document never holds an unfinished stroke.
 
 // Imports
-use super::BrushConfig;
+use super::pensconfig::BrushConfig;
+use super::{PenBehaviour, PenStyle};
+use crate::engine::{EngineView, EngineViewMut};
 use crate::store::chrono_comp::StrokeLayer;
-use crate::strokes::{BrushStroke, BrushTexture, bristles};
+use crate::strokes::{BrushStroke, BrushTexture, Stroke, bristles};
+use crate::{DrawableOnDoc, WidgetFlags};
 use ink_compose::builders::buildable::{Buildable, BuilderCreator, BuilderProgress};
 use ink_compose::builders::{
     PenPathBuilderType, PenPathCurvedBuilder, PenPathModeledBuilder, PenPathSimpleBuilder,
 };
+use ink_compose::eventresult::{EventPropagation, EventResult};
+use ink_compose::penevent::PenProgress;
 use ink_compose::penpath::{Element, Segment};
 use ink_compose::scene::Scene;
 use ink_compose::style::Composer;
 use ink_compose::style::textured::TexturedOptions;
 use ink_compose::time::Instant;
 use ink_compose::{Constraints, PenEvent, PenPath, Style};
+use p2d::bounding_volume::{Aabb, BoundingVolume};
 
 #[derive(Debug)]
 struct Live {
@@ -51,13 +57,81 @@ pub struct Brush {
     live: Option<Live>,
 }
 
+/// How far outside of the document a stroke can start.
+const INPUT_OVERSHOOT: f64 = 30.0;
+
+impl PenBehaviour for Brush {
+    fn style(&self) -> PenStyle {
+        PenStyle::Brush
+    }
+
+    fn handle_event(
+        &mut self,
+        event: PenEvent,
+        now: Instant,
+        engine_view: &mut EngineViewMut,
+    ) -> (EventResult<PenProgress>, WidgetFlags) {
+        let mut widget_flags = WidgetFlags::default();
+        let result = |handled, progress| EventResult {
+            handled,
+            propagate: if handled {
+                EventPropagation::Stop
+            } else {
+                EventPropagation::Proceed
+            },
+            progress,
+        };
+
+        let event_result = match event {
+            PenEvent::Down { element, .. } if self.live.is_none() => {
+                let area = engine_view.document.bounds().loosened(INPUT_OVERSHOOT);
+                if element.filter_by_bounds(area) {
+                    result(false, PenProgress::Idle)
+                } else {
+                    let config = &mut engine_view.config.pens_config.brush_config;
+                    config.new_style_seeds();
+                    self.start(element, now, config);
+                    result(true, PenProgress::InProgress)
+                }
+            }
+            _ if self.live.is_none() => result(false, PenProgress::Idle),
+            event @ (PenEvent::Down { .. } | PenEvent::Up { .. } | PenEvent::Cancel) => {
+                if let Some((stroke, layer)) = self.advance(event, now) {
+                    engine_view
+                        .store
+                        .insert_stroke(Stroke::BrushStroke(stroke), Some(layer));
+                    widget_flags |= engine_view.record_and_resize(now);
+                    widget_flags.store_modified = true;
+                    result(true, PenProgress::Finished)
+                } else {
+                    result(true, PenProgress::InProgress)
+                }
+            }
+            _ => result(false, PenProgress::InProgress),
+        };
+        (event_result, widget_flags)
+    }
+}
+
+/// The live stroke is not part of the overlay, because it is drawn piece by piece. See
+/// [Brush::take_new_ink] and [Brush::tail].
+impl DrawableOnDoc for Brush {
+    fn bounds_on_doc(&self, _engine_view: &EngineView) -> Option<Aabb> {
+        None
+    }
+
+    fn draw_on_doc(&self, _cx: &mut Scene, _engine_view: &EngineView) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 impl Brush {
     pub fn is_drawing(&self) -> bool {
         self.live.is_some()
     }
 
     /// Start a stroke, replacing any unfinished one.
-    pub fn start(&mut self, element: Element, now: Instant, config: &BrushConfig) {
+    fn start(&mut self, element: Element, now: Instant, config: &BrushConfig) {
         let style = config.style_for_current_options();
         let mut preview_style = style.clone();
         if let Some(mut color) = style.stroke_color() {
@@ -82,11 +156,7 @@ impl Brush {
     }
 
     /// Continue the stroke. Returns it and its layer when it is finished.
-    pub fn handle_event(
-        &mut self,
-        event: PenEvent,
-        now: Instant,
-    ) -> Option<(BrushStroke, StrokeLayer)> {
+    fn advance(&mut self, event: PenEvent, now: Instant) -> Option<(BrushStroke, StrokeLayer)> {
         let live = self.live.as_mut()?;
         let lifted_at = match &event {
             PenEvent::Up { element, .. } => Some(*element),

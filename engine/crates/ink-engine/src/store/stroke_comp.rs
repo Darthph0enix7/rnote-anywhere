@@ -1,5 +1,6 @@
 // Imports
 use super::StrokeKey;
+use crate::engine::StrokeContent;
 use crate::strokes::{Content, Stroke};
 use crate::{StrokeStore, WidgetFlags};
 use geo::intersects::Intersects;
@@ -585,5 +586,67 @@ impl StrokeStore {
                 .map(|s| s.bounds().intersects(&bounds))
                 .unwrap_or(false)
         })
+    }
+
+    pub(crate) fn fetch_stroke_content(&self, keys: &[StrokeKey]) -> StrokeContent {
+        let strokes = keys
+            .iter()
+            .filter_map(|k| self.stroke_components.get(*k).cloned())
+            .collect();
+
+        StrokeContent::default().with_strokes(strokes)
+    }
+
+    /// Cut the strokes for the given keys and return them as stroke content.
+    pub(crate) fn cut_stroke_content(&mut self, keys: &[StrokeKey]) -> StrokeContent {
+        let strokes = keys
+            .iter()
+            .filter_map(|k| {
+                self.set_selected(*k, false);
+                self.set_trashed(*k, true);
+                self.stroke_components.get(*k).cloned()
+            })
+            .collect();
+
+        StrokeContent::default().with_strokes(strokes)
+    }
+
+    /// Paste the clipboard content as a selection.
+    ///
+    /// Returns the keys for the inserted strokes.
+    ///
+    /// The inserted strokes then need to update their geometry and rendering.
+    pub(crate) fn insert_stroke_content(
+        &mut self,
+        clipboard_content: StrokeContent,
+        ratio: f64,
+        pos: na::Vector2<f64>,
+    ) -> Vec<StrokeKey> {
+        if clipboard_content.strokes.is_empty() {
+            return vec![];
+        }
+        let clipboard_bounds = clipboard_content
+            .strokes
+            .iter()
+            .fold(Aabb::new_invalid(), |acc, s| acc.merged(&s.bounds()));
+
+        clipboard_content
+            .strokes
+            .into_iter()
+            .map(|s| {
+                let offset = s.bounds().mins.coords - clipboard_bounds.mins.coords;
+                let key = self.insert_stroke((*s).clone(), None);
+                // position strokes without resizing
+                self.set_stroke_pos(key, pos);
+                self.translate_strokes(&[key], offset);
+
+                // apply a rescale around a pivot
+                self.scale_strokes_with_pivot(&[key], na::Vector2::new(ratio, ratio), pos);
+
+                // select keys
+                self.set_selected(key, true);
+                key
+            })
+            .collect()
     }
 }

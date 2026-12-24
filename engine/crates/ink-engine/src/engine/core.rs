@@ -2,27 +2,54 @@
 
 // Imports
 use crate::document::{Background, DocumentConfig, Format, Layout};
-use crate::engine::{EngineConfig, EngineSnapshot};
+use crate::engine::view::{engine_view, engine_view_mut};
+use crate::engine::{Animation, EngineConfig, EngineSnapshot};
 use crate::image::ImageBytes;
-use crate::pens::{Brush, BrushConfig, Eraser, EraserConfig};
+use crate::pens::{
+    Brush, BrushConfig, ClipboardContent, EraserConfig, Pen, PenHolder, PenMode, PenStyle,
+};
 use crate::store::render_comp::RenderChanges;
 use crate::store::{StrokeKey, StrokeStore};
 use crate::strokes::Stroke;
-use crate::{Camera, Document, WidgetFlags};
+use crate::{Camera, Document, DrawableOnDoc, WidgetFlags};
+use ink_compose::Color;
 use ink_compose::PenEvent;
+use ink_compose::eventresult::EventPropagation;
+use ink_compose::penevent::{KeyboardKey, ModifierKey, ShortcutKey};
 use ink_compose::penpath::Element;
 use ink_compose::scene::Scene;
 use ink_compose::time::Instant;
-use p2d::bounding_volume::BoundingVolume;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-/// What the pen currently does.
+/// Which part or button of the pen is used while it touches.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Tool {
+pub enum PenButton {
     #[default]
-    Brush,
+    None,
+    /// The eraser end of the pen.
     Eraser,
+    StylusPrimary,
+    StylusSecondary,
+    MouseSecondary,
+}
+
+impl PenButton {
+    fn shortcut_key(self) -> Option<ShortcutKey> {
+        match self {
+            Self::None | Self::Eraser => None,
+            Self::StylusPrimary => Some(ShortcutKey::StylusPrimaryButton),
+            Self::StylusSecondary => Some(ShortcutKey::StylusSecondaryButton),
+            Self::MouseSecondary => Some(ShortcutKey::MouseSecondaryButton),
+        }
+    }
+
+    fn pen_mode(self) -> PenMode {
+        match self {
+            Self::Eraser => PenMode::Eraser,
+            _ => PenMode::Pen,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -31,16 +58,15 @@ pub struct Engine {
     pub camera: Camera,
     pub store: StrokeStore,
     pub config: EngineConfig,
-    pub brush_config: BrushConfig,
-    pub eraser_config: EraserConfig,
-    brush: Brush,
-    eraser: Eraser,
+    /// The modifier keys that are held at the moment.
+    pub modifier_keys: HashSet<ModifierKey>,
+    penholder: PenHolder,
+    animation: Animation,
+    /// The last position while the pen touches the surface.
+    touching: Option<Element>,
 }
 
 impl Engine {
-    /// How far outside of the document a stroke can start.
-    const INPUT_OVERSHOOT: f64 = 30.0;
-
     // Files
 
     /// Replace the document with the content of a .rnote file. On failure nothing changes.
@@ -50,7 +76,12 @@ impl Engine {
     }
 
     pub fn load_snapshot(&mut self, snapshot: EngineSnapshot) -> WidgetFlags {
-        self.pen_discard();
+        let now = Instant::default();
+        let _ = self.pen_discard(now);
+        // Before the store is replaced, because this can still change the old document
+        let _ = self
+            .penholder
+            .reinstall_pen_current_style(now, &mut engine_view_mut!(self));
         // The size belongs to this screen, not to the one the file was saved on
         let size = self.camera.size();
         let scale_factor = self.camera.scale_factor();
@@ -154,115 +185,348 @@ impl Engine {
 
     // Pen input, in document coordinates
 
-    /// Whether a stroke or an erasing movement is in progress.
+    /// Whether the pen touches the surface.
     pub fn pen_is_down(&self) -> bool {
-        self.brush.is_drawing() || self.eraser.is_erasing()
+        self.touching.is_some()
     }
 
-    /// The pen touched the surface. Returns false if the position is outside of the document.
-    pub fn pen_down(&mut self, tool: Tool, element: Element, now: Instant) -> (bool, WidgetFlags) {
+    fn pen_event(&mut self, event: PenEvent, now: Instant) -> (EventPropagation, WidgetFlags) {
+        self.penholder
+            .handle_pen_event(event, None, now, &mut engine_view_mut!(self))
+    }
+
+    /// The pen touched the surface. Returns false if nothing can be done at this position.
+    pub fn pen_down(
+        &mut self,
+        button: PenButton,
+        element: Element,
+        now: Instant,
+    ) -> (bool, WidgetFlags) {
         // An unfinished stroke means that the platform lost an event. Keep what was drawn.
         let mut widget_flags = self.pen_finish(now);
-        match tool {
-            Tool::Brush => {
-                if element.filter_by_bounds(self.document.bounds().loosened(Self::INPUT_OVERSHOOT))
-                {
-                    return (false, widget_flags);
-                }
-                self.brush_config.new_style_seeds();
-                self.brush.start(element, now, &self.brush_config);
-            }
-            Tool::Eraser => {
-                widget_flags |=
-                    self.eraser
-                        .erase_to(element.pos, &self.eraser_config, &mut self.store);
-            }
+        widget_flags |=
+            self.penholder
+                .change_pen_mode(button.pen_mode(), now, &mut engine_view_mut!(self));
+        if let Some(key) = button.shortcut_key() {
+            widget_flags |= self.pressed_shortcut_key(key, now);
         }
-        widget_flags.redraw = true;
-        (true, widget_flags)
+        let event = PenEvent::Down {
+            element,
+            modifier_keys: self.modifier_keys.clone(),
+        };
+        let (propagation, flags) = self.pen_event(event, now);
+        widget_flags |= flags;
+        let accepted = propagation == EventPropagation::Stop;
+        if accepted {
+            self.touching = Some(element);
+        }
+        (accepted, widget_flags)
     }
 
     /// The pen moved while touching the surface.
     pub fn pen_move(&mut self, element: Element, now: Instant) -> WidgetFlags {
+        if self.touching.is_none() {
+            return WidgetFlags::default();
+        }
+        self.touching = Some(element);
         let event = PenEvent::Down {
             element,
-            modifier_keys: HashSet::new(),
+            modifier_keys: self.modifier_keys.clone(),
         };
-        self.pen_continue(event, element, now)
+        self.pen_event(event, now).1
     }
 
     /// The pen was lifted.
     pub fn pen_up(&mut self, element: Element, now: Instant) -> WidgetFlags {
+        if self.touching.take().is_none() {
+            return WidgetFlags::default();
+        }
         let event = PenEvent::Up {
             element,
-            modifier_keys: HashSet::new(),
+            modifier_keys: self.modifier_keys.clone(),
         };
-        let widget_flags = self.pen_continue(event, element, now);
-        widget_flags | self.pen_finish(now)
+        self.pen_event(event, now).1
     }
 
-    fn pen_continue(&mut self, event: PenEvent, element: Element, now: Instant) -> WidgetFlags {
-        let mut widget_flags = WidgetFlags::default();
-        if self.eraser.is_erasing() {
-            widget_flags |= self
-                .eraser
-                .erase_to(element.pos, &self.eraser_config, &mut self.store);
-        } else if self.brush.is_drawing() {
-            widget_flags.redraw = true;
-            if let Some((stroke, layer)) = self.brush.handle_event(event, now) {
-                self.store
-                    .insert_stroke(Stroke::BrushStroke(stroke), Some(layer));
-                widget_flags |= self.commit(now);
-            }
+    /// The pen moved above the surface without touching it.
+    pub fn pen_hover(&mut self, eraser_end: bool, element: Element, now: Instant) -> WidgetFlags {
+        if self.touching.is_some() {
+            return WidgetFlags::default();
         }
+        let mode = if eraser_end {
+            PenMode::Eraser
+        } else {
+            PenMode::Pen
+        };
+        let event = PenEvent::Proximity {
+            element,
+            modifier_keys: self.modifier_keys.clone(),
+        };
+        self.penholder
+            .handle_pen_event(event, Some(mode), now, &mut engine_view_mut!(self))
+            .1
+    }
+
+    /// The pen left the surface, so nothing should be shown at its last position any more.
+    pub fn pen_leave(&mut self, now: Instant) -> WidgetFlags {
+        if self.touching.is_none() && matches!(self.penholder.current_pen_ref(), Pen::Eraser(_)) {
+            return self.pen_event(PenEvent::Cancel, now).1;
+        }
+        WidgetFlags::default()
+    }
+
+    /// End the current contact and keep its result.
+    pub fn pen_finish(&mut self, now: Instant) -> WidgetFlags {
+        match self.touching {
+            // Without a real end position, the stroke ends with what was drawn
+            Some(_) if self.brush().is_some() => {
+                self.touching = None;
+                self.pen_event(PenEvent::Cancel, now).1
+            }
+            Some(element) => self.pen_up(element, now),
+            None => WidgetFlags::default(),
+        }
+    }
+
+    /// End the current contact and drop an unfinished stroke, for example because a second finger
+    /// turned the touch into a gesture. What was already erased or moved stays that way.
+    pub fn pen_discard(&mut self, now: Instant) -> WidgetFlags {
+        let Some(element) = self.touching else {
+            return WidgetFlags::default();
+        };
+        match self.penholder.current_pen_mut() {
+            Pen::Brush(brush) => {
+                brush.discard();
+                self.touching = None;
+                // Ends a temporary change of the pen as well
+                self.pen_event(PenEvent::Cancel, now).1
+            }
+            Pen::Shaper(_) => {
+                self.touching = None;
+                self.pen_event(PenEvent::Cancel, now).1
+            }
+            _ => self.pen_up(element, now),
+        }
+    }
+
+    /// Returns whether the current pen used the key.
+    pub fn key_pressed(&mut self, keyboard_key: KeyboardKey, now: Instant) -> (bool, WidgetFlags) {
+        let event = PenEvent::KeyPressed {
+            keyboard_key: keyboard_key.filter_convert_unicode_control_chars(),
+            modifier_keys: self.modifier_keys.clone(),
+        };
+        let (propagation, widget_flags) = self.pen_event(event, now);
+        (propagation == EventPropagation::Stop, widget_flags)
+    }
+
+    /// Text that was typed or came from an input method.
+    pub fn text_input(&mut self, text: String, now: Instant) -> WidgetFlags {
+        self.pen_event(PenEvent::Text { text }, now).1
+    }
+
+    /// Run the action assigned to a button.
+    pub fn pressed_shortcut_key(&mut self, key: ShortcutKey, now: Instant) -> WidgetFlags {
+        self.penholder
+            .handle_pressed_shortcut_key(key, now, &mut engine_view_mut!(self))
+            .1
+    }
+
+    // Pens
+
+    /// The pen in use, including temporary changes.
+    pub fn pen_style(&self) -> PenStyle {
+        self.penholder
+            .current_pen_style_w_override(&engine_view!(self))
+    }
+
+    pub fn change_pen_style(&mut self, style: PenStyle, now: Instant) -> WidgetFlags {
+        let mut widget_flags = self.pen_finish(now);
+        // Choosing a pen refers to the tip, and ends a temporary change
+        widget_flags |=
+            self.penholder
+                .change_pen_mode(PenMode::Pen, now, &mut engine_view_mut!(self))
+                | self
+                    .penholder
+                    .change_style_override(None, now, &mut engine_view_mut!(self));
+        widget_flags
+            | self
+                .penholder
+                .change_style(style, now, &mut engine_view_mut!(self))
+    }
+
+    /// Replace all settings. Does not affect a stroke that is being drawn.
+    pub fn set_config(&mut self, mut config: EngineConfig, now: Instant) -> WidgetFlags {
+        config.pens_config.sanitize();
+        let before = self.pen_style();
+        self.config = config;
+        let mut widget_flags = WidgetFlags::default();
+        if self.pen_style() != before {
+            self.touching = None;
+            widget_flags |= self
+                .penholder
+                .reinstall_pen_current_style(now, &mut engine_view_mut!(self));
+        }
+        widget_flags.refresh_ui = true;
+        widget_flags.redraw = true;
         widget_flags
     }
 
-    /// End the current action and keep its result.
-    pub fn pen_finish(&mut self, now: Instant) -> WidgetFlags {
-        if self.eraser.is_erasing() {
-            self.eraser.finish();
-            return self.commit(now);
+    /// What the current pen shows on top of the document. The live stroke of the brush is not
+    /// included, see [Self::take_new_ink].
+    pub fn pen_overlay(&self) -> Scene {
+        let mut scene = Scene::new();
+        let view = engine_view!(self);
+        // Without this, idle pens would still record empty commands
+        if self.penholder.bounds_on_doc(&view).is_none() {
+            return scene;
         }
-        self.pen_continue(PenEvent::Cancel, Element::default(), now)
+        if let Err(e) = self.penholder.draw_on_doc(&mut scene, &view) {
+            tracing::error!("Drawing the pen failed, Err: {e:?}");
+        }
+        scene
     }
 
-    /// End the current action and drop an unfinished stroke, for example because a second finger
-    /// turned the touch into a gesture. What was already erased stays erased.
-    pub fn pen_discard(&mut self) {
-        self.brush.discard();
-        if self.eraser.is_erasing() {
-            self.eraser.finish();
-            let _ = self.store.record(Instant::default());
+    /// Advance animations. Returns whether another frame is needed.
+    pub fn animation_frame(&mut self, now: Instant) -> bool {
+        if self.animation.process_frame() {
+            self.penholder
+                .handle_animation_frame(now, &mut engine_view_mut!(self));
+        }
+        self.animation.frame_in_flight()
+    }
+
+    pub fn needs_animation_frame(&self) -> bool {
+        self.animation.frame_in_flight()
+    }
+
+    fn brush(&self) -> Option<&Brush> {
+        match self.penholder.current_pen_ref() {
+            Pen::Brush(brush) => Some(brush),
+            _ => None,
         }
     }
 
     /// Final ink that was not drawn yet. See [Brush::take_new_ink].
     pub fn take_new_ink(&mut self) -> Scene {
-        self.brush.take_new_ink()
+        match self.penholder.current_pen_mut() {
+            Pen::Brush(brush) => brush.take_new_ink(),
+            _ => Scene::new(),
+        }
     }
 
     /// The changing end of the live stroke. See [Brush::tail].
     pub fn live_tail(&self) -> Scene {
-        self.brush.tail(self.camera.total_zoom())
+        let zoom = self.camera.total_zoom();
+        self.brush()
+            .map_or_else(Scene::new, |brush| brush.tail(zoom))
     }
 
     pub fn live_is_below_ink(&self) -> bool {
-        self.brush.live_is_below_ink()
+        self.brush().is_some_and(Brush::live_is_below_ink)
     }
 
     pub fn live_opacity(&self) -> f64 {
-        self.brush.live_opacity()
+        self.brush().map_or(1.0, Brush::live_opacity)
+    }
+
+    // Selection
+
+    pub fn selection_keys(&self) -> Vec<StrokeKey> {
+        self.store.selection_keys_as_rendered()
+    }
+
+    /// Finish a change that was not made with the pen.
+    fn finish_change(&mut self, now: Instant) -> WidgetFlags {
+        let mut view = engine_view_mut!(self);
+        let mut widget_flags =
+            self.penholder.current_pen_update_state(&mut view) | view.record_and_resize(now);
+        widget_flags.store_modified = true;
+        widget_flags
+    }
+
+    pub fn select_all(&mut self, now: Instant) -> WidgetFlags {
+        let widget_flags = self.change_pen_style(PenStyle::Selector, now);
+        let keys = self.store.stroke_keys_as_rendered();
+        self.store.set_selected_keys(&keys, true);
+        widget_flags | self.finish_change(now)
+    }
+
+    pub fn deselect_all(&mut self, now: Instant) -> WidgetFlags {
+        let keys = self.selection_keys();
+        self.store.set_selected_keys(&keys, false);
+        self.finish_change(now)
+    }
+
+    pub fn duplicate_selection(&mut self, now: Instant) -> WidgetFlags {
+        let keys = self.store.duplicate_selection();
+        self.store.update_geometry_for_strokes(&keys);
+        self.finish_change(now)
+    }
+
+    pub fn trash_selection(&mut self, now: Instant) -> WidgetFlags {
+        let keys = self.selection_keys();
+        self.store.set_trashed_keys(&keys, true);
+        self.finish_change(now)
+    }
+
+    pub fn change_selection_stroke_color(&mut self, color: Color, now: Instant) -> WidgetFlags {
+        let keys = self.selection_keys();
+        self.store.change_stroke_colors(&keys, color) | self.store.record(now)
+    }
+
+    pub fn change_selection_fill_color(&mut self, color: Color, now: Instant) -> WidgetFlags {
+        let keys = self.selection_keys();
+        self.store.change_fill_colors(&keys, color) | self.store.record(now)
+    }
+
+    pub fn invert_selection_colors(&mut self, now: Instant) -> WidgetFlags {
+        let keys = self.selection_keys();
+        self.store.invert_color_brightness(&keys) | self.store.record(now)
+    }
+
+    /// The content to copy. None if there is nothing to copy.
+    pub fn clipboard_content(&self) -> Option<ClipboardContent> {
+        self.penholder.clipboard_content(&engine_view!(self))
+    }
+
+    pub fn cut_clipboard_content(
+        &mut self,
+        now: Instant,
+    ) -> (Option<ClipboardContent>, WidgetFlags) {
+        self.penholder
+            .cut_clipboard_content(now, &mut engine_view_mut!(self))
     }
 
     // Document
 
-    /// Finish a modification: fit the document and add a history entry.
-    fn commit(&mut self, now: Instant) -> WidgetFlags {
-        let mut widget_flags =
-            self.document.resize_autoexpand(&self.store, &self.camera) | self.store.record(now);
-        widget_flags.redraw = true;
-        widget_flags.store_modified = true;
+    /// Add a page. Only for the layout with a fixed size.
+    pub fn add_page(&mut self) -> WidgetFlags {
+        let mut widget_flags = WidgetFlags::default();
+        if self.document.add_page_fixed_size() {
+            widget_flags.resize = true;
+            widget_flags.redraw = true;
+            widget_flags.store_modified = true;
+        }
+        widget_flags
+    }
+
+    /// Remove the last page with its content. Only for the layout with a fixed size.
+    pub fn remove_page(&mut self, now: Instant) -> WidgetFlags {
+        let mut widget_flags = WidgetFlags::default();
+        if self.document.remove_page_fixed_size() {
+            let keys = self
+                .store
+                .keys_below_y(self.document.y + self.document.height);
+            self.store.set_trashed_keys(&keys, true);
+            widget_flags |= self
+                .penholder
+                .current_pen_update_state(&mut engine_view_mut!(self))
+                | self.store.record(now)
+                | self.camera.set_offset(self.camera.offset(), &self.document);
+            widget_flags.resize = true;
+            widget_flags.redraw = true;
+            widget_flags.store_modified = true;
+        }
         widget_flags
     }
 
@@ -279,7 +543,11 @@ impl Engine {
         if self.pen_is_down() {
             return WidgetFlags::default();
         }
-        self.store.undo(now) | self.document.resize_autoexpand(&self.store, &self.camera)
+        self.store.undo(now)
+            | self.document.resize_autoexpand(&self.store, &self.camera)
+            | self
+                .penholder
+                .current_pen_update_state(&mut engine_view_mut!(self))
     }
 
     /// Redo the last undone change. Does nothing while the pen is down.
@@ -287,7 +555,11 @@ impl Engine {
         if self.pen_is_down() {
             return WidgetFlags::default();
         }
-        self.store.redo(now) | self.document.resize_autoexpand(&self.store, &self.camera)
+        self.store.redo(now)
+            | self.document.resize_autoexpand(&self.store, &self.camera)
+            | self
+                .penholder
+                .current_pen_update_state(&mut engine_view_mut!(self))
     }
 
     /// Change format, background and layout. Values outside of the allowed range are corrected.
@@ -325,14 +597,14 @@ impl Engine {
     /// Change the brush. Does not affect a stroke that is being drawn.
     pub fn set_brush_config(&mut self, mut config: BrushConfig) {
         config.sanitize();
-        self.brush_config = config;
+        self.config.pens_config.brush_config = config;
     }
 
     pub fn set_eraser_config(&mut self, mut config: EraserConfig) {
         config.width = config
             .width
             .clamp(EraserConfig::WIDTH_MIN, EraserConfig::WIDTH_MAX);
-        self.eraser_config = config;
+        self.config.pens_config.eraser_config = config;
     }
 
     pub fn set_layout(&mut self, layout: Layout) -> WidgetFlags {

@@ -10,6 +10,7 @@ Every place where we deliberately behave differently from upstream 0.14.2. Anyth
 | Undo | Rebuilds the search index and redraws every stroke | Only strokes that differ are updated |
 | Splitting eraser | Copies every visible stroke, including ones it does not touch | Copies only strokes that are hit |
 | Eraser | Erases only at the reported pen positions, so fast movements leave gaps | Erases along the whole movement |
+| Selection rectangle | Ends at the second to last pen position, so it lags behind the pen | Ends at the pen |
 | Search index | Updating one stroke searches the whole index | Constant-time lookup of the old position |
 | Duplicate | The copy moves to the default layer, so a copied highlighter covers ink | The copy keeps its layer |
 | Text formatting | Setting one attribute on a range removes other attributes that overlap it | Other attributes stay |

@@ -1,61 +1,125 @@
 // Imports
-use crate::WidgetFlags;
+use super::pensconfig::eraserconfig::{EraserConfig, EraserStyle};
+use super::{PenBehaviour, PenStyle};
+use crate::engine::{EngineView, EngineViewMut};
 use crate::store::StrokeStore;
-use p2d::bounding_volume::Aabb;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename = "eraser_style")]
-pub enum EraserStyle {
-    #[default]
-    #[serde(rename = "trash_colliding_strokes")]
-    TrashCollidingStrokes,
-    #[serde(rename = "split_colliding_strokes")]
-    SplitCollidingStrokes,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename = "eraser_config")]
-pub struct EraserConfig {
-    #[serde(rename = "width")]
-    pub width: f64,
-    #[serde(rename = "style")]
-    pub style: EraserStyle,
-}
-
-impl Default for EraserConfig {
-    fn default() -> Self {
-        Self {
-            width: Self::WIDTH_DEFAULT,
-            style: EraserStyle::default(),
-        }
-    }
-}
-
-impl EraserConfig {
-    pub const WIDTH_MIN: f64 = 1.0;
-    pub const WIDTH_MAX: f64 = 500.0;
-    pub const WIDTH_DEFAULT: f64 = 12.0;
-
-    fn bounds(&self, pos: na::Vector2<f64>) -> Aabb {
-        Aabb::from_half_extents(pos.into(), na::Vector2::repeat(self.width * 0.5))
-    }
-}
+use crate::{DrawableOnDoc, WidgetFlags};
+use ink_compose::color;
+use ink_compose::eventresult::{EventPropagation, EventResult};
+use ink_compose::ext::AabbExt;
+use ink_compose::penevent::{PenEvent, PenProgress};
+use ink_compose::scene::Scene;
+use ink_compose::time::Instant;
+use p2d::bounding_volume::{Aabb, BoundingVolume};
+use piet::RenderContext;
 
 #[derive(Debug, Default)]
 pub struct Eraser {
+    /// The last position while erasing.
     last_pos: Option<na::Vector2<f64>>,
+    /// The position while hovering.
+    hover_pos: Option<na::Vector2<f64>>,
+}
+
+impl PenBehaviour for Eraser {
+    fn style(&self) -> PenStyle {
+        PenStyle::Eraser
+    }
+
+    fn handle_event(
+        &mut self,
+        event: PenEvent,
+        now: Instant,
+        engine_view: &mut EngineViewMut,
+    ) -> (EventResult<PenProgress>, WidgetFlags) {
+        let mut widget_flags = WidgetFlags::default();
+        let erasing = self.last_pos.is_some();
+        let result = |handled, progress| EventResult {
+            handled,
+            propagate: if handled {
+                EventPropagation::Stop
+            } else {
+                EventPropagation::Proceed
+            },
+            progress,
+        };
+
+        let event_result = match event {
+            PenEvent::Down { element, .. } => {
+                self.hover_pos = None;
+                widget_flags |= self.erase_to(
+                    element.pos,
+                    &engine_view.config.pens_config.eraser_config,
+                    engine_view.store,
+                );
+                result(true, PenProgress::InProgress)
+            }
+            PenEvent::Up { element, .. } if erasing => {
+                widget_flags |= self.erase_to(
+                    element.pos,
+                    &engine_view.config.pens_config.eraser_config,
+                    engine_view.store,
+                );
+                self.last_pos = None;
+                widget_flags |= engine_view.record_and_resize(now);
+                result(true, PenProgress::Finished)
+            }
+            PenEvent::Cancel if erasing => {
+                self.last_pos = None;
+                widget_flags |= engine_view.record_and_resize(now);
+                result(true, PenProgress::Finished)
+            }
+            PenEvent::Up { .. } | PenEvent::Cancel => {
+                self.hover_pos = None;
+                result(false, PenProgress::Idle)
+            }
+            PenEvent::Proximity { element, .. } if !erasing => {
+                self.hover_pos = Some(element.pos);
+                result(false, PenProgress::Idle)
+            }
+            _ if erasing => result(false, PenProgress::InProgress),
+            _ => result(false, PenProgress::Idle),
+        };
+        (event_result, widget_flags)
+    }
+}
+
+impl DrawableOnDoc for Eraser {
+    fn bounds_on_doc(&self, engine_view: &EngineView) -> Option<Aabb> {
+        let config = &engine_view.config.pens_config.eraser_config;
+        self.last_pos.or(self.hover_pos).map(|p| config.bounds(p))
+    }
+
+    fn draw_on_doc(&self, cx: &mut Scene, engine_view: &EngineView) -> anyhow::Result<()> {
+        const OUTLINE_COLOR: piet::Color = color::GNOME_REDS[2].with_a8(240);
+        const FILL_COLOR: piet::Color = color::GNOME_REDS[0].with_a8(160);
+        const PROXIMITY_FILL_COLOR: piet::Color = color::GNOME_REDS[0].with_a8(51);
+        let outline_width = 2.0 / engine_view.camera.total_zoom();
+
+        if let Some(bounds) = self.bounds_on_doc(engine_view) {
+            let fill = if self.last_pos.is_some() {
+                FILL_COLOR
+            } else {
+                PROXIMITY_FILL_COLOR
+            };
+            cx.fill(bounds.to_kurbo_rect(), &fill);
+            // Not wider than the eraser itself
+            let inset = (outline_width * 0.5).min(bounds.half_extents().min() * 0.5);
+            cx.stroke(
+                bounds.tightened(inset).to_kurbo_rect(),
+                &OUTLINE_COLOR,
+                outline_width,
+            );
+        }
+        Ok(())
+    }
 }
 
 impl Eraser {
-    pub fn is_erasing(&self) -> bool {
-        self.last_pos.is_some()
-    }
-
     /// Erase from the last position to the given one.
     ///
     /// Upstream only erases at the reported positions, so a fast movement leaves gaps.
-    pub fn erase_to(
+    fn erase_to(
         &mut self,
         pos: na::Vector2<f64>,
         config: &EraserConfig,
@@ -79,9 +143,5 @@ impl Eraser {
             };
         }
         widget_flags
-    }
-
-    pub fn finish(&mut self) {
-        self.last_pos = None;
     }
 }

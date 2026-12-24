@@ -7,7 +7,7 @@
 use ink_compose::penpath::Element;
 use ink_compose::scene::Scene;
 use ink_compose::time::Instant;
-use ink_engine::engine::Tool;
+use ink_engine::PenButton;
 use ink_engine::store::StrokeKey;
 use ink_engine::store::chrono_comp::StrokeLayer;
 use ink_engine::strokes::Stroke;
@@ -153,8 +153,12 @@ impl WebEngine {
             return false;
         }
         let (element, now) = self.element(sample);
-        let tool = if erase { Tool::Eraser } else { Tool::Brush };
-        self.inner.pen_down(tool, element, now).0
+        let button = if erase {
+            PenButton::Eraser
+        } else {
+            PenButton::None
+        };
+        self.inner.pen_down(button, element, now).0
     }
 
     /// Takes any number of samples, oldest first.
@@ -178,7 +182,7 @@ impl WebEngine {
     }
 
     pub fn pen_discard(&mut self) {
-        self.inner.pen_discard();
+        let _ = self.inner.pen_discard(Instant::default());
     }
 
     pub fn take_new_ink(&mut self) -> Vec<f64> {
@@ -362,7 +366,7 @@ impl WebEngine {
     }
 
     pub fn brush_config(&self) -> Result<String, JsError> {
-        to_json(&self.inner.brush_config)
+        to_json(&self.inner.config.pens_config.brush_config)
     }
 
     pub fn set_brush_config(&mut self, json: &str) -> Result<(), JsError> {
@@ -371,7 +375,7 @@ impl WebEngine {
     }
 
     pub fn eraser_config(&self) -> Result<String, JsError> {
-        to_json(&self.inner.eraser_config)
+        to_json(&self.inner.config.pens_config.eraser_config)
     }
 
     pub fn set_eraser_config(&mut self, json: &str) -> Result<(), JsError> {

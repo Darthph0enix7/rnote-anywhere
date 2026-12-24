@@ -5,7 +5,7 @@ use ink_compose::penpath::Element;
 use ink_compose::time::Instant;
 use ink_engine::pens::{BrushStyle, EraserStyle};
 use ink_engine::strokes::Stroke;
-use ink_engine::{Engine, EngineSnapshot, Tool};
+use ink_engine::{Engine, EngineSnapshot, PenButton};
 use nalgebra::vector;
 
 fn at(millis: f64) -> Instant {
@@ -15,7 +15,7 @@ fn at(millis: f64) -> Instant {
 /// A horizontal line from x 100 to 400.
 fn draw(engine: &mut Engine, y: f64, start: f64) {
     let element = |i: usize| Element::new(vector![100.0 + i as f64 * 10.0, y], 0.5);
-    assert!(engine.pen_down(Tool::Brush, element(0), at(start)).0);
+    assert!(engine.pen_down(PenButton::None, element(0), at(start)).0);
     for i in 1..30 {
         let _ = engine.pen_move(element(i), at(start + i as f64 * 8.0));
     }
@@ -35,8 +35,8 @@ fn every_brush_and_builder_draws_a_stroke_that_can_be_saved() {
     ] {
         for style in [BrushStyle::Marker, BrushStyle::Solid, BrushStyle::Textured] {
             let mut engine = Engine::default();
-            engine.brush_config.builder_type = builder;
-            engine.brush_config.style = style;
+            engine.config.pens_config.brush_config.builder_type = builder;
+            engine.config.pens_config.brush_config.style = style;
             draw(&mut engine, 100.0, 0.0);
             assert!(!engine.pen_is_down());
             assert_eq!(count(&engine), 1);
@@ -50,9 +50,9 @@ fn every_brush_and_builder_draws_a_stroke_that_can_be_saved() {
 #[test]
 fn live_ink_is_returned_once_and_discarding_leaves_no_trace() {
     let mut engine = Engine::default();
-    engine.brush_config.builder_type = PenPathBuilderType::Simple;
+    engine.config.pens_config.brush_config.builder_type = PenPathBuilderType::Simple;
     engine.pen_down(
-        Tool::Brush,
+        PenButton::None,
         Element::new(vector![100.0, 100.0], 0.5),
         at(0.0),
     );
@@ -64,7 +64,7 @@ fn live_ink_is_returned_once_and_discarding_leaves_no_trace() {
         assert!(engine.take_new_ink().is_empty());
     }
     assert!(inked > 0);
-    engine.pen_discard();
+    let _ = engine.pen_discard(at(500.0));
     assert!(!engine.pen_is_down());
     assert_eq!(count(&engine), 0);
     assert!(!engine.can_undo());
@@ -101,7 +101,7 @@ fn an_action_without_effect_after_undo_keeps_redo() {
     let _ = engine.undo(at(1000.0));
     // Erase where nothing is
     let pos = Element::new(vector![700.0, 700.0], 0.5);
-    engine.pen_down(Tool::Eraser, pos, at(1100.0));
+    engine.pen_down(PenButton::Eraser, pos, at(1100.0));
     let _ = engine.pen_up(pos, at(1110.0));
     assert!(engine.can_redo());
 }
@@ -113,12 +113,12 @@ fn a_fast_eraser_movement_leaves_no_gap_and_is_one_undo_step() {
         EraserStyle::SplitCollidingStrokes,
     ] {
         let mut engine = Engine::default();
-        engine.eraser_config.style = style;
+        engine.config.pens_config.eraser_config.style = style;
         draw(&mut engine, 100.0, 0.0);
         draw(&mut engine, 300.0, 1000.0);
         // Two positions only, far above and far below both strokes
         engine.pen_down(
-            Tool::Eraser,
+            PenButton::Eraser,
             Element::new(vector![250.0, 20.0], 0.5),
             at(2000.0),
         );
@@ -137,7 +137,7 @@ fn a_fast_eraser_movement_leaves_no_gap_and_is_one_undo_step() {
 fn strokes_can_not_start_far_outside_of_the_document() {
     let mut engine = Engine::default();
     let outside = engine.document.bounds().maxs.coords + vector![500.0, 0.0];
-    let (accepted, _) = engine.pen_down(Tool::Brush, Element::new(outside, 0.5), at(0.0));
+    let (accepted, _) = engine.pen_down(PenButton::None, Element::new(outside, 0.5), at(0.0));
     assert!(!accepted && !engine.pen_is_down());
 }
 
@@ -177,13 +177,13 @@ fn loading_replaces_the_document_and_clears_history() {
 fn changing_the_brush_does_not_affect_the_stroke_in_progress() {
     use ink_engine::store::chrono_comp::StrokeLayer;
     let mut engine = Engine::default();
-    engine.brush_config.style = BrushStyle::Marker;
+    engine.config.pens_config.brush_config.style = BrushStyle::Marker;
     engine.pen_down(
-        Tool::Brush,
+        PenButton::None,
         Element::new(vector![100.0, 100.0], 0.5),
         at(0.0),
     );
-    let mut config = engine.brush_config.clone();
+    let mut config = engine.config.pens_config.brush_config.clone();
     config.style = BrushStyle::Solid;
     engine.set_brush_config(config);
     let _ = engine.pen_up(Element::new(vector![200.0, 100.0], 0.5), at(50.0));
@@ -200,12 +200,28 @@ fn changing_the_brush_does_not_affect_the_stroke_in_progress() {
 #[test]
 fn settings_out_of_range_are_corrected() {
     let mut engine = Engine::default();
-    let mut brush = engine.brush_config.clone();
+    let mut brush = engine.config.pens_config.brush_config.clone();
     brush.solid_options.stroke_width = -5.0;
     brush.textured_options.density = 1e9;
     engine.set_brush_config(brush);
-    assert_eq!(engine.brush_config.solid_options.stroke_width, 0.1);
-    assert_eq!(engine.brush_config.textured_options.density, 100.0);
+    assert_eq!(
+        engine
+            .config
+            .pens_config
+            .brush_config
+            .solid_options
+            .stroke_width,
+        0.1
+    );
+    assert_eq!(
+        engine
+            .config
+            .pens_config
+            .brush_config
+            .textured_options
+            .density,
+        100.0
+    );
 
     let mut json = serde_json::to_value(engine.document.config).unwrap();
     json["format"]["width"] = 0.into();
@@ -260,12 +276,12 @@ fn bristles_are_kept_in_the_file_and_when_a_stroke_is_split() {
             .collect()
     };
     let mut engine = Engine::default();
-    engine.brush_config.style = BrushStyle::Textured;
-    engine.brush_config.texture = BrushTexture::Bristles;
-    engine.eraser_config.style = EraserStyle::SplitCollidingStrokes;
+    engine.config.pens_config.brush_config.style = BrushStyle::Textured;
+    engine.config.pens_config.brush_config.texture = BrushTexture::Bristles;
+    engine.config.pens_config.eraser_config.style = EraserStyle::SplitCollidingStrokes;
     draw(&mut engine, 100.0, 0.0);
     let pos = Element::new(vector![250.0, 100.0], 0.5);
-    engine.pen_down(Tool::Eraser, pos, at(1000.0));
+    engine.pen_down(PenButton::Eraser, pos, at(1000.0));
     let _ = engine.pen_up(pos, at(1010.0));
     let bytes = engine.take_snapshot().save_as_rnote_bytes().unwrap();
     let loaded = EngineSnapshot::load_from_rnote_bytes(&bytes).unwrap();
@@ -276,9 +292,9 @@ fn bristles_are_kept_in_the_file_and_when_a_stroke_is_split() {
 fn a_curved_stroke_ends_where_the_pen_was_lifted() {
     for points in [2, 3, 4, 5, 30] {
         let mut engine = Engine::default();
-        engine.brush_config.builder_type = PenPathBuilderType::Curved;
+        engine.config.pens_config.brush_config.builder_type = PenPathBuilderType::Curved;
         let element = |i: usize| Element::new(vector![100.0 + i as f64 * 7.0, 100.0], 0.5);
-        engine.pen_down(Tool::Brush, element(0), at(0.0));
+        engine.pen_down(PenButton::None, element(0), at(0.0));
         for i in 1..points - 1 {
             let _ = engine.pen_move(element(i), at(i as f64 * 8.0));
         }
