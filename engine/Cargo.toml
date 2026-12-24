@@ -1,7 +1,7 @@
 # Web v2 engine. A separate workspace on purpose: the upstream workspace in the
 # repo root stays untouched. Versions match upstream so that results do too.
 [workspace]
-members = ["crates/ink-compose", "crates/ink-engine", "crates/ink-web"]
+members = ["crates/ink-compose", "crates/ink-engine", "crates/ink-export", "crates/ink-pdf", "crates/ink-text", "crates/ink-transfer", "crates/ink-web"]
 resolver = "2"
 
 [workspace.package]
@@ -16,28 +16,39 @@ version = "0.1.0"
 [workspace.dependencies]
 ink-compose = { path = "crates/ink-compose" }
 ink-engine = { path = "crates/ink-engine" }
-
+ink-export = { path = "crates/ink-export" }
+ink-pdf = { path = "crates/ink-pdf" }
+ink-text = { path = "crates/ink-text" }
+ink-transfer = { path = "crates/ink-transfer" }
 anyhow = "1.0"
 approx = "0.5.1"
 base64 = "0.22.1"
 clap = { version = "4.5", features = ["derive"] }
 flate2 = "1.1"
 geo = "0.32.0"
+hayro = { git = "https://github.com/LaurenzV/hayro", rev = "56c62b2a25232d5407af8efe819c49ad46605979" }
+hayro-svg = { git = "https://github.com/LaurenzV/hayro", rev = "56c62b2a25232d5407af8efe819c49ad46605979" }
 ijson = "0.1.4"
 ink-stroke-modeler-rs = "0.1.0"
 itertools = "0.14.0"
+jpeg-encoder = "0.6.1"
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 kurbo = "0.11.2"
 nalgebra = { version = "0.34.0", features = ["serde-serialize"] }
 num-derive = "0.4.2"
 num-traits = "0.2.19"
 once_cell = "1.21"
 palette = "0.7.6"
+parley = { version = "0.13", default-features = false, features = ["std"] }
+parlance = "=0.1.1"
 parry2d-f64 = { version = "0.25.3", features = ["serde-serialize"] }
 piet = "0.8.0"
+png = "0.18.1"
 rand = "0.10.0"
 rand_distr = "0.6.0"
 rand_pcg = "0.10.1"
 regex = "1.11"
+resvg = { version = "0.47", default-features = false, features = ["text", "raster-images"] }
 rough_piet = "0.13.0"
 roughr = "0.12.0"
 rstar = "0.12.2"
@@ -46,9 +57,17 @@ serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
 slotmap = { version = "1.0", features = ["serde"] }
 svg = "0.18.0"
+swash = { version = "0.2", default-features = false, features = ["std", "scale"] }
 thiserror = "2.0.12"
+tiny-skia = "0.12.0"
 tracing = "0.1.41"
 unicode-segmentation = "1.12"
+zune-jpeg = "0.5"
+usvg = { version = "0.47", default-features = false, features = ["text"] }
+
+image = { version = "0.25.6", default-features = false, features = ["jpeg", "png"] }
+roxmltree = "0.21.1"
+xmlwriter = "0.1.0"
 
 [profile.dev]
 opt-level = 1

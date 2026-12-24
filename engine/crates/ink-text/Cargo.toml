@@ -1,0 +1,28 @@
+[package]
+name = "ink-text"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+ink-compose = { workspace = true }
+
+# Layout and shaping.
+parley = { workspace = true }
+parlance = { workspace = true }
+# Glyph outlines and colour glyph reading.
+swash = { workspace = true }
+# Grapheme boundaries for hit testing and selection.
+unicode-segmentation = { workspace = true }
+# Scene output is `DrawCmd`s; kurbo is the path type inside them.
+kurbo = { workspace = true }
+# `Scene` records fills through piet's `RenderContext`.
+piet = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

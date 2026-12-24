@@ -1,0 +1,18 @@
+[package]
+name = "ink-pdf"
+description = "PDF page import for the Web v2 engine: pages as SVG text or RGBA8 bitmaps"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+# Same revision as upstream Rnote 0.14.2 (root Cargo.toml).
+hayro = { workspace = true }
+hayro-svg = { workspace = true }
+
+[dev-dependencies]
+usvg = { version = "0.47", default-features = false, features = ["text"] }

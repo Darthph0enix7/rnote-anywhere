@@ -1,0 +1,16 @@
+[
+  {"name":"wrapped_virgil_18","font_family":"Virgil 3 YOFF","font_size":18.0,"font_weight":400,"max_width":220.0,"alignment":"start","text":"The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!"},
+  {"name":"wrapped_virgil_32","font_family":"Virgil 3 YOFF","font_size":32.0,"font_weight":500,"max_width":300.0,"alignment":"start","text":"Rnote Web v2 text spike: handwritten notes, wrapped paragraphs and trailing spaces.   "},
+  {"name":"trailing_spaces_14","font_family":"Virgil 3 YOFF","font_size":14.0,"font_weight":400,"max_width":160.0,"alignment":"start","text":"one two three    four five   \nsecond line with trailing   \n\n\nlast"},
+  {"name":"newlines_virgil_24","font_family":"Virgil 3 YOFF","font_size":24.0,"font_weight":400,"max_width":null,"alignment":"start","text":"Line one\nLine two is longer\n\nLine four after blank"},
+  {"name":"opendyslexic_20","font_family":"OpenDyslexic","font_size":20.0,"font_weight":400,"max_width":260.0,"alignment":"center","text":"OpenDyslexic sample text that wraps across several lines in a narrow box for comparison with Pango."},
+  {"name":"grapenuts_28_end","font_family":"Grape Nuts","font_size":28.0,"font_weight":400,"max_width":280.0,"alignment":"end","text":"Grape Nuts is a handwritten display face. Wrapping at 280 px, right aligned."},
+  {"name":"tt2020_16_fill","font_family":"TT2020Base","font_size":16.0,"font_weight":400,"max_width":240.0,"alignment":"fill","text":"TT2020 typewriter font justified across a fixed width so that spaces stretch on every line except the last one of the paragraph."},
+  {"name":"fill_virgil_20","font_family":"Virgil 3 YOFF","font_size":20.0,"font_weight":400,"max_width":200.0,"alignment":"fill","text":"Justify this paragraph of several words so spaces spread out evenly across the measure."},
+  {"name":"single_word_overflow_20","font_family":"Virgil 3 YOFF","font_size":20.0,"font_weight":400,"max_width":60.0,"alignment":"start","text":"Supercalifragilisticexpialidocious"},
+  {"name":"wrapped_grapenuts_tiny_10","font_family":"Grape Nuts","font_size":10.0,"font_weight":400,"max_width":120.0,"alignment":"center","text":"Small size wraps into more lines at a narrow width for the line-height comparison."},
+  {"name":"source_serif_18","font_family":"Source Serif 4","font_size":18.0,"font_weight":400,"max_width":300.0,"alignment":"start","text":"The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!"},
+  {"name":"source_code_pro_14","font_family":"Source Code Pro","font_size":14.0,"font_weight":400,"max_width":200.0,"alignment":"start","text":"let x = 1; // five dozen liquor jugs\nfor i in 0..10 { println!(\"{i}\"); }"},
+  {"name":"empty","font_family":"Virgil 3 YOFF","font_size":20.0,"font_weight":400,"max_width":null,"alignment":"start","text":""},
+  {"name":"only_newline","font_family":"Virgil 3 YOFF","font_size":20.0,"font_weight":400,"max_width":null,"alignment":"start","text":"\n"}
+]

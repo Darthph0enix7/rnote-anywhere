@@ -1,8 +1,7 @@
-// Images, SVGs and text: strokes that need browser features to be drawn.
+// Bitmaps and SVGs: strokes that need browser features to be drawn.
 
 import { StrokeKind, type WebEngine } from '../engine-pkg/ink_web';
 import type { Ctx } from './replay';
-import { drawText, type TextStroke } from './text';
 
 type Picture = ImageBitmap | HTMLImageElement;
 
@@ -40,7 +39,6 @@ export class StrokeResources {
 
   draw(ctx: Ctx, key: bigint): void {
     const kind = this.engine.stroke_kind(key);
-    if (kind === StrokeKind.Text) return this.drawText(ctx, key);
     const place = this.engine.image_placement(key);
     if (!place) return;
     let picture = this.pictures.get(key);
@@ -94,10 +92,5 @@ export class StrokeResources {
     } finally {
       URL.revokeObjectURL(url);
     }
-  }
-
-  private drawText(ctx: Ctx, key: bigint): void {
-    const json = this.engine.text_data(key);
-    if (json) drawText(ctx, JSON.parse(json) as TextStroke);
   }
 }

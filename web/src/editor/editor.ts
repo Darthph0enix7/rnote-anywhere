@@ -3,22 +3,43 @@
 import init, { WebEngine } from '../engine-pkg/ink_web';
 import wasmUrl from '../engine-pkg/ink_web_bg.wasm?url';
 import type { Color, DocumentConfig } from './background';
-import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey } from './config';
+import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey, TextAlignment, TextAttribute } from './config';
 import { PointerInput, type InputTarget, type PenButton } from './input';
 import { Recovery, type UnsavedDocument } from './recovery';
 import { Renderer } from './renderer';
-import { layoutText, type TextStroke } from './text';
+import { unavailableTransfer, type Transfer } from './transfer';
+import { IS_MAC, modifierBits, TextInput, textKey, type TextTarget } from './textinput';
 
 export type * from './config';
+export * from './transfer';
 
 /** Bits returned by the engine. The numbers must match engine/crates/ink-web/src/lib.rs. */
 const VIEW = 2;
 const MODIFIED = 4;
 const HANDLED = 32;
 
+/** Strokes in the clipboard, the same format and name as in desktop Rnote. */
+const STROKES_MIME = 'application/rnote-stroke-content';
+const BLINK_MS = 800;
+/** Clicks within this time and distance count as a double or triple click. */
+const MULTI_CLICK_MS = 400;
+const MULTI_CLICK_PX = 6;
+
+const TEXT_SHORTCUTS: Record<string, TextAttribute> = {
+  b: { font_weight: 700 },
+  i: { font_style: 'italic' },
+  u: { underline: true },
+};
+
+const FONT_URLS = Object.values(
+  import.meta.glob<string>('../engine-pkg/fonts/*.ttf', { query: '?url', import: 'default', eager: true }),
+);
+
 export interface EditorState {
   /** The pen in use, including one that is only active while a button is held. */
   tool: PenStyle;
+  /** Whether typed text ends up on the page. */
+  typing: boolean;
   /** Number of selected strokes. */
   selected: number;
   touchDrawing: boolean;
@@ -35,9 +56,16 @@ const ZOOM_SETTLE_MS = 150;
 const RECOVERY_IDLE_MS = 1500;
 const RECOVERY_MAX_MS = 10000;
 
-export class Editor implements InputTarget {
+export class Editor implements InputTarget, TextTarget {
   private readonly renderer: Renderer;
   private readonly input: PointerInput;
+  private readonly textInput: TextInput;
+  private blinkTimer: ReturnType<typeof setInterval> | undefined;
+  private lastClick = { time: -Infinity, x: 0, y: 0, count: 0 };
+  /** Resolves when texts are shown in their real fonts. */
+  readonly fontsLoaded: Promise<void>;
+  /** Import and export. */
+  readonly transfer: Transfer = unavailableTransfer;
   private readonly observer: ResizeObserver;
   private readonly listeners = new Set<(state: EditorState) => void>();
   private zoomTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,6 +98,11 @@ export class Editor implements InputTarget {
     this.renderer.over.style.pointerEvents = 'none';
     this.renderer.overlay.style.pointerEvents = 'none';
     this.input = new PointerInput(host, this);
+    this.textInput = new TextInput(host, this);
+    document.addEventListener('copy', this.onCopy);
+    document.addEventListener('cut', this.onCopy);
+    document.addEventListener('paste', this.onPaste);
+    this.fontsLoaded = this.loadFonts();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     document.addEventListener('visibilitychange', this.onHidden);
@@ -80,6 +113,10 @@ export class Editor implements InputTarget {
     clearTimeout(this.zoomTimer);
     clearTimeout(this.recoveryTimer);
     document.removeEventListener('visibilitychange', this.onHidden);
+    clearInterval(this.blinkTimer);
+    document.removeEventListener('copy', this.onCopy);
+    document.removeEventListener('cut', this.onCopy);
+    document.removeEventListener('paste', this.onPaste);
     this.recovery?.close();
     this.input.dispose();
     this.observer.disconnect();
@@ -104,6 +141,7 @@ export class Editor implements InputTarget {
   get state(): EditorState {
     return {
       tool: this.engine.pen_style() as PenStyle,
+      typing: this.engine.accepts_text(),
       selected: this.engine.selection_len(),
       touchDrawing: this.input.options.touchDrawing,
       canUndo: this.engine.can_undo(),
@@ -168,7 +206,6 @@ export class Editor implements InputTarget {
   load(bytes: Uint8Array): void {
     this.input.reset();
     this.engine.load(bytes);
-    this.measureTexts();
     this.loaded();
   }
 
@@ -276,24 +313,12 @@ export class Editor implements InputTarget {
     this.loaded();
   }
 
-  /** The engine can not measure text itself, but has to know which area it covers. */
-  private measureTexts(): void {
-    const ctx = document.createElement('canvas').getContext('2d');
-    if (!ctx) return;
-    for (const key of this.engine.text_keys()) {
-      const json = this.engine.text_data(key);
-      if (!json) continue;
-      const stroke = JSON.parse(json) as TextStroke;
-      const { width, height } = layoutText(ctx, stroke);
-      this.engine.set_text_size(key, Math.max(width, stroke.text_style.max_width ?? 0), height);
-    }
-  }
-
   /** Everything a new or loaded document needs after the engine changed. */
   private loaded(): void {
     this.renderer.clearLive();
     this.renderer.updateConfig();
     this.renderer.settleZoom();
+    this.syncText();
     this.saved();
   }
 
@@ -320,9 +345,122 @@ export class Editor implements InputTarget {
   /** Show what a call to the engine changed. */
   private apply(bits: number): void {
     this.renderer.update();
+    this.syncText();
     if (bits & MODIFIED) this.documentChanged();
     else this.notify();
   }
+
+  // Text
+
+  private async loadFonts(): Promise<void> {
+    const files = await Promise.allSettled(
+      FONT_URLS.map(async (url) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${url}: ${response.status}`);
+        return new Uint8Array(await response.arrayBuffer());
+      }),
+    );
+    for (const file of files) {
+      if (file.status === 'fulfilled') this.engine.add_font(file.value);
+      else console.warn('A font could not be loaded.', file.reason);
+    }
+    this.apply(this.engine.fonts_changed());
+  }
+
+  /** Add a font file for this session. Returns the names of its families, or none if it is unusable. */
+  addFont(file: Uint8Array): string[] {
+    const names = this.engine.add_font(file);
+    this.apply(this.engine.fonts_changed());
+    return names;
+  }
+
+  get fontFamilies(): string[] {
+    return this.engine.font_families();
+  }
+
+  /** Focus, position and blinking of the text cursor. */
+  private syncText(): void {
+    clearInterval(this.blinkTimer);
+    if (!this.engine.accepts_text()) {
+      this.textInput.blur();
+      return;
+    }
+    const cursor = this.engine.text_cursor();
+    if (cursor) this.textInput.moveTo(cursor[0]!, cursor[1]!, cursor[3]! - cursor[1]!);
+    if (!this.penIsDown) this.textInput.focus();
+    this.blinkTimer = setInterval(() => {
+      this.engine.blink_text_cursor();
+      this.renderer.requestOverlay();
+    }, BLINK_MS);
+  }
+
+  editText(remove: number, insert: string): void {
+    const now = performance.now();
+    let bits = 0;
+    this.engine.set_modifiers(0);
+    for (let i = 0; i < remove; i++) bits |= this.engine.key_pressed('Backspace', now);
+    if (insert) bits |= this.engine.text_input(insert, now);
+    this.apply(bits);
+  }
+
+  /** Insert text at the cursor, or as a new text on the visible part of the page. */
+  insertText(text: string): void {
+    this.apply(this.engine.insert_text(text.replace(/\r\n?/g, '\n'), performance.now()));
+    this.textInput.reset();
+  }
+
+  /** Format the selected text. Without a selection, the whole text and all new ones. */
+  setTextAttribute(attribute: TextAttribute): void {
+    this.apply(this.engine.set_text_attribute(JSON.stringify(attribute), performance.now()));
+  }
+
+  /** Add a format to the selected text, or remove it. */
+  toggleTextAttribute(attribute: TextAttribute): void {
+    this.apply(this.engine.toggle_text_attribute(JSON.stringify(attribute), performance.now()));
+  }
+
+  removeTextAttributes(): void {
+    this.apply(this.engine.remove_text_attributes(performance.now()));
+  }
+
+  setTextAlignment(alignment: TextAlignment): void {
+    this.apply(this.engine.set_text_alignment(alignment, performance.now()));
+  }
+
+  // Clipboard
+
+  /** Whether the event belongs to a text field of the interface instead of the page. */
+  private isElsewhere(e: Event): boolean {
+    const el = e.target;
+    if (el === this.textInput.element || !(el instanceof HTMLElement)) return false;
+    return el.isContentEditable || el.matches('input, textarea, select');
+  }
+
+  private readonly onCopy = (e: ClipboardEvent): void => {
+    if (this.isElsewhere(e) || this.penIsDown) return;
+    const text = this.engine.copy_text();
+    const strokes = text === undefined ? this.engine.copy_strokes() : undefined;
+    if (text !== undefined) e.clipboardData?.setData('text/plain', text);
+    else if (strokes !== undefined) e.clipboardData?.setData(STROKES_MIME, strokes);
+    // The hidden field must never end up in the clipboard
+    else if (!this.textInput.focused) return;
+    e.preventDefault();
+    if (e.type === 'cut') this.apply(this.engine.cut_selection(performance.now()));
+    this.textInput.reset();
+  };
+
+  private readonly onPaste = (e: ClipboardEvent): void => {
+    if (this.isElsewhere(e) || this.penIsDown) return;
+    const strokes = e.clipboardData?.getData(STROKES_MIME);
+    const text = e.clipboardData?.getData('text/plain');
+    if (!strokes && !text) return;
+    e.preventDefault();
+    if (strokes) {
+      const [ox, oy, zoom] = this.engine.view() as unknown as [number, number, number];
+      const [x, y] = [(ox + this.host.clientWidth * 0.25) / zoom, (oy + this.host.clientHeight * 0.25) / zoom];
+      this.apply(this.engine.paste_strokes(strokes, x, y, false, performance.now()));
+    } else if (text) this.insertText(text);
+  };
 
   setTouchDrawing(on: boolean): void {
     if (this.input.options.touchDrawing === on) return;
@@ -409,9 +547,21 @@ export class Editor implements InputTarget {
       this.runShortcut('keyboard_ctrl_space');
       return true;
     }
-    const bits = this.engine.key_pressed(e.key, performance.now());
-    if (bits & ~1) this.apply(bits);
-    return (bits & HANDLED) !== 0;
+    const typing = this.engine.accepts_text();
+    if (typing && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      const format = TEXT_SHORTCUTS[e.key.toLowerCase()];
+      if (format) {
+        this.toggleTextAttribute(format);
+        return true;
+      }
+    }
+    const { key, bits } = typing ? textKey(e, IS_MAC) : { key: e.key, bits: modifierBits(e) };
+    this.engine.set_modifiers(bits);
+    const result = this.engine.key_pressed(key, performance.now());
+    this.engine.set_modifiers(modifierBits(e));
+    if (result & HANDLED) this.textInput.reset();
+    if (result & ~1) this.apply(result);
+    return (result & HANDLED) !== 0;
   }
 
   keyUp(e: KeyboardEvent): void {
@@ -454,10 +604,22 @@ export class Editor implements InputTarget {
     this.renderer.clearLive();
     this.contact = this.engine.pen_down(button, sample);
     this.penIsDown = (this.contact & HANDLED) !== 0;
-    this.inking = this.penIsDown && this.engine.pen_style() === 'brush';
+    const tool = this.engine.pen_style();
+    this.inking = this.penIsDown && tool === 'brush';
+    if (this.penIsDown && tool === 'typewriter') this.contact |= this.countClick(sample);
     if (this.inking) this.renderer.drawLive();
     else this.apply(this.contact);
     return this.penIsDown;
+  }
+
+  /** Double clicks select a word, triple clicks a line. */
+  private countClick(sample: Float64Array): number {
+    const [x, y, , time] = sample as unknown as [number, number, number, number];
+    const last = this.lastClick;
+    const again = time - last.time < MULTI_CLICK_MS && Math.hypot(x - last.x, y - last.y) < MULTI_CLICK_PX;
+    this.lastClick = { time, x, y, count: again ? last.count + 1 : 1 };
+    this.textInput.reset();
+    return again ? this.engine.select_text_at_cursor(this.lastClick.count > 2) : 0;
   }
 
   penMove(samples: Float64Array): void {
@@ -473,6 +635,7 @@ export class Editor implements InputTarget {
     this.penIsDown = false;
     if (this.inking) this.renderer.finishLive(true);
     else this.renderer.update(true);
+    this.syncText();
     if (this.contact & MODIFIED) this.documentChanged();
     else this.notify();
   }

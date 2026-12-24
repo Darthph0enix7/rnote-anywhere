@@ -10,6 +10,7 @@ version.workspace = true
 
 [dependencies]
 ink-compose = { workspace = true }
+ink-text = { workspace = true }
 
 anyhow = { workspace = true }
 approx = { workspace = true }

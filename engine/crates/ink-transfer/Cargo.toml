@@ -1,0 +1,28 @@
+[package]
+name = "ink-transfer"
+description = "Import and export of the Web v2 engine"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+ink-compose = { workspace = true }
+ink-engine = { workspace = true }
+ink-export = { workspace = true }
+
+anyhow = { workspace = true }
+base64 = { workspace = true }
+flate2 = { workspace = true }
+image = { workspace = true }
+kurbo = { workspace = true }
+nalgebra = { workspace = true }
+parry2d-f64 = { workspace = true }
+piet = { workspace = true }
+roxmltree = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+xmlwriter = { workspace = true }

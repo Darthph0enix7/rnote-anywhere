@@ -1,0 +1,21 @@
+# Pango reference for the ink-text comparison tests. NOT part of the engine workspace and not
+# built for wasm or Android: it links the native pango, pangocairo and cairo libraries and is
+# only run in the engine toolchain image through `pango-compare/run.sh`.
+[package]
+name = "ink-text-pango-compare"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+pango = { version = "0.21", features = ["v1_56"] }
+pangocairo = "0.21"
+cairo-rs = "0.21"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+codegen-units = 1
+opt-level = 3

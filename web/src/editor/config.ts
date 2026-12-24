@@ -43,6 +43,27 @@ export interface ShaperConfig {
   constraints: { enabled: boolean; ratios: string[] };
 }
 
+export type TextAlignment = 'start' | 'center' | 'end' | 'fill';
+
+export interface TextStyle {
+  font_family: string;
+  font_size: number;
+  font_weight: number;
+  font_style: 'regular' | 'italic';
+  color: Color;
+  alignment: TextAlignment;
+}
+
+/** Exactly one of the fields. */
+export type TextAttribute =
+  | { font_family: string }
+  | { font_size: number }
+  | { font_weight: number }
+  | { text_color: Color }
+  | { font_style: 'regular' | 'italic' }
+  | { underline: boolean }
+  | { strikethrough: boolean };
+
 export interface EraserConfig {
   width: number;
   style: 'trash_colliding_strokes' | 'split_colliding_strokes';
@@ -74,7 +95,7 @@ export interface EngineConfig {
   pens_config: {
     brush_config: BrushConfig;
     shaper_config: ShaperConfig;
-    typewriter_config: { text_style: unknown; text_width: number };
+    typewriter_config: { text_style: TextStyle; text_width: number };
     eraser_config: EraserConfig;
     selector_config: SelectorConfig;
     tools_config: ToolsConfig;

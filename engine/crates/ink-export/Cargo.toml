@@ -1,0 +1,25 @@
+[package]
+name = "ink-export"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+ink-compose = { workspace = true }
+
+kurbo = { workspace = true }
+piet = { workspace = true }
+png = { workspace = true }
+krilla = { workspace = true }
+resvg = { workspace = true }
+usvg = { workspace = true }
+tiny-skia = { workspace = true }
+jpeg-encoder = { workspace = true }
+
+[dev-dependencies]
+png = { workspace = true }
+zune-jpeg = { workspace = true }

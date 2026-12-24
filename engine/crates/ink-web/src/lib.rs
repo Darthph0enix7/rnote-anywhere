@@ -116,17 +116,6 @@ impl WebEngine {
         to_bits(self.inner.load_snapshot(EngineSnapshot::default()))
     }
 
-    pub fn text_keys(&self) -> Vec<u64> {
-        let keys = self.inner.text_keys();
-        keys.iter().map(|k| k.data().as_ffi()).collect()
-    }
-
-    /// Only to be used directly after loading.
-    pub fn set_text_size(&mut self, stroke: u64, width: f64, height: f64) {
-        self.inner
-            .set_text_size(key(stroke), vector![width, height]);
-    }
-
     // Crash recovery
 
     /// The document without the pixels of its images.
@@ -331,6 +320,101 @@ impl WebEngine {
         )))
     }
 
+    // Text
+
+    /// Add a font file. Returns the names of its font families.
+    pub fn add_font(&mut self, bytes: Vec<u8>) -> Vec<String> {
+        ink_engine::fonts::add([bytes])
+    }
+
+    /// To be called after fonts were added.
+    pub fn fonts_changed(&mut self) -> u32 {
+        to_bits(self.inner.fonts_changed())
+    }
+
+    pub fn font_families(&self) -> Vec<String> {
+        ink_engine::fonts::family_names()
+    }
+
+    pub fn accepts_text(&self) -> bool {
+        self.inner.accepts_text()
+    }
+
+    /// Top x, top y, bottom x, bottom y of the text cursor on the surface.
+    pub fn text_cursor(&self) -> Option<Vec<f64>> {
+        let (top, bottom) = self.inner.text_cursor()?;
+        Some(vec![top[0], top[1], bottom[0], bottom[1]])
+    }
+
+    pub fn blink_text_cursor(&mut self) {
+        self.inner.blink_text_cursor();
+    }
+
+    /// Insert text at the cursor, or as a new text in the visible part of the document.
+    pub fn insert_text(&mut self, text: String, now: f64) -> u32 {
+        to_bits(
+            self.inner
+                .insert_text(text, None, Instant::from_millis_f64(now)),
+        )
+    }
+
+    /// Insert a new text at a position in the document.
+    pub fn insert_text_at(&mut self, text: String, x: f64, y: f64, now: f64) -> u32 {
+        let now = Instant::from_millis_f64(now);
+        to_bits(self.inner.insert_text(text, Some(vector![x, y]), now))
+    }
+
+    /// `attribute` as in the file format, for example `{"font_size": 20}`.
+    pub fn set_text_attribute(&mut self, attribute: &str, now: f64) -> Result<u32, JsError> {
+        let now = Instant::from_millis_f64(now);
+        Ok(to_bits(
+            self.inner.set_text_attribute(from_json(attribute)?, now),
+        ))
+    }
+
+    pub fn toggle_text_attribute(&mut self, attribute: &str, now: f64) -> Result<u32, JsError> {
+        let now = Instant::from_millis_f64(now);
+        Ok(to_bits(
+            self.inner.toggle_text_attribute(from_json(attribute)?, now),
+        ))
+    }
+
+    pub fn remove_text_attributes(&mut self, now: f64) -> u32 {
+        to_bits(
+            self.inner
+                .remove_text_attributes(Instant::from_millis_f64(now)),
+        )
+    }
+
+    /// `start`, `center`, `end` or `fill`.
+    pub fn set_text_alignment(&mut self, name: &str, now: f64) -> Result<u32, JsError> {
+        let now = Instant::from_millis_f64(now);
+        Ok(to_bits(
+            self.inner.set_text_alignment(from_name(name)?, now),
+        ))
+    }
+
+    pub fn select_text_at_cursor(&mut self, line: bool) -> u32 {
+        to_bits(self.inner.select_text_at_cursor(line))
+    }
+
+    /// The selected text.
+    pub fn copy_text(&self) -> Option<String> {
+        match self.inner.clipboard_content() {
+            Some(ClipboardContent::Text(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Remove what is selected. To be used after copying it.
+    pub fn cut_selection(&mut self, now: f64) -> u32 {
+        to_bits(
+            self.inner
+                .cut_clipboard_content(Instant::from_millis_f64(now))
+                .1,
+        )
+    }
+
     // Pages
 
     pub fn add_page(&mut self) -> u32 {
@@ -454,12 +538,13 @@ impl WebEngine {
             .collect()
     }
 
-    /// Drawing commands of a stroke. Empty for text and images, which need platform resources.
+    /// Drawing commands of a stroke. Empty for images, which need platform resources.
     pub fn stroke_commands(&self, stroke: u64) -> Vec<f64> {
         let mut scene = Scene::new();
         match self.inner.store.get_stroke_ref(key(stroke)) {
             Some(Stroke::BrushStroke(s)) => s.draw(&mut scene),
             Some(Stroke::ShapeStroke(s)) => s.draw(&mut scene),
+            Some(Stroke::TextStroke(s)) => s.draw(&mut scene),
             _ => {}
         }
         encode(&scene)
@@ -468,8 +553,9 @@ impl WebEngine {
     /// What a stroke needs to be drawn. Undefined if the stroke does not exist.
     pub fn stroke_kind(&self, stroke: u64) -> Option<StrokeKind> {
         Some(match self.inner.store.get_stroke_ref(key(stroke))? {
-            Stroke::BrushStroke(_) | Stroke::ShapeStroke(_) => StrokeKind::Commands,
-            Stroke::TextStroke(_) => StrokeKind::Text,
+            Stroke::BrushStroke(_) | Stroke::ShapeStroke(_) | Stroke::TextStroke(_) => {
+                StrokeKind::Commands
+            }
             Stroke::VectorImage(_) => StrokeKind::Svg,
             Stroke::BitmapImage(_) => StrokeKind::Bitmap,
         })
@@ -528,14 +614,6 @@ impl WebEngine {
         }
     }
 
-    /// The text stroke as JSON.
-    pub fn text_data(&self, stroke: u64) -> Result<Option<String>, JsError> {
-        match self.inner.store.get_stroke_ref(key(stroke)) {
-            Some(Stroke::TextStroke(s)) => to_json(s).map(Some),
-            _ => Ok(None),
-        }
-    }
-
     // Settings
 
     /// Format, background and layout.
@@ -580,7 +658,6 @@ impl WebEngine {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StrokeKind {
     Commands = 0,
-    Text = 1,
     Svg = 2,
     Bitmap = 3,
 }

@@ -14,6 +14,11 @@ Every place where we deliberately behave differently from upstream 0.14.2. Anyth
 | Search index | Updating one stroke searches the whole index | Constant-time lookup of the old position |
 | Duplicate | The copy moves to the default layer, so a copied highlighter covers ink | The copy keeps its layer |
 | Text formatting | Setting one attribute on a range removes other attributes that overlap it | Other attributes stay |
+| Text formatting | Deleting or replacing text can shift formats onto the wrong characters | Formats stay with their text |
+| Text cursor | With characters outside of ASCII, End can stop at the wrong place; at a wrapped line it jumps to the next one | Stays at the end of the line |
+| Text shortcuts | On Macs, the same keys as on Linux | The usual Mac keys for words, lines and the whole text |
+| Xournal++ import | Yellow strokes become almost white. One unreadable image or stroke is dropped without a message. A file without pages gives an invalid page size | Yellow is yellow, what was left out is reported, and a file without pages is an error |
+| Xournal++ export | Translucent strokes become opaque pen strokes, dots are lost | They become highlighter strokes, dots are kept |
 | Unsupported styles | A rough pen stroke or a textured shape in a file crashes the app | Drawn as a smooth stroke of the same width and colour |
 | Mirrored scaling | Scaling by a negative factor on one axis makes the stroke width invalid | The size of the factor is used |
 

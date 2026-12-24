@@ -20,4 +20,8 @@ for file in ink_web.js ink_web.d.ts ink_web_bg.wasm ink_web_bg.wasm.d.ts; do
 done
 printf '*\n' > "${OUT}/.gitignore"
 
+mkdir -p "${OUT}/fonts"
+rm -f -- "${OUT}/fonts/"*.ttf
+cp "${REPO_ROOT}/engine/crates/ink-text/fonts/"*.ttf "${OUT}/fonts/"
+
 echo "engine-pkg: $(wc -c < "${OUT}/ink_web_bg.wasm") bytes, $(gzip -9c "${OUT}/ink_web_bg.wasm" | wc -c) gzipped"

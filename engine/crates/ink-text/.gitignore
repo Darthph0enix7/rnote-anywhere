@@ -1,0 +1,6 @@
+# Scratch and throwaway build directories of the pango comparison helper and probes
+.scratch/
+.cargo-home/
+pango-compare/target/
+pango-compare/.cargo-home/
+pango-compare/out/

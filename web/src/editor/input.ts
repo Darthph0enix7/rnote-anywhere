@@ -3,6 +3,8 @@
 // The pen always draws. Fingers move the page: one pans, two pan and zoom. With touch drawing on,
 // one finger draws until a second one turns it into a gesture.
 
+import { modifierBits } from './textinput';
+
 /** What a stroke starts with. The numbers are part of the interface of the engine. */
 export enum PenButton {
   Tip = 0,
@@ -198,7 +200,7 @@ export class PointerInput {
 
   /** Also needed by the keyboard, whose events are not handled here. */
   readModifiers(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): void {
-    const bits = (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 2 : 0) | (e.altKey ? 4 : 0);
+    const bits = modifierBits(e);
     if (bits === this.modifiers) return;
     this.modifiers = bits;
     this.target.setModifiers(bits);

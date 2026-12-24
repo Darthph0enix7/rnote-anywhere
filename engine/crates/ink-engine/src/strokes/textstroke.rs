@@ -1,17 +1,21 @@
 // Imports
 use super::Content;
-use ink_compose::ext::AabbExt;
+use ink_compose::color;
+use ink_compose::ext::{AabbExt, Affine2Ext};
+use ink_compose::scene::Scene;
 use ink_compose::shapes::Shapeable;
 use ink_compose::transform::Transformable;
 use ink_compose::{Color, Transform};
 use itertools::Itertools;
 use kurbo::Shape;
 use p2d::bounding_volume::Aabb;
+use piet::RenderContext;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "font_style")]
 pub enum FontStyle {
     #[serde(rename = "regular")]
@@ -26,7 +30,7 @@ impl Default for FontStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "text_style")]
 pub enum TextAlignment {
     #[serde(rename = "start")]
@@ -39,7 +43,7 @@ pub enum TextAlignment {
     Fill,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "text_attribute")]
 pub enum TextAttribute {
     /// The font family.
@@ -80,7 +84,7 @@ impl TextAttribute {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "ranged_text_attribute")]
 pub struct RangedTextAttribute {
     #[serde(rename = "range")]
@@ -89,7 +93,7 @@ pub struct RangedTextAttribute {
     pub attribute: TextAttribute,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename = "text_style")]
 pub struct TextStyle {
     #[serde(rename = "font_family")]
@@ -134,12 +138,107 @@ impl TextStyle {
     pub const FONT_WEIGHT_DEFAULT: u16 = 500;
     pub const FONT_COLOR_DEFAULT: Color = Color::BLACK;
 
+    /// Use the attribute for the whole text. Lines can only be added to a part of the text.
+    pub fn apply(&mut self, attribute: &TextAttribute) {
+        match attribute {
+            TextAttribute::FontFamily(v) => self.font_family = v.clone(),
+            TextAttribute::FontSize(v) => {
+                self.font_size = v.clamp(Self::FONT_SIZE_MIN, Self::FONT_SIZE_MAX);
+            }
+            TextAttribute::FontWeight(v) => self.font_weight = *v,
+            TextAttribute::TextColor(v) => self.color = *v,
+            TextAttribute::Style(v) => self.font_style = *v,
+            TextAttribute::Underline(_) | TextAttribute::Strikethrough(_) => {}
+        }
+    }
+
     pub fn max_width(&self) -> Option<f64> {
         self.max_width
     }
 
     pub fn set_max_width(&mut self, max_width: Option<f64>) {
         self.max_width = max_width.map(|w| w.max(0.));
+    }
+}
+
+/// The latest layout. Checked against text, style and fonts before it is used, so it can not be
+/// outdated.
+#[derive(Default)]
+struct LayoutCache(Mutex<Option<CachedLayout>>);
+
+#[derive(Clone)]
+struct CachedLayout {
+    fonts: u64,
+    text: String,
+    style: TextStyle,
+    layout: Arc<ink_text::Layout>,
+}
+
+impl LayoutCache {
+    fn lock(&self) -> MutexGuard<'_, Option<CachedLayout>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Clone for LayoutCache {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(self.lock().clone()))
+    }
+}
+
+impl std::fmt::Debug for LayoutCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LayoutCache")
+    }
+}
+
+fn to_rgba8(color: Color) -> ink_text::Rgba8 {
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    ink_text::Rgba8::new(byte(color.r), byte(color.g), byte(color.b), byte(color.a))
+}
+
+impl TextStyle {
+    fn build_layout(&self, text: &str) -> ink_text::Layout {
+        use ink_text::{RangedAttr, TextAlign, TextAttr};
+        let alignment = match self.alignment {
+            TextAlignment::Start => TextAlign::Start,
+            TextAlignment::Center => TextAlign::Center,
+            TextAlignment::End => TextAlign::End,
+            TextAlignment::Fill => TextAlign::Fill,
+        };
+        let style = ink_text::TextStyle {
+            font_family: self.font_family.clone(),
+            font_size: self.font_size,
+            font_weight: self.font_weight,
+            italic: self.font_style == FontStyle::Italic,
+            color: to_rgba8(self.color),
+            max_width: self.max_width,
+            alignment,
+        };
+        // In the order upstream applies them
+        let ranged: Vec<RangedAttr> = (self.ranged_text_attributes.iter())
+            .sorted_by_key(|attr| attr.range.start)
+            .map(|attr| RangedAttr {
+                range: attr.range.clone(),
+                attr: match &attr.attribute {
+                    TextAttribute::FontFamily(v) => TextAttr::Family(v.clone()),
+                    TextAttribute::FontSize(v) => TextAttr::Size(*v),
+                    TextAttribute::FontWeight(v) => TextAttr::Weight(*v),
+                    TextAttribute::TextColor(v) => TextAttr::Color(to_rgba8(*v)),
+                    TextAttribute::Style(v) => TextAttr::Italic(*v == FontStyle::Italic),
+                    TextAttribute::Underline(v) => TextAttr::Underline(*v),
+                    TextAttribute::Strikethrough(v) => TextAttr::Strikethrough(*v),
+                },
+            })
+            .collect();
+        ink_text::layout(
+            &mut crate::fonts::lock(),
+            text,
+            &style,
+            &ranged,
+            self.max_width,
+            alignment,
+        )
     }
 }
 
@@ -155,9 +254,8 @@ pub struct TextStroke {
     pub transform: Transform,
     #[serde(rename = "text_style")]
     pub text_style: TextStyle,
-    /// The size of the text without the transform, measured by the platform that draws it.
     #[serde(skip)]
-    pub measured_size: Option<na::Vector2<f64>>,
+    layout: LayoutCache,
 }
 
 impl Default for TextStroke {
@@ -166,7 +264,7 @@ impl Default for TextStroke {
             text: String::default(),
             transform: Transform::default(),
             text_style: TextStyle::default(),
-            measured_size: None,
+            layout: LayoutCache::default(),
         }
     }
 }
@@ -189,15 +287,22 @@ impl Shapeable for TextStroke {
     fn bounds(&self) -> Aabb {
         self.transform.transform_aabb(Aabb::new(
             na::point![0.0, 0.0],
-            self.measured_size
-                .unwrap_or_else(|| self.estimated_size())
-                .sup(&na::vector![1.0, 1.0])
-                .into(),
+            self.untransformed_size().into(),
         ))
     }
 
     fn hitboxes(&self) -> Vec<Aabb> {
-        vec![self.bounds()]
+        let rects = self.layout().selection_rects(0..self.text.len());
+        if rects.is_empty() {
+            return vec![self.bounds()];
+        }
+        rects
+            .into_iter()
+            .map(|r| {
+                let rect = Aabb::new_positive(na::point![r.x0, r.y0], na::point![r.x1, r.y1]);
+                self.transform.transform_aabb(rect)
+            })
+            .collect()
     }
 
     fn outline_path(&self) -> kurbo::BezPath {
@@ -213,7 +318,7 @@ impl TextStroke {
             text,
             transform: Transform::new_w_isometry(na::Isometry2::new(upper_left_pos, 0.0)),
             text_style,
-            measured_size: None,
+            layout: LayoutCache::default(),
         }
     }
 
@@ -221,101 +326,175 @@ impl TextStroke {
         &self.text[range]
     }
 
-    /// A rough guess of the size, without looking at a font.
-    ///
-    /// TODO: replace with the real size once the text layout library is in.
-    fn estimated_size(&self) -> na::Vector2<f64> {
-        let font_size = self.text_style.font_size;
-        let max_width = self.text_style.max_width.unwrap_or(f64::INFINITY);
-        let (width, lines) = self.text.split('\n').fold((0.0_f64, 0.0), |(w, n), line| {
-            let line_width = line.chars().count() as f64 * font_size * 0.5;
-            let wrapped = (line_width / max_width.max(font_size)).ceil().max(1.0);
-            (w.max(line_width.min(max_width)), n + wrapped)
+    fn layout(&self) -> Arc<ink_text::Layout> {
+        let fonts = crate::fonts::generation();
+        let mut cache = self.layout.lock();
+        if let Some(c) = cache.as_ref()
+            && c.fonts == fonts
+            && c.text == self.text
+            && c.style == self.text_style
+        {
+            return Arc::clone(&c.layout);
+        }
+        let layout = Arc::new(self.text_style.build_layout(&self.text));
+        *cache = Some(CachedLayout {
+            fonts,
+            text: self.text.clone(),
+            style: self.text_style.clone(),
+            layout: Arc::clone(&layout),
         });
-        na::vector![width, lines * font_size * 1.4].sup(&na::vector![1.0, 1.0])
+        layout
+    }
+
+    fn untransformed_size(&self) -> na::Vector2<f64> {
+        let (width, height) = self.layout().size();
+        na::vector![width, height].sup(&na::vector![1.0, 1.0])
+    }
+
+    pub fn draw(&self, scene: &mut Scene) {
+        let _ = scene.save();
+        scene.transform(self.transform.affine.to_kurbo());
+        self.layout().draw(scene);
+        let _ = scene.restore();
+    }
+
+    /// Where the cursor is shown for the given position in the text, from top to bottom.
+    pub fn cursor_line(&self, index: usize) -> Option<kurbo::Line> {
+        let layout = self.layout();
+        let line = layout.lines().get(line_index(&layout, index))?;
+        let x = layout.caret_at(index).x;
+        let cursor = kurbo::Line::new((x, line.y), (x, line.y + line.height));
+        Some(self.transform.affine.to_kurbo() * cursor)
+    }
+
+    /// Draw the cursor at the given position in the text.
+    pub fn draw_cursor(&self, scene: &mut Scene, index: usize, total_zoom: f64) {
+        const CURSOR_COLOR: piet::Color = color::GNOME_DARKS[2];
+        const CURSOR_OUTLINE_COLOR: piet::Color = color::GNOME_BRIGHTS[0];
+        let width = 2.0 / total_zoom;
+        if let Some(cursor) = self.cursor_line(index) {
+            scene.stroke(cursor, &CURSOR_OUTLINE_COLOR, width);
+            scene.stroke(cursor, &CURSOR_COLOR, width * 0.8);
+        }
+    }
+
+    pub fn draw_text_selection(&self, scene: &mut Scene, range: Range<usize>, total_zoom: f64) {
+        const OUTLINE_COLOR: piet::Color = color::GNOME_BLUES[2];
+        const FILL_COLOR: piet::Color = color::GNOME_BLUES[1].with_a8(25);
+        for r in self.layout().selection_rects(range) {
+            let outline = self.transform.affine.to_kurbo()
+                * kurbo::Rect::new(r.x0, r.y0, r.x1, r.y1).to_path(0.5);
+            scene.fill(&outline, &FILL_COLOR);
+            scene.stroke(&outline, &OUTLINE_COLOR, 1.5 / total_zoom);
+        }
+    }
+
+    /// Get a cursor matching best for the given coordinate in the document.
+    pub fn get_cursor_for_global_coord(
+        &self,
+        coord: na::Vector2<f64>,
+    ) -> anyhow::Result<GraphemeCursor> {
+        let inverse = (self.transform.affine.try_inverse())
+            .ok_or_else(|| anyhow::anyhow!("the text is scaled to nothing"))?;
+        let p = inverse.transform_point(&coord.into());
+        let index = self.layout().hit_test(ink_text::Point { x: p[0], y: p[1] });
+        Ok(GraphemeCursor::new(index, self.text.len(), true))
+    }
+
+    pub fn move_cursor_line_start(&self, cursor: &mut GraphemeCursor) {
+        let layout = self.layout();
+        if let Some(line) = layout.lines().get(line_index(&layout, cursor.cur_cursor())) {
+            cursor.set_cursor(line.start);
+        }
+    }
+
+    pub fn move_cursor_line_end(&self, cursor: &mut GraphemeCursor) {
+        let layout = self.layout();
+        let index = line_index(&layout, cursor.cur_cursor());
+        let Some(line) = layout.lines().get(index) else {
+            return;
+        };
+        let content = &self.text[line.start..line.end];
+        let without_newline = content.trim_end_matches(['\n', '\r']);
+        cursor.set_cursor(line.start + without_newline.len());
+        // The end of a wrapped line is also the start of the next one, where the cursor would be
+        // shown. Stay in front of the space at which the line was wrapped.
+        let wrapped = without_newline.len() == content.len() && index + 1 < layout.lines().len();
+        if wrapped && !content.is_empty() {
+            self.move_cursor_back(cursor);
+        }
+    }
+
+    pub fn move_cursor_line_down(&self, cursor: &mut GraphemeCursor) {
+        self.move_cursor_lines(cursor, 1);
+    }
+
+    pub fn move_cursor_line_up(&self, cursor: &mut GraphemeCursor) {
+        self.move_cursor_lines(cursor, -1);
+    }
+
+    fn move_cursor_lines(&self, cursor: &mut GraphemeCursor, offset: isize) {
+        let layout = self.layout();
+        let line = line_index(&layout, cursor.cur_cursor()).checked_add_signed(offset);
+        if let Some(line) = line.and_then(|i| layout.lines().get(i)) {
+            let x = layout.caret_at(cursor.cur_cursor()).x;
+            let y = line.y + line.height * 0.5;
+            cursor.set_cursor(layout.hit_test(ink_text::Point { x, y }));
+        }
+    }
+
+    /// Replace a part of the text. Attributes keep applying to the same text.
+    fn replace_range(&mut self, range: Range<usize>, text: &str) {
+        self.text.replace_range(range.clone(), text);
+        let shift = |pos: usize| pos - range.len() + text.len();
+        self.text_style.ranged_text_attributes.retain_mut(|attr| {
+            if attr.range.start >= range.end && attr.range.start > range.start {
+                attr.range.start = shift(attr.range.start);
+            } else if attr.range.start > range.start {
+                attr.range.start = range.start + text.len();
+            }
+            if attr.range.end >= range.end && attr.range.end > range.start {
+                attr.range.end = shift(attr.range.end);
+            } else if attr.range.end > range.start {
+                attr.range.end = range.start;
+            }
+            attr.range.start < attr.range.end
+        });
     }
 
     pub fn insert_text_after_cursor(&mut self, text: &str, cursor: &mut GraphemeCursor) {
-        self.text.insert_str(cursor.cur_cursor(), text);
+        let pos = cursor.cur_cursor();
+        self.replace_range(pos..pos, text);
+        *cursor = GraphemeCursor::new(pos + text.len(), self.text.len(), true);
+    }
 
-        // translate the text attributes
-        self.translate_attrs_after_cursor(cursor.cur_cursor(), text.len() as i32);
-
-        *cursor = GraphemeCursor::new(cursor.cur_cursor() + text.len(), self.text.len(), true);
+    /// Remove everything between the cursor and the position the movement leads to.
+    fn remove_until(
+        &mut self,
+        cursor: &mut GraphemeCursor,
+        movement: impl Fn(&Self, &mut GraphemeCursor),
+    ) {
+        let mut target = cursor.clone();
+        movement(self, &mut target);
+        let range = crate::utils::positive_range(cursor.cur_cursor(), target.cur_cursor());
+        self.replace_range(range.clone(), "");
+        *cursor = GraphemeCursor::new(range.start, self.text.len(), true);
     }
 
     pub fn remove_grapheme_before_cursor(&mut self, cursor: &mut GraphemeCursor) {
-        if !self.text.is_empty() && self.text.len() >= cursor.cur_cursor() {
-            let cur_pos = cursor.cur_cursor();
-
-            if let Some(prev_pos) = cursor.prev_boundary(&self.text, 0).unwrap() {
-                self.text.replace_range(prev_pos..cur_pos, "");
-
-                // translate the text attributes
-                self.translate_attrs_after_cursor(
-                    prev_pos,
-                    prev_pos as i32 - cur_pos as i32 + "".len() as i32,
-                );
-            }
-
-            // New text length, new cursor
-            *cursor = GraphemeCursor::new(cursor.cur_cursor(), self.text.len(), true);
-        }
+        self.remove_until(cursor, Self::move_cursor_back);
     }
 
     pub fn remove_grapheme_after_cursor(&mut self, cursor: &mut GraphemeCursor) {
-        if !self.text.is_empty() && self.text.len() > cursor.cur_cursor() {
-            let cur_pos = cursor.cur_cursor();
-
-            if let Some(next_pos) = cursor.clone().next_boundary(&self.text, 0).unwrap() {
-                self.text.replace_range(cur_pos..next_pos, "");
-
-                // translate the text attributes
-                self.translate_attrs_after_cursor(
-                    cur_pos,
-                    -(next_pos as i32 - cur_pos as i32) + "".len() as i32,
-                );
-            }
-
-            // New text length, new cursor
-            *cursor = GraphemeCursor::new(cur_pos, self.text.len(), true);
-        }
+        self.remove_until(cursor, Self::move_cursor_forward);
     }
 
     pub fn remove_word_before_cursor(&mut self, cursor: &mut GraphemeCursor) {
-        let cur_pos = cursor.cur_cursor();
-        let prev_pos = self.get_prev_word_start_index(cur_pos);
-
-        if cur_pos != prev_pos {
-            self.text.replace_range(prev_pos..cur_pos, "");
-
-            // translate the text attributes
-            self.translate_attrs_after_cursor(
-                prev_pos,
-                prev_pos as i32 - cur_pos as i32 + "".len() as i32,
-            );
-
-            // New text length, new cursor
-            *cursor = GraphemeCursor::new(prev_pos, self.text.len(), true);
-        }
+        self.remove_until(cursor, Self::move_cursor_word_back);
     }
 
     pub fn remove_word_after_cursor(&mut self, cursor: &mut GraphemeCursor) {
-        let cur_pos = cursor.cur_cursor();
-        let next_pos = self.get_next_word_end_index(cur_pos);
-
-        if cur_pos != next_pos {
-            self.text.replace_range(cur_pos..next_pos, "");
-
-            // translate the text attributes
-            self.translate_attrs_after_cursor(
-                cur_pos,
-                -(next_pos as i32 - cur_pos as i32) + "".len() as i32,
-            );
-
-            // New text length, new cursor
-            *cursor = GraphemeCursor::new(cur_pos, self.text.len(), true);
-        }
+        self.remove_until(cursor, Self::move_cursor_word_forward);
     }
 
     pub fn replace_text_between_selection_cursors(
@@ -324,73 +503,12 @@ impl TextStroke {
         selection_cursor: &mut GraphemeCursor,
         replace_text: &str,
     ) {
-        let cursor_pos = cursor.cur_cursor();
-        let selection_cursor_pos = selection_cursor.cur_cursor();
-
-        let cursor_range = if cursor_pos < selection_cursor_pos {
-            cursor_pos..selection_cursor_pos
-        } else {
-            selection_cursor_pos..cursor_pos
-        };
-
-        self.text.replace_range(cursor_range.clone(), replace_text);
-
-        *cursor = GraphemeCursor::new(
-            cursor_range.start + replace_text.len(),
-            self.text.len(),
-            true,
-        );
-        *selection_cursor = GraphemeCursor::new(
-            cursor_range.start + replace_text.len(),
-            self.text.len(),
-            true,
-        );
-
-        self.translate_attrs_after_cursor(
-            cursor.cur_cursor(),
-            -(cursor_range.end as i32 - cursor_range.start as i32) + replace_text.len() as i32,
-        );
-    }
-
-    /// Translate the ranged text attributes after the given cursor.
-    ///
-    /// Overlapping ranges are extended / shrunk
-    fn translate_attrs_after_cursor(&mut self, from_pos: usize, offset: i32) {
-        for attr in self.text_style.ranged_text_attributes.iter_mut() {
-            if attr.range.start > from_pos {
-                if offset >= 0 {
-                    attr.range.start = attr
-                        .range
-                        .start
-                        .saturating_add(offset.unsigned_abs() as usize);
-                    attr.range.end = attr
-                        .range
-                        .end
-                        .saturating_add(offset.unsigned_abs() as usize);
-                } else {
-                    attr.range.start = attr
-                        .range
-                        .start
-                        .saturating_sub(offset.unsigned_abs() as usize);
-                    attr.range.end = attr
-                        .range
-                        .end
-                        .saturating_sub(offset.unsigned_abs() as usize);
-                }
-            } else if attr.range.end > from_pos {
-                if offset >= 0 {
-                    attr.range.end = attr
-                        .range
-                        .end
-                        .saturating_add(offset.unsigned_abs() as usize);
-                } else {
-                    attr.range.end = attr
-                        .range
-                        .end
-                        .saturating_sub(offset.unsigned_abs() as usize);
-                }
-            }
-        }
+        let range =
+            crate::utils::positive_range(cursor.cur_cursor(), selection_cursor.cur_cursor());
+        self.replace_range(range.clone(), replace_text);
+        let end = range.start + replace_text.len();
+        *cursor = GraphemeCursor::new(end, self.text.len(), true);
+        *selection_cursor = cursor.clone();
     }
 
     /// Remove all attributes in the given range.
@@ -572,6 +690,11 @@ impl TextStroke {
     pub fn move_cursor_text_end(&self, cursor: &mut GraphemeCursor) {
         cursor.set_cursor(self.text.len());
     }
+}
+
+/// The line that contains the position. The start of a wrapped line belongs to that line.
+fn line_index(layout: &ink_text::Layout, index: usize) -> usize {
+    (layout.lines().iter().rposition(|line| line.start <= index)).unwrap_or(0)
 }
 
 fn get_intersecting_attrs_for_range(

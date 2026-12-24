@@ -3,23 +3,29 @@
 // Imports
 use crate::document::{Background, DocumentConfig, Format, Layout};
 use crate::engine::view::{engine_view, engine_view_mut};
-use crate::engine::{Animation, EngineConfig, EngineSnapshot, StrokeContent};
+use crate::engine::{Animation, EngineConfig, EngineSnapshot, EngineViewMut, StrokeContent};
 use crate::image::ImageBytes;
 use crate::pens::{
     Brush, BrushConfig, ClipboardContent, EraserConfig, Pen, PenHolder, PenMode, PenStyle,
+    Typewriter,
 };
 use crate::store::render_comp::RenderChanges;
 use crate::store::{StrokeKey, StrokeStore};
 use crate::strokes::Stroke;
 use crate::strokes::resize::{Resize, calculate_resize_ratio};
+use crate::strokes::textstroke::{TextAlignment, TextAttribute};
 use crate::{Camera, Document, DrawableOnDoc, WidgetFlags};
 use ink_compose::Color;
 use ink_compose::PenEvent;
+use ink_compose::SplitOrder;
 use ink_compose::eventresult::EventPropagation;
+use ink_compose::ext::AabbExt;
 use ink_compose::penevent::{KeyboardKey, ModifierKey, ShortcutKey};
 use ink_compose::penpath::Element;
 use ink_compose::scene::Scene;
+use ink_compose::shapes::Shapeable;
 use ink_compose::time::Instant;
+use p2d::bounding_volume::Aabb;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -163,25 +169,19 @@ impl Engine {
         valid
     }
 
-    pub fn text_keys(&self) -> Vec<StrokeKey> {
-        self.store
-            .stroke_keys_unordered()
-            .into_iter()
-            .filter(|&key| matches!(self.store.get_stroke_ref(key), Some(Stroke::TextStroke(_))))
-            .collect()
-    }
-
-    /// Tell the engine how large the platform draws a text. Clears the history, so it must only be
-    /// used directly after loading.
-    pub fn set_text_size(&mut self, key: StrokeKey, size: na::Vector2<f64>) {
-        if let Some(Stroke::TextStroke(text)) = self.store.get_stroke_mut(key)
-            && size.iter().all(|v| v.is_finite())
-        {
-            text.measured_size = Some(size);
-            self.store.update_geometry_for_stroke(key);
-            let entry = self.store.create_history_entry();
-            let _ = self.store.clear_history(entry);
+    /// Adapt all texts to added fonts. Their size can change with the font.
+    pub fn fonts_changed(&mut self) -> WidgetFlags {
+        for key in self.store.keys_unordered() {
+            if matches!(self.store.get_stroke_ref(key), Some(Stroke::TextStroke(_))) {
+                let bounds = self.store.get_stroke_ref(key).map(|s| s.bounds());
+                if let Some(bounds) = bounds {
+                    self.store.update_bounds(key, bounds);
+                }
+            }
         }
+        let mut widget_flags = self.document.resize_autoexpand(&self.store, &self.camera);
+        widget_flags.redraw = true;
+        widget_flags
     }
 
     // Pen input, in document coordinates
@@ -485,6 +485,38 @@ impl Engine {
         self.store.invert_color_brightness(&keys) | self.store.record(now)
     }
 
+    // Export
+
+    /// The areas of all pages that contain something, or the first page of an empty document.
+    pub fn pages_with_content(&self, order: SplitOrder) -> Vec<Aabb> {
+        const TOLERANCE: f64 = 1e-3;
+        let size = self.document.config.format.size();
+        let keys = self.store.stroke_keys_as_rendered();
+        let strokes = self.store.strokes_bounds(&keys);
+        let mut pages = self
+            .document
+            .bounds()
+            .split_extended_origin_aligned(size, order);
+        pages.retain(|page| {
+            (strokes.iter()).any(|bounds| bounds.intersects_w_tolerance(page, TOLERANCE))
+        });
+        if pages.is_empty() {
+            pages.push(Aabb::new(na::point![0.0, 0.0], size.into()));
+        }
+        pages
+    }
+
+    /// What is visible in the given area, with the background.
+    pub fn area_content(&self, bounds: Aabb) -> StrokeContent {
+        let keys = self
+            .store
+            .stroke_keys_as_rendered_intersecting_bounds(bounds);
+        StrokeContent::default()
+            .with_strokes(self.store.get_strokes_arc(&keys))
+            .with_bounds(bounds)
+            .with_background(self.document.config.background)
+    }
+
     /// The content to copy. None if there is nothing to copy.
     pub fn clipboard_content(&self) -> Option<ClipboardContent> {
         self.penholder.clipboard_content(&engine_view!(self))
@@ -528,6 +560,110 @@ impl Engine {
         let inserted = self.store.insert_stroke_content(content, ratio, pos);
         self.store.update_geometry_for_strokes(&inserted);
         widget_flags | self.finish_change(now)
+    }
+
+    // Text
+
+    /// Do something with the text that is being edited, if there is one.
+    fn with_typewriter(
+        &mut self,
+        f: impl FnOnce(&mut Typewriter, &mut EngineViewMut) -> WidgetFlags,
+    ) -> WidgetFlags {
+        match self.penholder.current_pen_mut() {
+            Pen::Typewriter(typewriter) => f(typewriter, &mut engine_view_mut!(self)),
+            _ => WidgetFlags::default(),
+        }
+    }
+
+    /// Whether keys and text are accepted at the moment.
+    pub fn accepts_text(&self) -> bool {
+        match self.penholder.current_pen_ref() {
+            Pen::Typewriter(typewriter) => typewriter.accepts_text(),
+            _ => false,
+        }
+    }
+
+    /// Where the text cursor is on the surface, from top to bottom.
+    pub fn text_cursor(&self) -> Option<(na::Point2<f64>, na::Point2<f64>)> {
+        let Pen::Typewriter(typewriter) = self.penholder.current_pen_ref() else {
+            return None;
+        };
+        let line = typewriter.cursor_line(&engine_view!(self))?;
+        let place = |p: kurbo::Point| {
+            self.camera
+                .transform()
+                .transform_point(&na::point![p.x, p.y])
+        };
+        Some((place(line.p0), place(line.p1)))
+    }
+
+    /// Show or hide the text cursor. To be called regularly while text is accepted.
+    pub fn blink_text_cursor(&mut self) {
+        if let Pen::Typewriter(typewriter) = self.penholder.current_pen_mut() {
+            typewriter.toggle_cursor_visibility();
+        }
+    }
+
+    /// Insert text at the cursor, or as a new text.
+    pub fn insert_text(
+        &mut self,
+        text: String,
+        pos: Option<na::Vector2<f64>>,
+        now: Instant,
+    ) -> WidgetFlags {
+        let widget_flags = self.change_pen_style(PenStyle::Typewriter, now);
+        widget_flags | self.with_typewriter(|t, view| t.insert_text(text, pos, now, view))
+    }
+
+    /// Format the selected text. Without a selection, the whole text and all new ones.
+    pub fn set_text_attribute(&mut self, attribute: TextAttribute, now: Instant) -> WidgetFlags {
+        let selected = match self.penholder.current_pen_ref() {
+            Pen::Typewriter(typewriter) => typewriter.selection_range().is_some(),
+            _ => false,
+        };
+        if selected {
+            return self.with_typewriter(|t, view| {
+                t.replace_text_attribute_current_selection(attribute, now, view)
+            });
+        }
+        let style = &mut self.config.pens_config.typewriter_config.text_style;
+        style.apply(&attribute);
+        self.with_typewriter(|t, view| {
+            t.change_text_style_in_modifying_stroke(|style| style.apply(&attribute), now, view)
+        })
+    }
+
+    /// Add the format to the selected text, or remove it if it is there already.
+    pub fn toggle_text_attribute(&mut self, attribute: TextAttribute, now: Instant) -> WidgetFlags {
+        self.with_typewriter(|t, view| {
+            t.toggle_text_attribute_current_selection(attribute, now, view)
+        })
+    }
+
+    pub fn remove_text_attributes(&mut self, now: Instant) -> WidgetFlags {
+        self.with_typewriter(|t, view| t.remove_text_attributes_current_selection(now, view))
+    }
+
+    pub fn set_text_alignment(&mut self, alignment: TextAlignment, now: Instant) -> WidgetFlags {
+        let style = &mut self.config.pens_config.typewriter_config.text_style;
+        style.alignment = alignment;
+        self.with_typewriter(|t, view| {
+            t.change_text_style_in_modifying_stroke(|s| s.alignment = alignment, now, view)
+        })
+    }
+
+    /// Select the word at the cursor, or its line. For double and triple clicks.
+    pub fn select_text_at_cursor(&mut self, line: bool) -> WidgetFlags {
+        self.with_typewriter(|t, view| {
+            if line {
+                t.select_closest_line(view);
+            } else {
+                t.select_closest_word(view);
+            }
+            let mut widget_flags = WidgetFlags::default();
+            widget_flags.redraw = true;
+            widget_flags
+        })
     }
 
     // Document

@@ -8,6 +8,7 @@ pub mod document;
 pub mod drawable;
 pub mod engine;
 pub mod fileformats;
+pub mod fonts;
 pub mod image;
 pub mod pens;
 pub mod protocol;
