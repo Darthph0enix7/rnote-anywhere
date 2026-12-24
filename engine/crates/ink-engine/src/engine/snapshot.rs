@@ -48,6 +48,11 @@ impl EngineSnapshot {
 
     /// Saves the snapshot as the bytes of a .rnote file.
     pub fn save_as_rnote_bytes(&self) -> anyhow::Result<Vec<u8>> {
-        rnoteformat::save_snapshot(self, Vec::new())
+        rnoteformat::save_snapshot(self, Vec::new(), rnoteformat::COMPRESSION)
+    }
+
+    /// The same content, but faster and larger.
+    pub fn save_as_rnote_bytes_fast(&self) -> anyhow::Result<Vec<u8>> {
+        rnoteformat::save_snapshot(self, Vec::new(), rnoteformat::COMPRESSION_FAST)
     }
 }

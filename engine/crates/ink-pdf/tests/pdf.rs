@@ -25,7 +25,12 @@ fn open(name: &str) -> PdfDocument {
 
 fn pixel(bmp: &RgbaBitmap, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * bmp.width + x) * 4) as usize;
-    [bmp.data[i], bmp.data[i + 1], bmp.data[i + 2], bmp.data[i + 3]]
+    [
+        bmp.data[i],
+        bmp.data[i + 1],
+        bmp.data[i + 2],
+        bmp.data[i + 3],
+    ]
 }
 
 // --------------------------------------------------------------- opening
@@ -42,9 +47,15 @@ fn text_pdf_opens_with_one_page() {
 #[test]
 fn page_out_of_range_is_an_error() {
     let doc = open("text.pdf");
-    assert_eq!(doc.page_size(1), Err(PdfError::NoSuchPage { index: 1, pages: 1 }));
+    assert_eq!(
+        doc.page_size(1),
+        Err(PdfError::NoSuchPage { index: 1, pages: 1 })
+    );
     assert!(matches!(doc.page_svg(5), Err(PdfError::NoSuchPage { .. })));
-    assert!(matches!(doc.page_rgba(5, 1.0), Err(PdfError::NoSuchPage { .. })));
+    assert!(matches!(
+        doc.page_rgba(5, 1.0),
+        Err(PdfError::NoSuchPage { .. })
+    ));
 }
 
 #[test]
@@ -53,7 +64,10 @@ fn random_bytes_are_not_a_pdf() {
         PdfDocument::open(fixture("random_bytes.pdf"), None).unwrap_err(),
         PdfError::NotPdf
     );
-    assert_eq!(PdfDocument::open(Vec::new(), None).unwrap_err(), PdfError::NotPdf);
+    assert_eq!(
+        PdfDocument::open(Vec::new(), None).unwrap_err(),
+        PdfError::NotPdf
+    );
     assert_eq!(
         PdfDocument::open(b"hello".to_vec(), None).unwrap_err(),
         PdfError::NotPdf
@@ -73,7 +87,11 @@ fn truncated_pdf_is_an_error_or_a_partial_document() {
     match PdfDocument::open(fixture("truncated.pdf"), None) {
         Err(PdfError::Damaged(_)) => {}
         Ok(doc) => {
-            assert!(doc.page_count() <= 1, "truncated file has {} pages", doc.page_count());
+            assert!(
+                doc.page_count() <= 1,
+                "truncated file has {} pages",
+                doc.page_count()
+            );
         }
         Err(other) => panic!("unexpected error: {other:?}"),
     }
@@ -106,12 +124,25 @@ fn encrypted_pdf_rejects_a_wrong_password() {
 fn encrypted_pdf_opens_with_the_right_password() {
     let doc = PdfDocument::open(fixture("encrypted.pdf"), Some("rnote")).unwrap();
     assert_eq!(doc.page_count(), 1);
-    assert_eq!((doc.page_size(0).unwrap().width, doc.page_size(0).unwrap().height), (200.0, 100.0));
+    assert_eq!(
+        (
+            doc.page_size(0).unwrap().width,
+            doc.page_size(0).unwrap().height
+        ),
+        (200.0, 100.0)
+    );
     // The page renders: white background with dark text pixels somewhere.
     let bmp = doc.page_rgba(0, 1.0).unwrap();
-    assert!(bmp.data.chunks_exact(4).any(|p| p[0] < 128 && p[3] == 255), "no dark text pixels");
+    assert!(
+        bmp.data.chunks_exact(4).any(|p| p[0] < 128 && p[3] == 255),
+        "no dark text pixels"
+    );
     let svg = doc.page_svg(0).unwrap();
-    assert!(svg.starts_with("<svg"), "svg: {}", &svg[..svg.len().min(80)]);
+    assert!(
+        svg.starts_with("<svg"),
+        "svg: {}",
+        &svg[..svg.len().min(80)]
+    );
 }
 
 #[test]
@@ -128,9 +159,18 @@ fn rotated_pages_swap_width_and_height() {
     let doc = open("rotated.pdf");
     assert_eq!(doc.page_count(), 3);
     let sizes: Vec<_> = (0..3).map(|i| doc.page_size(i).unwrap()).collect();
-    assert_eq!((sizes[0].width, sizes[0].height, sizes[0].rotation), (200.0, 100.0, 0));
-    assert_eq!((sizes[1].width, sizes[1].height, sizes[1].rotation), (100.0, 200.0, 90));
-    assert_eq!((sizes[2].width, sizes[2].height, sizes[2].rotation), (100.0, 200.0, 270));
+    assert_eq!(
+        (sizes[0].width, sizes[0].height, sizes[0].rotation),
+        (200.0, 100.0, 0)
+    );
+    assert_eq!(
+        (sizes[1].width, sizes[1].height, sizes[1].rotation),
+        (100.0, 200.0, 90)
+    );
+    assert_eq!(
+        (sizes[2].width, sizes[2].height, sizes[2].rotation),
+        (100.0, 200.0, 270)
+    );
     // The rendered bitmap follows the rotated size.
     let bmp = doc.page_rgba(1, 2.0).unwrap();
     assert_eq!((bmp.width, bmp.height), (200, 400));
@@ -141,7 +181,10 @@ fn crop_box_sets_the_page_size() {
     let doc = open("cropped.pdf");
     assert_eq!(doc.page_count(), 2);
     let cropped = doc.page_size(0).unwrap();
-    assert_eq!((cropped.width, cropped.height, cropped.rotation), (100.0, 60.0, 0));
+    assert_eq!(
+        (cropped.width, cropped.height, cropped.rotation),
+        (100.0, 60.0, 0)
+    );
     let full = doc.page_size(1).unwrap();
     assert_eq!((full.width, full.height), (200.0, 100.0));
     // Bitmap of the cropped page has the crop box size.
@@ -155,7 +198,11 @@ fn many_pages_all_report_and_render() {
     assert_eq!(doc.page_count(), 60);
     for i in 0..60 {
         let s = doc.page_size(i).unwrap();
-        assert_eq!((s.width, s.height, s.rotation), (200.0, 100.0, 0), "page {i}");
+        assert_eq!(
+            (s.width, s.height, s.rotation),
+            (200.0, 100.0, 0),
+            "page {i}"
+        );
     }
     // Request one page at a time, as the caller does, and check the bar colour differs.
     let first = doc.page_rgba(0, 1.0).unwrap();
@@ -194,7 +241,13 @@ fn bitmap_pixel_size_is_ceil_of_size_times_scale() {
     let bmp = doc.page_rgba(0, 1.8).unwrap();
     assert_eq!((bmp.width, bmp.height), (360, 180));
     let bmp = doc.page_rgba(0, 0.37).unwrap();
-    assert_eq!((bmp.width, bmp.height), ((200.0f64 * 0.37).ceil() as u32, (100.0f64 * 0.37).ceil() as u32));
+    assert_eq!(
+        (bmp.width, bmp.height),
+        (
+            (200.0f64 * 0.37).ceil() as u32,
+            (100.0f64 * 0.37).ceil() as u32
+        )
+    );
 }
 
 #[test]
@@ -202,14 +255,25 @@ fn bitmap_refuses_too_large_sizes() {
     let doc = open("many_pages.pdf");
     // 200x100 at 100x is 20000x10000: edge over MAX_BITMAP_EDGE.
     let err = doc.page_rgba(0, 100.0).unwrap_err();
-    assert_eq!(err, PdfError::BitmapTooLarge { width: 20_000, height: 10_000 });
+    assert_eq!(
+        err,
+        PdfError::BitmapTooLarge {
+            width: 20_000,
+            height: 10_000
+        }
+    );
     // Exactly at the limit is allowed in the size check but too many bytes
     // (16384*16384*4 > u32::MAX) for a 200x100 page scaled to 16384 wide.
-    let err = doc.page_rgba(0, MAX_BITMAP_EDGE as f64 / 200.0).unwrap_err();
+    let err = doc
+        .page_rgba(0, MAX_BITMAP_EDGE as f64 / 200.0)
+        .unwrap_err();
     assert!(matches!(err, PdfError::BitmapTooLarge { .. }), "{err:?}");
     // Non-positive and non-finite scales are refused without allocating.
     for scale in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert!(matches!(doc.page_rgba(0, scale), Err(PdfError::BitmapTooLarge { .. })));
+        assert!(matches!(
+            doc.page_rgba(0, scale),
+            Err(PdfError::BitmapTooLarge { .. })
+        ));
     }
     // A small request still works afterwards.
     assert!(doc.page_rgba(0, 1.0).is_ok());
@@ -227,11 +291,20 @@ fn image_and_transparency_page_renders_expected_colours() {
     // Bitmap y = 100 - pdf_y - 1 roughly; sample the middle of each half.
     let left = pixel(&bmp, 115, 50); // pdf x in [90,140), mid height
     let right = pixel(&bmp, 165, 50); // pdf x in [140,190)
-    assert!(left[0] > 220 && left[1] < 40 && left[2] < 40, "left half: {left:?}");
-    assert!(right[0] > 220 && right[1] > 220 && right[2] < 40, "right half: {right:?}");
+    assert!(
+        left[0] > 220 && left[1] < 40 && left[2] < 40,
+        "left half: {left:?}"
+    );
+    assert!(
+        right[0] > 220 && right[1] > 220 && right[2] < 40,
+        "right half: {right:?}"
+    );
     // Blue rectangle at pdf (10,10)-(50,70) is behind: sample bitmap x=30, pdf y=40 -> y=59.
     let blue = pixel(&bmp, 30, 59);
-    assert!(blue[2] > 220 && blue[0] < 40 && blue[1] < 40, "blue: {blue:?}");
+    assert!(
+        blue[2] > 220 && blue[0] < 40 && blue[1] < 40,
+        "blue: {blue:?}"
+    );
     // Translucent green line at pdf y=80 (bitmap rows 18..21), alpha 0.5 over
     // white: green stays 255 while red and blue fall to about 127. Sample x=60,
     // left of the opaque image that covers the right part of that row.
@@ -243,7 +316,10 @@ fn image_and_transparency_page_renders_expected_colours() {
             break;
         }
     }
-    assert!(found, "no translucent green band blending to (127,255,127) at x=60");
+    assert!(
+        found,
+        "no translucent green band blending to (127,255,127) at x=60"
+    );
     // Premultiplied alpha is still opaque everywhere because of the white background.
     assert!(bmp.data.chunks_exact(4).all(|p| p[3] == 255));
 }
@@ -252,15 +328,26 @@ fn image_and_transparency_page_renders_expected_colours() {
 
 #[test]
 fn svg_output_parses_with_usvg() {
-    for (name, pages) in [("text.pdf", 1), ("image.pdf", 1), ("rotated.pdf", 3), ("cropped.pdf", 2)] {
+    for (name, pages) in [
+        ("text.pdf", 1),
+        ("image.pdf", 1),
+        ("rotated.pdf", 3),
+        ("cropped.pdf", 2),
+    ] {
         let doc = open(name);
         for i in 0..pages {
             let svg = doc.page_svg(i).unwrap();
             let tree = usvg::Tree::from_str(&svg, &usvg::Options::default())
                 .unwrap_or_else(|e| panic!("{name} page {i} svg failed to parse: {e}"));
             let size = doc.page_size(i).unwrap();
-            assert!((tree.size().width() - size.width as f32).abs() < 0.01, "{name} page {i} width");
-            assert!((tree.size().height() - size.height as f32).abs() < 0.01, "{name} page {i} height");
+            assert!(
+                (tree.size().width() - size.width as f32).abs() < 0.01,
+                "{name} page {i} width"
+            );
+            assert!(
+                (tree.size().height() - size.height as f32).abs() < 0.01,
+                "{name} page {i} height"
+            );
         }
     }
 }
@@ -270,7 +357,11 @@ fn svg_output_contains_the_page_content() {
     let doc = open("text.pdf");
     let svg = doc.page_svg(0).unwrap();
     assert!(svg.contains("<svg"), "svg: {}", &svg[..svg.len().min(80)]);
-    assert!(svg.contains("viewBox=\"0 0 200 100\""), "svg header: {}", &svg[..svg.len().min(200)]);
+    assert!(
+        svg.contains("viewBox=\"0 0 200 100\""),
+        "svg header: {}",
+        &svg[..svg.len().min(200)]
+    );
     // The text is converted to outlines or text; at least the svg has content.
     assert!(svg.len() > 200);
 }
@@ -279,13 +370,23 @@ fn svg_output_contains_the_page_content() {
 fn svg_for_rotated_page_has_rotated_size() {
     let doc = open("rotated.pdf");
     let svg = doc.page_svg(1).unwrap();
-    assert!(svg.contains("viewBox=\"0 0 100 200\""), "svg header: {}", &svg[..svg.len().min(200)]);
+    assert!(
+        svg.contains("viewBox=\"0 0 100 200\""),
+        "svg header: {}",
+        &svg[..svg.len().min(200)]
+    );
 }
 
 // --------------------------------------------------------------- layout
 
 fn sizes(w: f64, h: f64, n: usize) -> Vec<PageSize> {
-    (0..n).map(|_| PageSize { width: w, height: h, rotation: 0 }).collect()
+    (0..n)
+        .map(|_| PageSize {
+            width: w,
+            height: h,
+            rotation: 0,
+        })
+        .collect()
 }
 
 #[test]
@@ -300,16 +401,46 @@ fn default_layout_matches_upstream_formula() {
     // page_width = 500 * 50% = 250; zoom = 250/200 = 1.25; page = 250x125.
     // y: 32, then +125+16=173, then 173+125+16=314.
     assert_eq!(rects.len(), 3);
-    assert_eq!(rects[0], PageRect { page: 0, x: 32.0, y: 32.0, width: 250.0, height: 125.0 });
-    assert_eq!(rects[1], PageRect { page: 1, x: 32.0, y: 173.0, width: 250.0, height: 125.0 });
-    assert_eq!(rects[2], PageRect { page: 2, x: 32.0, y: 314.0, width: 250.0, height: 125.0 });
+    assert_eq!(
+        rects[0],
+        PageRect {
+            page: 0,
+            x: 32.0,
+            y: 32.0,
+            width: 250.0,
+            height: 125.0
+        }
+    );
+    assert_eq!(
+        rects[1],
+        PageRect {
+            page: 1,
+            x: 32.0,
+            y: 173.0,
+            width: 250.0,
+            height: 125.0
+        }
+    );
+    assert_eq!(
+        rects[2],
+        PageRect {
+            page: 2,
+            x: 32.0,
+            y: 314.0,
+            width: 250.0,
+            height: 125.0
+        }
+    );
     assert_eq!(IMPORT_OFFSET_DEFAULT.1 * 0.5, 16.0);
 }
 
 #[test]
 fn one_per_document_page_steps_by_format_height() {
     let pages = sizes(200.0, 100.0, 3);
-    let prefs = PageLayoutPrefs { page_spacing: PageSpacing::OnePerDocumentPage, ..Default::default() };
+    let prefs = PageLayoutPrefs {
+        page_spacing: PageSpacing::OnePerDocumentPage,
+        ..Default::default()
+    };
     let rects = page_rects(&pages, None, (32.0, 32.0), (500.0, 700.0), &prefs, None);
     let ys: Vec<f64> = rects.iter().map(|r| r.y).collect();
     assert_eq!(ys, vec![32.0, 732.0, 1432.0]);
@@ -318,11 +449,33 @@ fn one_per_document_page_steps_by_format_height() {
 #[test]
 fn adjust_document_uses_full_format_width_from_the_origin() {
     let pages = sizes(200.0, 100.0, 2);
-    let prefs = PageLayoutPrefs { adjust_document: true, page_width_perc: 10.0, ..Default::default() };
+    let prefs = PageLayoutPrefs {
+        adjust_document: true,
+        page_width_perc: 10.0,
+        ..Default::default()
+    };
     // adjust_document ignores page_width_perc and insert_pos.
     let rects = page_rects(&pages, None, (999.0, 999.0), (500.0, 700.0), &prefs, None);
-    assert_eq!(rects[0], PageRect { page: 0, x: 0.0, y: 0.0, width: 500.0, height: 250.0 });
-    assert_eq!(rects[1], PageRect { page: 1, x: 0.0, y: 250.0, width: 500.0, height: 250.0 });
+    assert_eq!(
+        rects[0],
+        PageRect {
+            page: 0,
+            x: 0.0,
+            y: 0.0,
+            width: 500.0,
+            height: 250.0
+        }
+    );
+    assert_eq!(
+        rects[1],
+        PageRect {
+            page: 1,
+            x: 0.0,
+            y: 250.0,
+            width: 500.0,
+            height: 250.0
+        }
+    );
 }
 
 #[test]
@@ -331,10 +484,26 @@ fn zoom_comes_from_the_first_page_even_with_a_page_range() {
     let mut pages = sizes(200.0, 100.0, 2);
     pages[1].width = 400.0;
     let prefs = PageLayoutPrefs::default();
-    let rects = page_rects(&pages, Some(1..2), (32.0, 32.0), (500.0, 700.0), &prefs, None);
+    let rects = page_rects(
+        &pages,
+        Some(1..2),
+        (32.0, 32.0),
+        (500.0, 700.0),
+        &prefs,
+        None,
+    );
     assert_eq!(rects.len(), 1);
     // zoom = 250/200 = 1.25; page 1 becomes 500 wide.
-    assert_eq!(rects[0], PageRect { page: 1, x: 32.0, y: 32.0, width: 500.0, height: 125.0 });
+    assert_eq!(
+        rects[0],
+        PageRect {
+            page: 1,
+            x: 32.0,
+            y: 32.0,
+            width: 500.0,
+            height: 125.0
+        }
+    );
 }
 
 #[test]
@@ -351,24 +520,87 @@ fn border_expands_each_page_without_changing_the_advance() {
     let pages = sizes(200.0, 100.0, 2);
     let prefs = PageLayoutPrefs::default();
     let plain = page_rects(&pages, None, (32.0, 32.0), (500.0, 700.0), &prefs, None);
-    let bordered = page_rects(&pages, None, (32.0, 32.0), (500.0, 700.0), &prefs, Some(4.0));
-    assert_eq!(bordered[0], PageRect { page: 0, x: 28.0, y: 28.0, width: 258.0, height: 133.0 });
+    let bordered = page_rects(
+        &pages,
+        None,
+        (32.0, 32.0),
+        (500.0, 700.0),
+        &prefs,
+        Some(4.0),
+    );
+    assert_eq!(
+        bordered[0],
+        PageRect {
+            page: 0,
+            x: 28.0,
+            y: 28.0,
+            width: 258.0,
+            height: 133.0
+        }
+    );
     // Same y advance as without a border: 32 -> 173.
     assert_eq!(bordered[1].y, plain[1].y - 4.0);
     // Zero or negative border is no border.
-    assert_eq!(page_rects(&pages, None, (32.0, 32.0), (500.0, 700.0), &prefs, Some(0.0)), plain);
-    assert_eq!(page_rects(&pages, None, (32.0, 32.0), (500.0, 700.0), &prefs, Some(-2.0)), plain);
+    assert_eq!(
+        page_rects(
+            &pages,
+            None,
+            (32.0, 32.0),
+            (500.0, 700.0),
+            &prefs,
+            Some(0.0)
+        ),
+        plain
+    );
+    assert_eq!(
+        page_rects(
+            &pages,
+            None,
+            (32.0, 32.0),
+            (500.0, 700.0),
+            &prefs,
+            Some(-2.0)
+        ),
+        plain
+    );
 }
 
 #[test]
 fn empty_or_invalid_layout_inputs_give_no_rects() {
     let prefs = PageLayoutPrefs::default();
     assert!(page_rects(&[], None, (0.0, 0.0), (500.0, 700.0), &prefs, None).is_empty());
-    assert!(page_rects(&sizes(200.0, 100.0, 1), None, (0.0, 0.0), (0.0, 700.0), &prefs, None).is_empty());
-    let zero = PageSize { width: 0.0, height: 100.0, rotation: 0 };
+    assert!(
+        page_rects(
+            &sizes(200.0, 100.0, 1),
+            None,
+            (0.0, 0.0),
+            (0.0, 700.0),
+            &prefs,
+            None
+        )
+        .is_empty()
+    );
+    let zero = PageSize {
+        width: 0.0,
+        height: 100.0,
+        rotation: 0,
+    };
     assert!(page_rects(&[zero], None, (0.0, 0.0), (500.0, 700.0), &prefs, None).is_empty());
-    let nan = PageLayoutPrefs { page_width_perc: f64::NAN, ..Default::default() };
-    assert!(page_rects(&sizes(200.0, 100.0, 1), None, (0.0, 0.0), (500.0, 700.0), &nan, None).is_empty());
+    let nan = PageLayoutPrefs {
+        page_width_perc: f64::NAN,
+        ..Default::default()
+    };
+    assert!(
+        page_rects(
+            &sizes(200.0, 100.0, 1),
+            None,
+            (0.0, 0.0),
+            (500.0, 700.0),
+            &nan,
+            None
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -389,8 +621,33 @@ fn layout_with_real_document_sizes() {
     // Use a real fixture: two pages of 200x100 and 100x200 (rotated.pdf page 1).
     let doc = open("rotated.pdf");
     let prefs = PageLayoutPrefs::default();
-    let rects = page_rects(doc.page_sizes(), Some(0..2), (0.0, 0.0), (400.0, 800.0), &prefs, None);
+    let rects = page_rects(
+        doc.page_sizes(),
+        Some(0..2),
+        (0.0, 0.0),
+        (400.0, 800.0),
+        &prefs,
+        None,
+    );
     // page_width = 200 -> zoom 1; page 0 is 200x100, page 1 is 100x200.
-    assert_eq!(rects[0], PageRect { page: 0, x: 0.0, y: 0.0, width: 200.0, height: 100.0 });
-    assert_eq!(rects[1], PageRect { page: 1, x: 0.0, y: 116.0, width: 100.0, height: 200.0 });
+    assert_eq!(
+        rects[0],
+        PageRect {
+            page: 0,
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            height: 100.0
+        }
+    );
+    assert_eq!(
+        rects[1],
+        PageRect {
+            page: 1,
+            x: 0.0,
+            y: 116.0,
+            width: 100.0,
+            height: 200.0
+        }
+    );
 }

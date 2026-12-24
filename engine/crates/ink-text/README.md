@@ -54,10 +54,15 @@ OpenDyslexic, TT2020 Base). With no fonts at all nothing panics: line height is 
 * Whitespace clusters never paint anything: a space has an empty outline, and tabs/other
   whitespace can map to notdef or another glyph with an outline, so their glyphs are skipped
   by cluster. Only underline and strikethrough (thin rectangles over the run) cover spaces.
-* Colour glyphs (COLR/CPAL, e.g. Noto Color Emoji) have no plain outline: they are drawn as a
-  filled box the size of the advance (0.8 em above the baseline, 0.2 below) in the text colour.
-  Other glyphs without an outline draw nothing. (Upstream paints the colour bitmap/layers; we
-  do not draw colour emoji art yet.)
+* Emoji: the bundled monochrome **Noto Emoji** (static Regular 400, v3.006, OFL-1.1) draws
+  emoji as ordinary filled outlines in the text colour. The `emoji` generic maps to it, and for an
+  emoji cluster parley tries the text families first, then the `emoji` generic, so digits and
+  punctuation stay with the text font (Noto Emoji's cmap also has `0`-`9`, `#`, `*`, `&copy;`, but
+  they are only reached if the text font lacks them). Emoji sequences (variation selectors, skin
+  tones, ZWJ families, flags) shape to one ligature glyph and one grapheme, so the cursor steps
+  over each as a single character. A colour font (COLR/CPAL) registered by a caller has no plain
+  outline and is drawn as a filled box the size of the advance (0.8 em above the baseline, 0.2
+  below) in the text colour.
 * Underline and strikethrough: rectangles at the font's underline/strikethrough offset and
   size, in the range colour.
 * Synthetic bold and oblique: when the requested weight is more than 200 above the face's
@@ -121,16 +126,19 @@ passes the bytes to `FontDb::add_font`. Total size 5.0 MB (13 files):
 | SourceSerif4-Regular.ttf, SourceSerif4-It.ttf | Source Serif 4 | 261,868 + 187,808 | OFL-1.1 | adobe-fonts/source-serif release 4.005R, TTF/SourceSerif4*.ttf |
 | SourceSans3-Regular.ttf, SourceSans3-Medium.ttf, SourceSans3-Bold.ttf | Source Sans 3 | 431,196 + 424,748 + 428,176 | OFL-1.1 | adobe-fonts/source-sans release 3.052R, TTF/SourceSans3-*.ttf |
 | SourceCodePro-Regular.ttf, SourceCodePro-Bold.ttf | Source Code Pro | 210,312 + 206,804 | OFL-1.1 | adobe-fonts/source-code-pro release 2.042R-u/1.062R-i, TTF/SourceCodePro-*.ttf |
-| Noto-COLRv1-noflags.ttf | Noto Color Emoji | 3,038,756 | OFL-1.1 | googlefonts/noto-emoji, 2D/fonts/Noto-COLRv1-noflags.ttf |
+| NotoEmoji-Regular.ttf | Noto Emoji (monochrome) | 885,544 | OFL-1.1 | fonts.gstatic.com (Google Fonts CSS API for family `Noto+Emoji`, weight 400, static v3.006); the variable `NotoEmoji[wght].ttf` is in google/fonts/ofl/notoemoji |
 
-**Virgil note:** the file's own name table says "Freeware for personal use! For commercial
-license please go to https://www.yourownfont.com/" (Copyright 2011 Your Own Font Foundry).
-Rnote's `crates/rnote-engine/data/fonts/LICENSES.md` lists it as OFL-1.1 (that is the
-Excalidraw Virgil). The bytes here are the same file upstream ships; the licence question is
-upstream's and worth a decision before redistribution. The embedded statement and upstream's
-list disagree.
+**Virgil note (2026-12-24):** the file's own name table (name ID 13) says "Freeware for
+personal use! For commercial license please go to https://www.yourownfont.com/" (Copyright
+2011 Your Own Font Foundry). The official source, https://github.com/excalidraw/virgil ,
+has a `LICENSE.md` that is SIL OFL 1.1, while its only font file `Virgil.woff2` (CFF/OTTO,
+61,248 bytes) carries the **same** name-table text. Its metrics, cmap (527 entries), hmtx
+and all 534 outlines are identical to the bundled TTF (hhea 886/-374/5, upem 1000). The
+bundled TTF is byte-different (glyf vs CFF tables, different head timestamp) but the same
+font, and is kept; the licence question is left to the lead.
 
-Noto Color Emoji is the only font over 1 MB. The size-adjusted variants
+Total font bytes 3,616,924 (12 files); Noto Emoji is the largest single file at 885,544
+bytes (was 3,038,756 for the COLRv1 colour font). The size-adjusted variants
 (`SourceSerif4Subhead-*`, `SourceSerif4Display-*`, the other Source Sans 3 weights) and the
 other Source Code Pro weights were not kept. All fonts were taken from the official releases
 listed above.

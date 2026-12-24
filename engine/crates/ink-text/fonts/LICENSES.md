@@ -46,9 +46,11 @@ Creator: Adobe (Paul D. Hunt). Version 2.042 uprights.
 Source: [adobe-fonts/source-code-pro release 2.042R-u/1.062R-i](https://github.com/adobe-fonts/source-code-pro/releases/tag/2.042R-u/1.062R-i), `TTF-source-code-pro-2.042R-u_1.062R-i.zip`.
 License: SIL Open Font License 1.1.
 
-**Noto Color Emoji** (Noto-COLRv1-noflags.ttf, COLRv1 colour glyphs)
-Creator: Google. Version 2.057.
-Source: [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji), `2D/fonts/Noto-COLRv1-noflags.ttf`.
-License: SIL Open Font License 1.1 (`LICENSE` in the repository; the name table says "distributed on an AS IS BASIS").
+**Noto Emoji (monochrome)** (NotoEmoji-Regular.ttf, static Regular 400, Version 3.006, no fvar)
+Copyright 2013-2026 Google LLC. Source: the Google Fonts CSS API (https://fonts.googleapis.com/css2?family=Noto+Emoji), which serves https://fonts.gstatic.com/s/notoemoji/v65/bMrnmSyK7YY-MEu6aWjPDs-ar6uWaGWuob-r0jwv.ttf ; sha256 988621dc5c9a75eb6144f28faae30317a8e3421b68b28740747b3d739e2326b8. The variable font NotoEmoji[wght].ttf is at https://github.com/google/fonts/tree/main/ofl/notoemoji with its OFL.txt. The name table links http://scripts.sil.org/OFL.
+License: SIL Open Font License 1.1 (google/fonts METADATA.pb license: "OFL", OFL.txt for the family).
+
+**Virgil - official source check**
+https://github.com/excalidraw/virgil : LICENSE.md is SIL OFL 1.1; the only font file Virgil.woff2 (CFF/OTTO) has the same name-table text "Freeware for personal use!" as Virgil.ttf. Metrics (hhea 886/-374/5, upem 1000), cmap, hmtx and all 534 outlines are identical to the bundled TTF; the bundled TTF is kept.
 
 OFL-1.1 text: https://openfontlicense.org/open-font-license-official-text/

@@ -208,7 +208,7 @@ fn lines_draw_at_their_metric_positions() {
 #[test]
 fn spaces_draw_nothing() {
     let mut db = all_fonts_db();
-    for family in ["serif", "sans-serif", "monospace", "cursive", "Virgil 3 YOFF", "Noto Color Emoji"] {
+    for family in ["serif", "sans-serif", "monospace", "cursive", "Virgil 3 YOFF", "Noto Emoji"] {
         let style = TextStyle { font_family: family.into(), font_size: 28.0, font_weight: 500, ..Default::default() };
         for text in ["     ", " ", "   \n   \n  ", "a b c", "\t \t"] {
             let l = layout(&mut db, text, &style, &[], Some(200.0), TextAlign::Start);

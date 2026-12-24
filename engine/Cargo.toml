@@ -1,7 +1,7 @@
 # Web v2 engine. A separate workspace on purpose: the upstream workspace in the
 # repo root stays untouched. Versions match upstream so that results do too.
 [workspace]
-members = ["crates/ink-compose", "crates/ink-engine", "crates/ink-export", "crates/ink-pdf", "crates/ink-text", "crates/ink-transfer", "crates/ink-web"]
+members = ["crates/ink-compose", "crates/ink-engine", "crates/ink-export", "crates/ink-pdf", "crates/ink-text", "crates/ink-transfer", "crates/ink-web", "crates/ink-web-transfer"]
 resolver = "2"
 
 [workspace.package]
@@ -25,10 +25,12 @@ approx = "0.5.1"
 base64 = "0.22.1"
 clap = { version = "4.5", features = ["derive"] }
 flate2 = "1.1"
+gif = "0.14.2"
 geo = "0.32.0"
 hayro = { git = "https://github.com/LaurenzV/hayro", rev = "56c62b2a25232d5407af8efe819c49ad46605979" }
 hayro-svg = { git = "https://github.com/LaurenzV/hayro", rev = "56c62b2a25232d5407af8efe819c49ad46605979" }
 ijson = "0.1.4"
+image-webp = "0.2.5"
 ink-stroke-modeler-rs = "0.1.0"
 itertools = "0.14.0"
 jpeg-encoder = "0.6.1"

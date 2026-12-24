@@ -142,15 +142,3 @@ export interface Transfer {
   /** Replace the document with the content of a Xournal++ file. Unsaved changes are lost. */
   openXopp(bytes: Uint8Array, dpi: number): Promise<{ problems: string[] }>;
 }
-
-const missing = () => Promise.reject(new TransferError('not-supported', 'This is not available yet.'));
-
-/** Stands in until the engine provides these functions. */
-export const unavailableTransfer: Transfer = {
-  exportDocument: missing,
-  exportPages: missing,
-  exportSelection: missing,
-  insertImage: missing,
-  openPdf: missing,
-  openXopp: missing,
-};

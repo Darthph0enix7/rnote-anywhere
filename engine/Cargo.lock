@@ -1391,6 +1391,8 @@ dependencies = [
 name = "ink-export"
 version = "0.1.0"
 dependencies = [
+ "gif",
+ "image-webp",
  "ink-compose",
  "jpeg-encoder",
  "krilla",
@@ -1454,6 +1456,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "tracing",
+ "usvg",
  "xmlwriter",
 ]
 
@@ -1468,6 +1471,20 @@ dependencies = [
  "serde",
  "serde_json",
  "slotmap",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "ink-web-transfer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ink-engine",
+ "ink-pdf",
+ "ink-transfer",
+ "parry2d-f64",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 

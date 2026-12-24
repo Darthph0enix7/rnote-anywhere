@@ -166,9 +166,18 @@ pub fn load_snapshot(bytes: &[u8]) -> anyhow::Result<EngineSnapshot> {
     Ok(ijson::from_value(&file.engine_snapshot)?)
 }
 
+/// Compression of saved files, the same as in upstream.
+pub const COMPRESSION: u32 = 5;
+/// For data that is only passed on inside of the app.
+pub const COMPRESSION_FAST: u32 = 1;
+
 /// Save in the current format, as a stream.
-pub fn save_snapshot<W: Write>(snapshot: &EngineSnapshot, writer: W) -> anyhow::Result<W> {
-    let encoder = flate2::write::GzEncoder::new(writer, flate2::Compression::new(5));
+pub fn save_snapshot<W: Write>(
+    snapshot: &EngineSnapshot,
+    writer: W,
+    compression: u32,
+) -> anyhow::Result<W> {
+    let encoder = flate2::write::GzEncoder::new(writer, flate2::Compression::new(compression));
     let mut encoder = BufWriter::with_capacity(1 << 16, encoder);
     serde_json::to_writer(
         &mut encoder,

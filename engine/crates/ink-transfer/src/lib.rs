@@ -5,6 +5,7 @@
 // Modules
 pub mod background;
 pub mod export;
+pub mod svg;
 pub mod xopp;
 pub mod xoppformat;
 

@@ -4,9 +4,11 @@
 //! outline into a `kurbo::BezPath` in layout coordinates (y grows downward from the top of the
 //! layout). Underline and strikethrough are thin rectangles.
 //!
-//! Colour glyphs (COLR/CPAL, like Noto Color Emoji) have no plain outline in the base font:
-//! `scale_outline` returns `None` for them. For those we draw a filled box the size of the glyph
-//! advance, in the text colour: a visible placeholder rather than a missing glyph.
+//! Emoji come from the bundled monochrome Noto Emoji (static Regular, OFL-1.1), which has plain
+//! outlines, so they are drawn like any other glyph in the text colour. A colour font (COLR/CPAL)
+//! registered by a caller has no plain outline: `scale_outline` returns `None` for those glyphs,
+//! and they are drawn as a filled box the size of the glyph advance in the text colour, a
+//! visible placeholder rather than a missing glyph. Whitespace clusters never draw.
 
 use crate::layout::Layout;
 use ink_compose::scene::Scene;

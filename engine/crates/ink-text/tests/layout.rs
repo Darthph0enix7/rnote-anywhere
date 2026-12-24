@@ -17,7 +17,7 @@ fn db() -> FontDb {
         "SourceSans3-Bold.ttf",
         "SourceCodePro-Regular.ttf",
         "SourceCodePro-Bold.ttf",
-        "Noto-COLRv1-noflags.ttf",
+        "NotoEmoji-Regular.ttf",
     ] {
         let path = format!("{}/fonts/{name}", env!("CARGO_MANIFEST_DIR"));
         db.add_font(std::fs::read(&path).expect("font file"));
@@ -46,7 +46,7 @@ fn mono(size: f64) -> TextStyle {
 fn font_database_lists_families() {
     let mut db = db();
     let names = db.family_names();
-    for expect in ["Virgil 3 YOFF", "Grape Nuts", "OpenDyslexic", "TT2020Base", "Source Serif 4", "Source Sans 3", "Source Code Pro", "Noto Color Emoji"] {
+    for expect in ["Virgil 3 YOFF", "Grape Nuts", "OpenDyslexic", "TT2020Base", "Source Serif 4", "Source Sans 3", "Source Code Pro", "Noto Emoji"] {
         assert!(names.iter().any(|n| n == expect), "missing family {expect} in {names:?}");
     }
     assert!(db.has_family("Source Serif 4"));
@@ -335,30 +335,104 @@ fn combining_marks_stay_in_one_grapheme() {
     assert_eq!(l.hit_test(Point { x: 0.0, y: l.caret_at(0).baseline }), 0);
 }
 
+/// The box fallback is a plain rectangle: 4 straight edges, corners at the same 4 points.
+fn is_box(path: &kurbo::BezPath) -> bool {
+    use kurbo::{PathEl, Shape};
+    let r = path.bounding_box();
+    let mut n = 0;
+    for el in path.elements() {
+        match el {
+            PathEl::MoveTo(_) | PathEl::LineTo(_) => n += 1,
+            PathEl::ClosePath => {}
+            _ => return false,
+        }
+    }
+    n == 4 && r.width() > 0.0 && r.height() > 0.0
+}
+
 #[test]
-fn emoji_without_colour_outline_uses_the_box_fallback() {
+fn emoji_sequences_are_single_graphemes_with_outlines() {
     let mut db = db();
-    let text = "Hi \u{1F600} there";
-    let l = layout(
+    let style = TextStyle { font_family: "serif".into(), font_size: 28.0, font_weight: 400, ..Default::default() };
+    let cases: [(&str, &str); 5] = [
+        ("smiling face", "\u{1F642}"),
+        ("heart with variation selector", "\u{2764}\u{FE0F}"),
+        ("thumbs up with skin tone", "\u{1F44D}\u{1F3FD}"),
+        ("family ZWJ sequence", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"),
+        ("flag (two regional indicators)", "\u{1F1E9}\u{1F1EA}"),
+    ];
+    for (name, text) in cases {
+        let l = layout(&mut db, text, &style, &[], None, TextAlign::Start);
+        // One character: boundaries are the start and the end, nothing inside.
+        let bounds = l.grapheme_boundaries();
+        assert_eq!(bounds, vec![0, text.len()], "{name}: {bounds:?}");
+        let mut scene = ink_compose::scene::Scene::new();
+        l.draw(&mut scene);
+        let fills: Vec<_> = scene
+            .cmds()
+            .iter()
+            .filter_map(|c| match c {
+                ink_compose::scene::DrawCmd::Fill { path, rgba, .. } => Some((path.clone(), *rgba)),
+                _ => None,
+            })
+            .collect();
+        assert!(!fills.is_empty(), "{name}: drew nothing");
+        for (path, rgba) in &fills {
+            assert_eq!(*rgba, 0x000000ff, "{name}: emoji are drawn in the text colour");
+            assert!(!is_box(path), "{name}: drawn as the box fallback, not an outline");
+        }
+        // A sequence of emoji is one glyph run for the emoji, the box fallback never fires.
+        let mut cursor_ok = 0;
+        for &b in &bounds {
+            let c = l.caret_at(b);
+            assert_eq!(l.hit_test(Point { x: c.x, y: c.baseline }), b, "{name}: caret at {b}");
+            cursor_ok += 1;
+        }
+        assert_eq!(cursor_ok, 2);
+    }
+    // Text with an emoji beside letters: cursor steps past the whole sequence as one step.
+    let l = layout(&mut db, "a\u{1F642}\u{1F44D}\u{1F3FD}b", &style, &[], None, TextAlign::Start);
+    assert_eq!(l.grapheme_boundaries(), vec![0, 1, 5, 13, 14]);
+    for b in l.grapheme_boundaries() {
+        let c = l.caret_at(b);
+        let hit = l.hit_test(Point { x: c.x, y: c.baseline });
+        assert_eq!(hit, b, "caret round trip at {b}");
+    }
+    // Digits and punctuation stay in the text font, not in the emoji font.
+    let digits_serif = layout(&mut db, "123", &serif(28.0), &[], None, TextAlign::Start);
+    let l_explicit = layout(
         &mut db,
-        text,
-        &TextStyle { font_family: "Noto Color Emoji".into(), font_size: 22.0, ..Default::default() },
+        "123",
+        &TextStyle { font_family: "Noto Emoji".into(), font_size: 28.0, ..Default::default() },
         &[],
         None,
         TextAlign::Start,
     );
-    let mut with = ink_compose::scene::Scene::new();
-    l.draw(&mut with);
-    // The emoji is drawn as a box: there is a fill for the non-emoji spaces too, so just check
-    // something was drawn and the layout is finite.
-    assert!(!with.is_empty());
-    assert!(l.size().0.is_finite() && l.size().1 > 0.0);
-    // General text with an emoji reaches the fallback through the emoji generic.
-    let l2 = layout(&mut db, "ok \u{1F600}", &serif(22.0), &[], None, TextAlign::Start);
-    let mut s = ink_compose::scene::Scene::new();
-    l2.draw(&mut s);
-    assert_eq!(l2.lines().len(), 1);
-    assert!(l2.size().0.is_finite() && l2.size().0 > 0.0);
+    assert!(
+        (digits_serif.size().0 - l_explicit.size().0).abs() > 1.0,
+        "digits in serif ({:.1}) differ from Noto Emoji ({:.1})",
+        digits_serif.size().0,
+        l_explicit.size().0
+    );
+    let with_emoji = layout(&mut db, "12\u{1F642}3", &serif(28.0), &[], None, TextAlign::Start);
+    let mut scene = ink_compose::scene::Scene::new();
+    with_emoji.draw(&mut scene);
+    let boxes: Vec<_> = scene
+        .cmds()
+        .iter()
+        .filter_map(|c| match c {
+            ink_compose::scene::DrawCmd::Fill { path, .. } => {
+                use kurbo::Shape;
+                Some(path.bounding_box())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(boxes.len(), 4, "two digits, the emoji glyph, one digit");
+    // The emoji outline is taller than the digits' cap height.
+    let emoji_h = boxes[2].height();
+    let digit_h = boxes[0].height();
+    assert!(emoji_h > digit_h, "emoji {emoji_h:.1} vs digit {digit_h:.1}");
 }
 
 #[test]

@@ -95,7 +95,7 @@ pub enum PageSpacing {
     OnePerDocumentPage,
 }
 
-/// Upstream's `PdfImportPrefs` (`crates/rnote-engine/src/engine/import.rs:86`) with
+/// Upstream's `PdfImportPrefs` (`crates/rnote-engine/src/engine/import.rs:83`) with
 /// the same defaults.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageLayoutPrefs {
@@ -255,7 +255,7 @@ impl PdfDocument {
     }
 
     /// One page as SVG text, converted the way upstream's vector import does it
-    /// (`VectorImage::from_pdf_bytes`, `rnote-engine/src/strokes/vectorimage.rs:206`)
+    /// (`VectorImage::from_pdf_bytes`, `rnote-engine/src/strokes/vectorimage.rs:207`)
     /// through `hayro_svg::convert` with a white background.
     ///
     /// hayro-svg writes `viewBox`, `width` and `height` from the page's
@@ -268,7 +268,7 @@ impl PdfDocument {
             bg_color: [255, 255, 255, 255],
         };
         catch_unwind(AssertUnwindSafe(|| {
-            hayro_svg::convert(&page, &interpreter_settings, &render_settings)
+            hayro_svg::convert(page, &interpreter_settings, &render_settings)
         }))
         .map_err(|_| PdfError::Damaged(format!("interpretation of page {index} panicked")))
     }
@@ -279,8 +279,8 @@ impl PdfDocument {
     ///
     /// The pixel size is `ceil(width * scale) x ceil(height * scale)`, matching
     /// upstream's `width: Some(ceil(bitmap_scalefactor * width))`. Pixels are
-    /// **premultiplied** alpha in R, G, B, A memory order; the white background
-    /// makes every pixel opaque unless the page paints transparency on top.
+    /// **premultiplied** RGBA in R, G, B, A memory order. The opaque white
+    /// background is painted first, so every pixel ends up with alpha 255.
     ///
     /// Requests with an edge above [`MAX_BITMAP_EDGE`], a non-finite or
     /// non-positive scale, or more than [`MAX_BITMAP_BYTES`] of RGBA bytes are
@@ -325,7 +325,7 @@ impl PdfDocument {
         };
         let interpreter_settings = InterpreterSettings::default();
         let pixmap = catch_unwind(AssertUnwindSafe(|| {
-            hayro::render(&page, &interpreter_settings, &render_settings)
+            hayro::render(page, &interpreter_settings, &render_settings)
         }))
         .map_err(|_| PdfError::Damaged(format!("rendering of page {index} panicked")))?;
         let (pix_w, pix_h) = (pixmap.width(), pixmap.height());
@@ -341,7 +341,11 @@ impl PdfDocument {
                 data.len()
             )));
         }
-        Ok(RgbaBitmap { width, height, data })
+        Ok(RgbaBitmap {
+            width,
+            height,
+            data,
+        })
     }
 
     fn page(&self, index: usize) -> Result<&Page<'_>, PdfError> {
@@ -362,10 +366,14 @@ impl PdfDocument {
 /// document: `page_width / first_page_width`, where `page_width` is the format
 /// width for `adjust_document`, otherwise `format_width * page_width_perc / 100`.
 ///
-/// This is upstream's `page_zoom` (`vectorimage.rs:236`, `bitmapimage.rs:157`);
+/// This is upstream's `page_zoom` (`vectorimage.rs:237`, `bitmapimage.rs:157`);
 /// it is what makes all pages of an import share the first page's width ratio.
 /// `None` when there is no page or the inputs cannot give a finite positive zoom.
-pub fn page_zoom(pages: &[PageSize], format_size: (f64, f64), prefs: &PageLayoutPrefs) -> Option<f64> {
+pub fn page_zoom(
+    pages: &[PageSize],
+    format_size: (f64, f64),
+    prefs: &PageLayoutPrefs,
+) -> Option<f64> {
     let first = pages.first()?;
     let (format_width, _) = format_size;
     let page_width = if prefs.adjust_document {
@@ -415,7 +423,7 @@ pub fn bitmap_scale(
 ///   there).
 /// * With `adjust_document` the position is the origin `(0, 0)`: upstream
 ///   sets `insert_pos` to zeros for that case
-///   (`rnote-engine/src/engine/import.rs:236`).
+///   (`rnote-engine/src/engine/import.rs:243`).
 ///
 /// The page index range works on the PDF's page list. Indices outside the
 /// document are skipped: upstream's vector import does that with `filter_map`

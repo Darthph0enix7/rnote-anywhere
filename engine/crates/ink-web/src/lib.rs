@@ -5,15 +5,18 @@
 //! coordinates, and pen samples as `[x, y, pressure, time]` in surface pixels and milliseconds.
 
 use ink_compose::Color;
+use ink_compose::Transform;
 use ink_compose::penevent::{KeyboardKey, ModifierKey};
 use ink_compose::penpath::Element;
 use ink_compose::scene::Scene;
+use ink_compose::shapes::Rectangle;
 use ink_compose::time::Instant;
 use ink_engine::PenButton;
+use ink_engine::image::{Image, ImageBytes};
 use ink_engine::pens::ClipboardContent;
 use ink_engine::store::StrokeKey;
 use ink_engine::store::chrono_comp::StrokeLayer;
-use ink_engine::strokes::Stroke;
+use ink_engine::strokes::{BitmapImage, Stroke, VectorImage};
 use ink_engine::{Engine, EngineSnapshot, WidgetFlags, protocol};
 use nalgebra::{point, vector};
 use parry2d_f64::bounding_volume::Aabb;
@@ -55,6 +58,16 @@ fn encode(scene: &Scene) -> Vec<f64> {
     out
 }
 
+fn placed(x: f64, y: f64, width: f64, height: f64) -> Rectangle {
+    Rectangle {
+        cuboid: parry2d_f64::shape::Cuboid::new(vector![width, height] * 0.5),
+        transform: Transform::new_w_isometry(nalgebra::Isometry2::new(
+            vector![x + width * 0.5, y + height * 0.5],
+            0.0,
+        )),
+    }
+}
+
 fn key(raw: u64) -> StrokeKey {
     KeyData::from_ffi(raw).into()
 }
@@ -86,6 +99,8 @@ pub struct Changes {
 #[derive(Default)]
 pub struct WebEngine {
     inner: Engine,
+    /// Pictures that are inserted with the next call of `import_finish`.
+    imports: Vec<(Stroke, Option<StrokeLayer>)>,
 }
 
 #[wasm_bindgen]
@@ -114,6 +129,91 @@ impl WebEngine {
     /// Replace the document with an empty one.
     pub fn new_document(&mut self) -> u32 {
         to_bits(self.inner.load_snapshot(EngineSnapshot::default()))
+    }
+
+    // Import and export. The work is done in a worker, see ink-web-transfer.
+
+    /// The document for the worker. Faster than `save`, but larger.
+    pub fn save_for_transfer(&self) -> Result<Vec<u8>, JsError> {
+        self.inner
+            .take_snapshot()
+            .save_as_rnote_bytes_fast()
+            .map_err(|e| JsError::new(&format!("{e:#}")))
+    }
+
+    pub fn selection_for_export(&self) -> Result<Option<String>, JsError> {
+        self.inner
+            .selection_content()
+            .map(|c| to_json(&c))
+            .transpose()
+    }
+
+    /// How much a picture has to be scaled down to be visible as a whole.
+    pub fn fit_ratio(&self, width: f64, height: f64, x: f64, y: f64) -> f64 {
+        self.inner.fit_ratio(vector![width, height], vector![x, y])
+    }
+
+    /// Prepare an SVG for `import_finish`. Pages are placed below everything else.
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_svg(
+        &mut self,
+        svg_data: String,
+        source_width: f64,
+        source_height: f64,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        is_page: bool,
+    ) {
+        let stroke = Stroke::VectorImage(VectorImage {
+            svg_data,
+            intrinsic_size: vector![source_width, source_height],
+            rectangle: placed(x, y, width, height),
+        });
+        self.imports
+            .push((stroke, is_page.then_some(StrokeLayer::Document)));
+    }
+
+    /// Prepare a bitmap for `import_finish`. The pixels are RGBA with premultiplied alpha.
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_bitmap(
+        &mut self,
+        pixels: Vec<u8>,
+        pixel_width: u32,
+        pixel_height: u32,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        is_page: bool,
+    ) {
+        let stroke = Stroke::BitmapImage(BitmapImage {
+            image: Image {
+                data: ImageBytes::new(pixels),
+                rect: Rectangle::from_p2d_aabb(Aabb::new(
+                    point![0.0, 0.0],
+                    point![f64::from(pixel_width), f64::from(pixel_height)],
+                )),
+                pixel_width,
+                pixel_height,
+                ..Default::default()
+            },
+            rectangle: placed(x, y, width, height),
+        });
+        self.imports
+            .push((stroke, is_page.then_some(StrokeLayer::Document)));
+    }
+
+    /// Insert the prepared pictures as one step.
+    pub fn import_finish(&mut self, adjust_document: bool, now: f64) -> u32 {
+        let strokes = std::mem::take(&mut self.imports);
+        let now = Instant::from_millis_f64(now);
+        to_bits(self.inner.import_strokes(strokes, adjust_document, now))
+    }
+
+    pub fn import_cancel(&mut self) {
+        self.imports.clear();
     }
 
     // Crash recovery

@@ -9,6 +9,7 @@ use crate::pens::{
     Brush, BrushConfig, ClipboardContent, EraserConfig, Pen, PenHolder, PenMode, PenStyle,
     Typewriter,
 };
+use crate::store::chrono_comp::StrokeLayer;
 use crate::store::render_comp::RenderChanges;
 use crate::store::{StrokeKey, StrokeStore};
 use crate::strokes::Stroke;
@@ -517,6 +518,16 @@ impl Engine {
             .with_background(self.document.config.background)
     }
 
+    /// The selected strokes with the background, for exporting them.
+    pub fn selection_content(&self) -> Option<StrokeContent> {
+        let keys = self.selection_keys();
+        (!keys.is_empty()).then(|| {
+            StrokeContent::default()
+                .with_strokes(self.store.get_strokes_arc(&keys))
+                .with_background(self.document.config.background)
+        })
+    }
+
     /// The content to copy. None if there is nothing to copy.
     pub fn clipboard_content(&self) -> Option<ClipboardContent> {
         self.penholder.clipboard_content(&engine_view!(self))
@@ -528,6 +539,62 @@ impl Engine {
     ) -> (Option<ClipboardContent>, WidgetFlags) {
         self.penholder
             .cut_clipboard_content(now, &mut engine_view_mut!(self))
+    }
+
+    /// How much something has to be scaled down to be visible as a whole and fit on the page.
+    pub fn fit_ratio(&self, size: na::Vector2<f64>, pos: na::Vector2<f64>) -> f64 {
+        let resize = Resize {
+            width: self.document.config.format.width(),
+            height: self.document.config.format.height(),
+            layout_fixed_width: self.document.config.layout.is_fixed_width(),
+            max_viewpoint: Some(self.camera.viewport().maxs),
+            restrain_to_viewport: true,
+            respect_borders: false,
+        };
+        calculate_resize_ratio(resize, size, pos)
+    }
+
+    /// Insert imported pictures as one step. They get selected, unless the document is adjusted to
+    /// them.
+    pub fn import_strokes(
+        &mut self,
+        strokes: Vec<(Stroke, Option<StrokeLayer>)>,
+        adjust_document: bool,
+        now: Instant,
+    ) -> WidgetFlags {
+        if strokes.is_empty() {
+            return WidgetFlags::default();
+        }
+        let mut widget_flags = self.pen_finish(now);
+        let selected = self.selection_keys();
+        self.store.set_selected_keys(&selected, false);
+        if adjust_document {
+            let size = strokes
+                .iter()
+                .map(|(stroke, _)| stroke.bounds().extents())
+                .fold(na::Vector2::zeros(), |all: na::Vector2<f64>, size| {
+                    all.sup(&size)
+                });
+            self.document.config.format.set_width(size[0]);
+            self.document.config.format.set_height(size[1]);
+            widget_flags |= self.set_layout(Layout::FixedSize);
+        } else {
+            widget_flags |= self.change_pen_style(PenStyle::Selector, now);
+        }
+        let inserted: Vec<_> = strokes
+            .into_iter()
+            .map(|(stroke, layer)| self.store.insert_stroke(stroke, layer))
+            .collect();
+        widget_flags |= self
+            .document
+            .resize_to_fit_content(&self.store, &self.camera);
+        if !adjust_document {
+            self.store.set_selected_keys(&inserted, true);
+        }
+        widget_flags |= self.finish_change(now);
+        widget_flags |= self.camera.set_offset(self.camera.offset(), &self.document);
+        widget_flags.refresh_ui = true;
+        widget_flags
     }
 
     /// Insert copied strokes and select them. With `fit`, they are made small enough for the page.
@@ -544,19 +611,7 @@ impl Engine {
         let keys = self.selection_keys();
         self.store.set_selected_keys(&keys, false);
         let widget_flags = self.change_pen_style(PenStyle::Selector, now);
-        let ratio = if fit {
-            let resize = Resize {
-                width: self.document.config.format.width(),
-                height: self.document.config.format.height(),
-                layout_fixed_width: self.document.config.layout.is_fixed_width(),
-                max_viewpoint: Some(self.camera.viewport().maxs),
-                restrain_to_viewport: true,
-                respect_borders: false,
-            };
-            calculate_resize_ratio(resize, size, pos)
-        } else {
-            1.0
-        };
+        let ratio = if fit { self.fit_ratio(size, pos) } else { 1.0 };
         let inserted = self.store.insert_stroke_content(content, ratio, pos);
         self.store.update_geometry_for_strokes(&inserted);
         widget_flags | self.finish_change(now)

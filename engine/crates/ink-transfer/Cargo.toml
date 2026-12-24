@@ -25,4 +25,5 @@ piet = { workspace = true }
 roxmltree = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
+usvg = { workspace = true }
 xmlwriter = { workspace = true }

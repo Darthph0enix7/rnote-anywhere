@@ -56,7 +56,7 @@ fn db() -> FontDb {
         "SourceSans3-Bold.ttf",
         "SourceCodePro-Regular.ttf",
         "SourceCodePro-Bold.ttf",
-        "Noto-COLRv1-noflags.ttf",
+        "NotoEmoji-Regular.ttf",
     ] {
         let path = format!("{}/fonts/{name}", env!("CARGO_MANIFEST_DIR"));
         db.add_font(std::fs::read(&path).expect("font file"));

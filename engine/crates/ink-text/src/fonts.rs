@@ -231,7 +231,7 @@ impl FontDb {
     /// * `monospace`: Source Code Pro, Noto Sans Mono, DejaVu Sans Mono, Liberation Mono
     /// * `cursive`: Virgil, Grape Nuts, OpenDyslexic
     /// * `fantasy`: Grape Nuts, TT2020 Base, Virgil
-    /// * `emoji`: Noto Color Emoji
+    /// * `emoji`: Noto Emoji (monochrome outlines), then Noto Color Emoji if present
     ///
     /// Each text generic also ends with the fallback family so that it never resolves to
     /// nothing when none of its own families are present.
@@ -256,7 +256,7 @@ impl FontDb {
             ),
             (Generic::Cursive, &["Virgil", "Grape Nuts", "OpenDyslexic"]),
             (Generic::Fantasy, &["Grape Nuts", "TT2020 Base", "Virgil"]),
-            (Generic::Emoji, &["Noto Color Emoji"]),
+            (Generic::Emoji, &["Noto Emoji", "Noto Color Emoji"]),
         ];
         let fallback = self.fallback_ids();
         for (g, names) in lists {

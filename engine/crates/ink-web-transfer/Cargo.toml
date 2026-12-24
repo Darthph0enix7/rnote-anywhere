@@ -1,0 +1,25 @@
+[package]
+name = "ink-web-transfer"
+description = "Browser bindings for import and export"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ink-engine = { workspace = true }
+ink-pdf = { workspace = true }
+ink-transfer = { workspace = true }
+
+anyhow = { workspace = true }
+parry2d-f64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Must match the wasm-bindgen CLI in tools/engine/Dockerfile
+wasm-bindgen = "=0.2.130"

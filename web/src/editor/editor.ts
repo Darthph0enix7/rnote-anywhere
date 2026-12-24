@@ -7,7 +7,8 @@ import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey, Te
 import { PointerInput, type InputTarget, type PenButton } from './input';
 import { Recovery, type UnsavedDocument } from './recovery';
 import { Renderer } from './renderer';
-import { unavailableTransfer, type Transfer } from './transfer';
+import type { Transfer } from './transfer';
+import { TransferClient } from './transfer-client';
 import { IS_MAC, modifierBits, TextInput, textKey, type TextTarget } from './textinput';
 
 export type * from './config';
@@ -65,7 +66,9 @@ export class Editor implements InputTarget, TextTarget {
   /** Resolves when texts are shown in their real fonts. */
   readonly fontsLoaded: Promise<void>;
   /** Import and export. */
-  readonly transfer: Transfer = unavailableTransfer;
+  readonly transfer: Transfer;
+  /** Fonts added with addFont. */
+  private readonly extraFonts: Uint8Array[] = [];
   private readonly observer: ResizeObserver;
   private readonly listeners = new Set<(state: EditorState) => void>();
   private zoomTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,6 +106,20 @@ export class Editor implements InputTarget, TextTarget {
     document.addEventListener('cut', this.onCopy);
     document.addEventListener('paste', this.onPaste);
     this.fontsLoaded = this.loadFonts();
+    this.transfer = new TransferClient({
+      engine,
+      fontUrls: FONT_URLS,
+      extraFonts: this.extraFonts,
+      toDocument: (x, y) => {
+        const [ox, oy, zoom] = engine.view() as unknown as [number, number, number];
+        return [(ox + x) / zoom, (oy + y) / zoom];
+      },
+      apply: (bits) => this.apply(bits),
+      replaceDocument: (bytes) => {
+        this.load(bytes);
+        this.documentChanged();
+      },
+    });
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     document.addEventListener('visibilitychange', this.onHidden);
@@ -370,6 +387,7 @@ export class Editor implements InputTarget, TextTarget {
   /** Add a font file for this session. Returns the names of its families, or none if it is unusable. */
   addFont(file: Uint8Array): string[] {
     const names = this.engine.add_font(file);
+    if (names.length > 0) this.extraFonts.push(file);
     this.apply(this.engine.fonts_changed());
     return names;
   }
