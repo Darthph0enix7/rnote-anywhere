@@ -394,12 +394,21 @@ export class Renderer {
     if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
 
     const b = this.bounds;
+    const blur = 12 * this.dpr;
+    // Only the visible part, because blurring the shadow of a huge page is slow
+    const left = Math.max(b.x0 * scale - ox, -2 * blur);
+    const top = Math.max(b.y0 * scale - oy, -2 * blur);
+    const right = Math.min(b.x1 * scale - ox, this.page.width + 2 * blur);
+    const bottom = Math.min(b.y1 * scale - oy, this.page.height + 2 * blur);
+    const edgeVisible = left > 0 || top > 0 || right < this.page.width || bottom < this.page.height;
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.25)';
-    ctx.shadowBlur = 12 * this.dpr;
+    if (edgeVisible) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.25)';
+      ctx.shadowBlur = blur;
+    }
     const c = this.config.background.color;
     ctx.fillStyle = `rgb(${c.r * 255}, ${c.g * 255}, ${c.b * 255})`;
-    ctx.fillRect(b.x0 * scale - ox, b.y0 * scale - oy, (b.x1 - b.x0) * scale, (b.y1 - b.y0) * scale);
+    ctx.fillRect(left, top, right - left, bottom - top);
     ctx.restore();
 
     const inkCtx = this.split ? this.overCtx : ctx;
@@ -413,14 +422,39 @@ export class Renderer {
     };
     if (incomplete) {
       // Tiles of other zoom levels are better than nothing until the sharp ones are there
-      for (const tile of this.tiles.values()) {
-        if (tile.scale !== this.tileScale && intersects(this.tileArea(tile), visible)) {
-          tile.lastUsed = this.clock;
-          place(tile);
-        }
+      for (const tile of this.substitutes(visible, current)) {
+        tile.lastUsed = this.clock;
+        place(tile);
       }
     }
     current.forEach(place);
+  }
+
+  /**
+   * Tiles of other zoom levels to show below the current ones, the best last. Levels that would be
+   * covered completely are left out, because every layer costs time while zooming.
+   */
+  private substitutes(visible: Box, current: Tile[]): Tile[] {
+    if (this.isCovered(visible, this.tileScale, current.length)) return [];
+    const levels = new Map<number, Tile[]>();
+    for (const tile of this.tiles.values()) {
+      if (tile.scale === this.tileScale || !intersects(this.tileArea(tile), visible)) continue;
+      const level = levels.get(tile.scale);
+      if (level) level.push(tile);
+      else levels.set(tile.scale, [tile]);
+    }
+    const distance = (scale: number) => Math.abs(Math.log(scale / this.scale()));
+    const out: Tile[] = [];
+    for (const [scale, tiles] of [...levels].sort((a, b) => distance(a[0]) - distance(b[0]))) {
+      out.unshift(...tiles);
+      if (this.isCovered(visible, scale, tiles.length)) break;
+    }
+    return out;
+  }
+
+  private isCovered(visible: Box, scale: number, count: number): boolean {
+    const { col0, row0, col1, row1 } = tileRange(visible, scale);
+    return count >= (col1 - col0 + 1) * (row1 - row0 + 1);
   }
 
   private newTile(key: string, col: number, row: number): Tile {
