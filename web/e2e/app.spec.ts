@@ -90,6 +90,40 @@ test('draws, builds shapes and types, and all of it is in the saved file', async
   expect(problems).toEqual([]);
 });
 
+test('an emoji is inserted where the user types, and typing goes on', async ({ context }) => {
+  const { page, problems } = await start(context);
+  await id(page, 'tool-typewriter').click();
+  await page.mouse.click(...(await at(page, -60, 0)));
+  await page.keyboard.type('ab');
+  await id(page, 'emoji-button').click();
+  await id(page, 'emoji-search').fill('rocket');
+  await page.locator('[data-emoji="\u{1F680}"]').click();
+  await expect(id(page, 'settings-pop-emoji')).toHaveCount(0);
+  await page.keyboard.type('cd');
+  const [text] = await savedStrokes(page);
+  expect(text!['textstroke']!['text']).toBe('ab\u{1F680}cd');
+  expect(problems).toEqual([]);
+});
+
+test('the buttons of the selector act on the selection', async ({ context }) => {
+  const { page } = await start(context);
+  await drag(page, [-100, -40], [0, -40]);
+  await drag(page, [-100, 0], [0, 0]);
+  await id(page, 'tool-selector').click();
+  await id(page, 'selector-select-all').click();
+  await id(page, 'selector-duplicate').click();
+  expect(await savedStrokes(page)).toHaveLength(4);
+  await id(page, 'selector-deselect-all').click();
+  await id(page, 'selector-delete').click();
+  expect(await savedStrokes(page)).toHaveLength(4);
+  await id(page, 'selector-select-all').click();
+  await id(page, 'selector-invert-color').click();
+  const colors = (await savedStrokes(page)).map((s) => JSON.stringify(s['brushstroke']!['style']).match(/"stroke_color":\{[^}]*\}/)![0]);
+  expect(colors.every((c) => /"r":1(\.0)?[,}]/.test(c)), colors.join()).toBe(true);
+  await id(page, 'selector-delete').click();
+  expect(await savedStrokes(page)).toHaveLength(0);
+});
+
 test('undo, redo, select all, copy, paste and delete work with the keyboard', async ({ context }) => {
   const { page } = await start(context);
   await drag(page, [-100, -40], [0, -40]);

@@ -103,30 +103,30 @@ export const CONSTRAINT_RATIOS: { id: string; label: string }[] = [
   { id: 'golden', label: 'Golden Ratio (1:1.618)' },
 ];
 
-export const TEXT_ALIGNMENTS: { id: 'start' | 'center' | 'end' | 'fill'; label: string }[] = [
-  { id: 'start', label: 'Align left' },
-  { id: 'center', label: 'Align center' },
-  { id: 'end', label: 'Align right' },
-  { id: 'fill', label: 'Fill' },
+export const TEXT_ALIGNMENTS: { id: 'start' | 'center' | 'end' | 'fill'; label: string; icon: string }[] = [
+  { id: 'start', label: 'Align Left', icon: 'text-align-start' },
+  { id: 'center', label: 'Align Center', icon: 'text-align-center' },
+  { id: 'end', label: 'Align Right', icon: 'text-align-end' },
+  { id: 'fill', label: 'Fill', icon: 'text-align-fill' },
 ];
 
-export const SELECTOR_STYLES: { id: 'polygon' | 'rectangle' | 'single' | 'intersectingpath'; label: string }[] = [
-  { id: 'polygon', label: 'Select With a Polygon' },
-  { id: 'rectangle', label: 'Select With a Rectangle' },
-  { id: 'single', label: 'Select Single Strokes' },
-  { id: 'intersectingpath', label: 'Select Intersecting Path' },
+export const SELECTOR_STYLES: { id: 'polygon' | 'rectangle' | 'single' | 'intersectingpath'; label: string; icon: string }[] = [
+  { id: 'polygon', label: 'Select With a Polygon', icon: 'pen-selector-polygon' },
+  { id: 'rectangle', label: 'Select With a Rectangle', icon: 'pen-selector-rectangle' },
+  { id: 'single', label: 'Select One by One', icon: 'pen-selector-single' },
+  { id: 'intersectingpath', label: 'Select Intersecting Path', icon: 'pen-selector-intersectingpath' },
 ];
 
-export const TOOL_STYLES: { id: 'verticalspace' | 'offsetcamera' | 'zoom' | 'laser'; label: string }[] = [
-  { id: 'verticalspace', label: 'Insert Vertical Space' },
-  { id: 'offsetcamera', label: 'Move View' },
-  { id: 'zoom', label: 'Zoom In/Out' },
-  { id: 'laser', label: 'Laser' },
+export const TOOL_STYLES: { id: 'verticalspace' | 'offsetcamera' | 'zoom' | 'laser'; label: string; icon: string }[] = [
+  { id: 'verticalspace', label: 'Insert Vertical Space', icon: 'pen-tools-verticalspacetool' },
+  { id: 'offsetcamera', label: 'Move View', icon: 'pen-tools-offsetcameratool' },
+  { id: 'zoom', label: 'Zoom In/Out', icon: 'pen-tools-zoomtool' },
+  { id: 'laser', label: 'Laser', icon: 'pen-tools-laser' },
 ];
 
-export const ERASER_STYLES: { id: 'trash_colliding_strokes' | 'split_colliding_strokes'; label: string; hint: string }[] = [
-  { id: 'trash_colliding_strokes', label: 'Trash Strokes', hint: 'A stroke is removed as soon as the eraser touches it.' },
-  { id: 'split_colliding_strokes', label: 'Split Strokes', hint: 'The eraser cuts through a stroke and keeps both parts.' },
+export const ERASER_STYLES: { id: 'trash_colliding_strokes' | 'split_colliding_strokes'; label: string; hint: string; icon: string }[] = [
+  { id: 'trash_colliding_strokes', label: 'Trash Strokes', hint: 'A stroke is removed as soon as the eraser touches it.', icon: 'pen-eraser-trash-colliding-strokes' },
+  { id: 'split_colliding_strokes', label: 'Split Strokes', hint: 'The eraser cuts through a stroke and keeps both parts.', icon: 'pen-eraser-split-colliding-strokes' },
 ];
 
 export const STROKE_WIDTH_MIN = 0.1;

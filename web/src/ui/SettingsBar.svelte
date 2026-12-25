@@ -1,22 +1,24 @@
 <script lang="ts">
-// The floating pen settings bar. After desktop Rnote's pens sidebar: a narrow
-// vertical bar on the left with the current tool as an icon button, a gear
-// button, the stroke width as plus / value / minus, and the three quick widths
-// as dots of growing size. Styles, shapes and the further options open in
-// popovers next to the bar. On a phone the bar folds into a slim row.
+// The floating pen settings bar at the left, after desktop Rnote's pens sidebar
+// (crates/rnote-ui/data/ui/penssidebar/*.ui): the buttons of every tool sit
+// directly in the bar, in the desktop order. Only the lists with their own
+// menus stay in popovers: the brush styles, the shape builders, the brush and
+// shape configurations, the vertical-space options and the font list.
+// On a phone the bar folds into a slim row that scrolls sideways.
 import { tick } from 'svelte';
 import type { EngineConfig, PressureCurve, ShapeBuilder, BrushStyle } from '../editor/config';
 import { ui, setSlotWidth } from './state.svelte';
 import {
   BRUSH_STYLES, PRESSURE_CURVES, PATH_MODELS, SHAPE_GROUPS, shapeLabel, LINE_CAPS, LINE_STYLES,
-  ROUGH_FILLS, CONSTRAINT_RATIOS, TEXT_ALIGNMENTS, SELECTOR_STYLES, TOOL_STYLES, ERASER_STYLES,
-  clampNumber, parseNumber, roundTo, formatNumber, ERASER_WIDTH_MIN, ERASER_WIDTH_MAX,
+  ROUGH_FILLS, CONSTRAINT_RATIOS, TEXT_ALIGNMENTS, SELECTOR_STYLES, ERASER_STYLES,
+  clampNumber, parseNumber, roundTo, ERASER_WIDTH_MIN, ERASER_WIDTH_MAX,
   STROKE_WIDTH_MIN, STROKE_WIDTH_MAX, DENSITY_MIN, DENSITY_MAX, FONT_SIZE_MIN, FONT_SIZE_MAX,
 } from './pens';
 import { withConfig, brushOptionsFor, shaperConfig, type ShaperView } from './penconfig';
 import { SHAPE_ICON } from './penicons';
+import EmojiPicker from './EmojiPicker.svelte';
 import Icon from './Icon.svelte';
-import type { TextFormat } from './textformat';
+import type { TextFormat, SelectionAction } from './textformat';
 
 interface Props {
   config: EngineConfig;
@@ -25,13 +27,17 @@ interface Props {
   onChange: (next: EngineConfig) => void;
   /** Text formatting buttons, applied to the selected text when typing. */
   onTextFormat?: (change: TextFormat) => void;
+  /** Insert text where the user is typing. */
+  onInsertText?: (text: string) => void;
+  /** Selection buttons of the selector page. */
+  onSelection?: (action: SelectionAction) => void;
 }
 
-let { config, tool, fonts, onChange, onTextFormat }: Props = $props();
+let { config, tool, fonts, onChange, onTextFormat, onInsertText, onSelection }: Props = $props();
 
-/** The open popover: 'tool', 'style', 'shapes', 'config', 'width', or null. */
+/** The open popover: 'shapes', 'config', 'tool' (brush styles), 'type' (font list), or null. */
 let pop = $state<string | null>(null);
-/** The quick width being edited (a small popover inside the width popover). */
+/** The quick width being edited (a small input inside the width picker). */
 let editPreset = $state<number | null>(null);
 let editPresetText = $state('');
 
@@ -95,12 +101,7 @@ const toolTitle = $derived(
   tool === 'brush' ? 'Brush' : tool === 'shaper' ? 'Shaper' : tool === 'typewriter' ? 'Typewriter'
     : tool === 'eraser' ? 'Eraser' : tool === 'selector' ? 'Selector' : 'Tools',
 );
-const toolIcon = $derived('pen-' + tool);
 const hasWidth = $derived(tool === 'brush' || tool === 'shaper' || tool === 'eraser');
-/** The tool style popover has choices for these pens only: the typewriter has its own font popover. */
-const hasToolStyle = $derived(tool === 'brush' || tool === 'shaper' || tool === 'eraser' || tool === 'selector' || tool === 'tools');
-/** The further options hold something besides a sentence for the brush, shaper, selector and tools. */
-const hasOptions = $derived(tool === 'brush' || tool === 'shaper' || tool === 'selector' || tool === 'tools');
 
 function update(change: (draft: EngineConfig) => void): void {
   onChange(withConfig(config, change));
@@ -112,10 +113,16 @@ function toggle(name: string): void {
 }
 
 // ---- Width -------------------------------------------------------------
+// Desktop: a spinbutton with one decimal for the brush and the shaper, whole
+// pixels for the eraser (strokewidthpicker.ui:24 digits=1; eraserpage.rs:146).
+/** The width as the desktop spinbutton shows it: "2.0" for brushes, "24" for the eraser. */
+function formatWidth(w: number): string {
+  return widthKind === 'eraser' ? String(Math.round(w)) : roundTo(w, 1).toFixed(1);
+}
 let widthText = $state('');
 let widthFocus = $state(false);
 $effect(() => {
-  const v = formatNumber(width, 1);
+  const v = formatWidth(width);
   if (!widthFocus) widthText = v;
 });
 
@@ -127,7 +134,7 @@ function setWidth(raw: number): void {
     return;
   }
   const w = clampNumber(roundTo(raw, 1), STROKE_WIDTH_MIN, STROKE_WIDTH_MAX);
-  widthText = formatNumber(w, 1);
+  widthText = formatWidth(w);
   if (widthKind === 'shaper') {
     update((d) => {
       const s = shaperConfig(d);
@@ -145,14 +152,14 @@ function setWidth(raw: number): void {
 
 function commitWidth(): void {
   const n = parseNumber(widthText);
-  if (n === null) { widthText = formatNumber(width, 1); return; }
+  if (n === null) { widthText = formatWidth(width); return; }
   setWidth(n);
   widthFocus = false;
 }
 
-/** The step of the plus and minus buttons: 0.5 under 10 px, 1 above (desktop climbs by 0.5). */
+/** The step of the plus and minus buttons. Desktop: stroke width picker step increment 0.1 (strokewidthpicker/mod.rs:77), eraser 1.0 (eraserpage.rs:149). */
 function stepWidth(direction: 1 | -1): void {
-  const step = widthKind === 'eraser' ? 1 : width < 10 ? 0.5 : 1;
+  const step = widthKind === 'eraser' ? 1 : 0.1;
   setWidth(width + direction * step);
 }
 
@@ -279,6 +286,8 @@ function toggleItalic(): void {
 }
 // Underline and strikethrough are not fields of text_style: they exist only as
 // attributes of the selected text, so they go through the text format action.
+// Desktop does the same: text_selection_toggle_attribute only acts on a
+// selection, so without selected text the buttons do nothing (typewriter/mod.rs:846).
 function toggleUnderline(): void { onTextFormat?.({ kind: 'underline', on: true }); }
 function toggleStrike(): void { onTextFormat?.({ kind: 'strikethrough', on: true }); }
 function resetAttributes(): void {
@@ -303,7 +312,7 @@ function commitTextWidth(): void {
   setTextWidth(n);
 }
 function insertEmoji(): void {
-  window.dispatchEvent(new CustomEvent('rnote-open-emoji'));
+  toggle('emoji');
 }
 
 // ---- Eraser ----------------------------------------------------------------
@@ -326,6 +335,11 @@ function setToolStyle(next: 'verticalspace' | 'offsetcamera' | 'zoom' | 'laser')
 function setVerticalLimit(which: 'limit_movement_horizontal_borders' | 'limit_movement_vertical_borders', on: boolean): void {
   update((d) => { d.pens_config.tools_config.verticalspace_tool_config[which] = on; });
 }
+/** The small settings button next to the vertical-space toggle: desktop also makes that tool the active one (toolspage.rs:207-215). */
+function openVerticalSpaceConfig(): void {
+  setToolStyle('verticalspace');
+  toggle('config');
+}
 
 const canvasFonts = $derived.by(() => {
   const list = [...fonts];
@@ -336,179 +350,352 @@ const canvasFonts = $derived.by(() => {
 const shapeGroups = $derived(SHAPE_GROUPS);
 const brushStyles = $derived(BRUSH_STYLES);
 const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
+const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?.label ?? 'Brush');
 </script>
 
-<div class="settings-bar floating chrome" class:flipped={ui.prefs.v.leftHanded} role="region" aria-label="{toolTitle} settings" data-testid="settings-bar" data-tool={tool}>
-  <!-- Current tool: opens the tool style popover. The typewriter has no
-       style choices, so there its button is only the icon, not a panel opener. -->
-  {#if hasToolStyle}
-    <button
-      class="sb-tool"
-      class:on={pop === 'tool'}
-      type="button"
-      aria-label="{toolTitle} style"
-      aria-haspopup="dialog"
-      aria-expanded={pop === 'tool'}
-      title={toolTitle}
-      data-testid="settings-tool"
-      onclick={() => toggle('tool')}
-    >
-      <Icon name={toolIcon} size={22} />
-    </button>
-  {:else}
-    <span class="sb-tool sb-tool-static" role="img" aria-label={toolTitle} title={toolTitle} data-testid="settings-tool-static">
-      <Icon name={toolIcon} size={22} />
-    </span>
-  {/if}
+<div class="sb-anchor" class:flipped={ui.prefs.v.leftHanded}>
+  <div class="settings-bar floating chrome" role="region" aria-label="{toolTitle} settings" data-testid="settings-bar" data-tool={tool}>
 
-  <!-- Shaper: the shape picker -->
-  {#if tool === 'shaper'}
-    <button
-      class="sb-tool sb-shape"
-      class:on={pop === 'shapes'}
-      type="button"
-      aria-label="Shape builder: {shapeLabelNow}"
-      aria-haspopup="dialog"
-      aria-expanded={pop === 'shapes'}
-      title={shapeLabelNow}
-      data-testid="settings-shape"
-      onclick={() => toggle('shapes')}
-    >
-      <Icon name={SHAPE_ICON[shaper.builder_type] ?? 'shapebuilder-line'} size={22} />
-    </button>
-  {/if}
+    <!-- Brush: the style button shows the current style, then the configuration gear and the width picker -->
+    {#if tool === 'brush'}
+      <button
+        class="sb-tool"
+        class:on={pop === 'tool'}
+        type="button"
+        aria-label="Brush Style: {brushStyleLabel}"
+        aria-haspopup="dialog"
+        aria-expanded={pop === 'tool'}
+        title="Brush Style"
+        data-testid="settings-tool"
+        onclick={() => toggle('tool')}
+      >
+        <Icon name="pen-brush-style-{brush.style}" size={22} />
+      </button>
+      <button
+        class="sb-tool"
+        class:on={pop === 'config'}
+        type="button"
+        aria-label="Brush Configuration"
+        aria-haspopup="dialog"
+        aria-expanded={pop === 'config'}
+        title="Brush Configuration"
+        data-testid="settings-options"
+        onclick={() => toggle('config')}
+      >
+        <Icon name="settings" size={20} />
+      </button>
+      <div class="sb-sep" aria-hidden="true"></div>
+    {/if}
 
-  <!-- Width: plus, value, minus, then the three quick widths as dots -->
-  {#if hasWidth}
-    <div class="sb-width" role="group" aria-label="Stroke width">
-      <button class="sb-icon" type="button" aria-label="Wider" title="Wider" data-testid="width-plus" onclick={() => stepWidth(1)}>
-        <Icon name="plus" size={16} />
+    <!-- Shaper: the shape button shows the current shape, then the configuration gear, a separator, the width picker, a separator -->
+    {#if tool === 'shaper'}
+      <button
+        class="sb-tool"
+        class:on={pop === 'shapes'}
+        type="button"
+        aria-label="Shape Builders: {shapeLabelNow}"
+        aria-haspopup="dialog"
+        aria-expanded={pop === 'shapes'}
+        title="Shape Builders"
+        data-testid="settings-shape"
+        onclick={() => toggle('shapes')}
+      >
+        <Icon name={SHAPE_ICON[shaper.builder_type] ?? 'shapebuilder-line'} size={22} />
       </button>
-      <input
-        class="sb-width-input"
-        type="text"
-        inputmode="decimal"
-        autocomplete="off"
-        aria-label="Stroke width in pixels"
-        title="Edit Stroke Size"
-        data-testid="width-value"
-        bind:value={widthText}
-        onfocus={() => (widthFocus = true)}
-        onblur={() => { widthFocus = false; commitWidth(); }}
-        onchange={commitWidth}
-        onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitWidth(); (e.currentTarget as HTMLInputElement).blur(); } }}
-      />
-      <button class="sb-icon" type="button" aria-label="Narrower" title="Narrower" data-testid="width-minus" onclick={() => stepWidth(-1)}>
-        <Icon name="minus" size={16} />
+      <button
+        class="sb-tool"
+        class:on={pop === 'config'}
+        type="button"
+        aria-label="Shape Configuration"
+        aria-haspopup="dialog"
+        aria-expanded={pop === 'config'}
+        title="Shape Configuration"
+        data-testid="settings-options"
+        onclick={() => toggle('config')}
+      >
+        <Icon name="settings" size={20} />
       </button>
-      <div class="sb-dots" role="group" aria-label="Quick widths">
-        {#each presets as w, i (i)}
-          {#if editPreset === i}
-            <input
-              class="sb-dot-input"
-              type="text"
-              inputmode="decimal"
-              autocomplete="off"
-              aria-label="Quick width {i + 1} in pixels"
-              data-testid="width-preset-input-{i}"
-              bind:value={editPresetText}
-              onblur={() => commitEditPreset(i)}
-              onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitEditPreset(i); } else if (e.key === 'Escape') { e.preventDefault(); editPreset = null; } }}
-            />
-          {:else}
-            <button
-              class="sb-dot"
-              class:on={Math.abs(width - w) < 0.05}
-              type="button"
-              style="--dot: {dotSize(w)}px"
-              aria-label="Quick width {w} px"
-              aria-pressed={Math.abs(width - w) < 0.05}
-              title="{w} px: click to use, double-click or right-click to change"
-              data-testid="width-preset-{i}"
-              onclick={() => setWidth(w)}
-              ondblclick={() => startEditPreset(i)}
-              oncontextmenu={(e) => { e.preventDefault(); startEditPreset(i); }}
-            ><span class="dot-mark"></span></button>
-          {/if}
+      <div class="sb-sep" aria-hidden="true"></div>
+    {/if}
+
+    <!-- Eraser: the two eraser styles, a separator, the width picker -->
+    {#if tool === 'eraser'}
+      <div class="sb-group" role="radiogroup" aria-label="Eraser style">
+        {#each ERASER_STYLES as s (s.id)}
+          <button
+            class="sb-tool"
+            class:on={eraser.style === s.id}
+            type="button"
+            role="radio"
+            aria-checked={eraser.style === s.id}
+            aria-label={s.label}
+            title={s.label}
+            data-testid="eraser-mode-{s.id}"
+            onclick={() => setEraserStyle(s.id)}
+          >
+            <Icon name={s.icon} size={22} />
+          </button>
+        {/each}
+      </div>
+      <div class="sb-sep" aria-hidden="true"></div>
+    {/if}
+
+    <!-- Selector: the four styles, a separator, then the action buttons -->
+    {#if tool === 'selector'}
+      <div class="sb-group" role="radiogroup" aria-label="Selector style">
+        {#each SELECTOR_STYLES as s (s.id)}
+          <button
+            class="sb-tool"
+            class:on={selector.style === s.id}
+            type="button"
+            role="radio"
+            aria-checked={selector.style === s.id}
+            aria-label={s.label}
+            title={s.label}
+            data-testid="selector-style-{s.id}"
+            onclick={() => setSelectorStyle(s.id)}
+          >
+            <Icon name={s.icon} size={22} />
+          </button>
+        {/each}
+      </div>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <button
+        class="sb-tool"
+        class:on={selector.resize_lock_aspectratio}
+        type="button"
+        aria-label="Lock Aspect Ratio While Resizing the Selection"
+        aria-pressed={selector.resize_lock_aspectratio}
+        title="Lock Aspect Ratio While Resizing the Selection"
+        data-testid="selector-lock-aspect"
+        onclick={() => setLockAspect(!selector.resize_lock_aspectratio)}
+      >
+        <Icon name="selection-resize-lock-aspectratio" size={22} />
+      </button>
+      <button class="sb-tool" type="button" aria-label="Select All Strokes" title="Select All Strokes" data-testid="selector-select-all" onclick={() => onSelection?.('select_all')}>
+        <Icon name="selection-select-all" size={22} />
+      </button>
+      <button class="sb-tool" type="button" aria-label="Deselect All Strokes" title="Deselect All Strokes" data-testid="selector-deselect-all" onclick={() => onSelection?.('deselect_all')}>
+        <Icon name="selection-deselect-all" size={22} />
+      </button>
+      <button class="sb-tool" type="button" aria-label="Invert Color Brightness of All Selected Strokes" title="Invert Color Brightness of All Selected Strokes" data-testid="selector-invert-color" onclick={() => onSelection?.('invert_color')}>
+        <Icon name="selection-invert-color" size={22} />
+      </button>
+      <button class="sb-tool" type="button" aria-label="Duplicate Selection" title="Duplicate Selection" data-testid="selector-duplicate" onclick={() => onSelection?.('duplicate')}>
+        <Icon name="selection-duplicate" size={22} />
+      </button>
+      <button class="sb-tool sb-danger" type="button" aria-label="Delete Selection" title="Delete Selection" data-testid="selector-delete" onclick={() => onSelection?.('delete')}>
+        <Icon name="selection-trash" size={22} />
+      </button>
+    {/if}
+
+    <!-- Tools: the vertical-space toggle with its small settings button, separators, move view, zoom, laser -->
+    {#if tool === 'tools'}
+      <div class="sb-pair">
+        <button
+          class="sb-tool"
+          class:on={tools.style === 'verticalspace'}
+          type="button"
+          role="radio"
+          aria-checked={tools.style === 'verticalspace'}
+          aria-label="Insert Vertical Space"
+          title="Insert Vertical Space"
+          data-testid="toolstyle-verticalspace"
+          onclick={() => setToolStyle('verticalspace')}
+        >
+          <Icon name="pen-tools-verticalspacetool" size={22} />
+        </button>
+        <button
+          class="sb-tool sb-small"
+          class:on={pop === 'config'}
+          type="button"
+          aria-label="Vertical-Space Tool Configuration"
+          aria-haspopup="dialog"
+          aria-expanded={pop === 'config'}
+          title="Vertical-Space Tool Configuration"
+          data-testid="settings-options"
+          onclick={openVerticalSpaceConfig}
+        >
+          <Icon name="settings" size={16} />
+        </button>
+      </div>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <button
+        class="sb-tool"
+        class:on={tools.style === 'offsetcamera'}
+        type="button"
+        role="radio"
+        aria-checked={tools.style === 'offsetcamera'}
+        aria-label="Move View"
+        title="Move View"
+        data-testid="toolstyle-offsetcamera"
+        onclick={() => setToolStyle('offsetcamera')}
+      >
+        <Icon name="pen-tools-offsetcameratool" size={22} />
+      </button>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <button
+        class="sb-tool"
+        class:on={tools.style === 'zoom'}
+        type="button"
+        role="radio"
+        aria-checked={tools.style === 'zoom'}
+        aria-label="Zoom In/Out"
+        title="Zoom In/Out"
+        data-testid="toolstyle-zoom"
+        onclick={() => setToolStyle('zoom')}
+      >
+        <Icon name="pen-tools-zoomtool" size={22} />
+      </button>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <button
+        class="sb-tool"
+        class:on={tools.style === 'laser'}
+        type="button"
+        role="radio"
+        aria-checked={tools.style === 'laser'}
+        aria-label="Laser"
+        title="Laser"
+        data-testid="toolstyle-laser"
+        onclick={() => setToolStyle('laser')}
+      >
+        <Icon name="pen-tools-laser" size={22} />
+      </button>
+    {/if}
+
+    <!-- Width: plus, value, minus in one block, then the three quick widths as dots -->
+    {#if hasWidth && tool !== 'typewriter'}
+      <div class="sb-width" role="group" aria-label="Stroke width">
+        <button class="sb-icon" type="button" aria-label="Wider" title="Wider" data-testid="width-plus" onclick={() => stepWidth(1)}>
+          <Icon name="plus" size={16} />
+        </button>
+        <input
+          class="sb-width-input"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          aria-label="Stroke width in pixels"
+          title="Edit Stroke Size"
+          data-testid="width-value"
+          bind:value={widthText}
+          onfocus={() => (widthFocus = true)}
+          onblur={() => { widthFocus = false; commitWidth(); }}
+          onchange={commitWidth}
+          onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitWidth(); (e.currentTarget as HTMLInputElement).blur(); } }}
+        />
+        <button class="sb-icon" type="button" aria-label="Narrower" title="Narrower" data-testid="width-minus" onclick={() => stepWidth(-1)}>
+          <Icon name="minus" size={16} />
+        </button>
+        <div class="sb-dots" role="group" aria-label="Quick widths">
+          {#each presets as w, i (i)}
+            {#if editPreset === i}
+              <input
+                class="sb-dot-input"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                aria-label="Quick width {i + 1} in pixels"
+                data-testid="width-preset-input-{i}"
+                bind:value={editPresetText}
+                onblur={() => commitEditPreset(i)}
+                onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitEditPreset(i); } else if (e.key === 'Escape') { e.preventDefault(); editPreset = null; } }}
+              />
+            {:else}
+              <button
+                class="sb-dot"
+                class:on={Math.abs(width - w) < 0.05}
+                type="button"
+                style="--dot: {dotSize(w)}px"
+                aria-label="Quick width {w} px"
+                aria-pressed={Math.abs(width - w) < 0.05}
+                title={formatWidth(w)}
+                data-testid="width-preset-{i}"
+                onclick={() => setWidth(w)}
+                ondblclick={() => startEditPreset(i)}
+                oncontextmenu={(e) => { e.preventDefault(); startEditPreset(i); }}
+              ><span class="dot-mark"></span></button>
+            {/if}
+          {/each}
+        </div>
+      </div>
+      {#if tool === 'shaper'}<div class="sb-sep" aria-hidden="true"></div>{/if}
+    {/if}
+
+    <!-- Typewriter: the font button opens the font list; the rest is directly in the bar -->
+    {#if tool === 'typewriter'}
+      <button
+        class="sb-tool"
+        class:on={pop === 'type'}
+        type="button"
+        aria-label="Font Chooser"
+        aria-haspopup="dialog"
+        aria-expanded={pop === 'type'}
+        title="Font Chooser"
+        data-testid="settings-typewriter"
+        onclick={() => toggle('type')}
+      >
+        <Icon name="pen-typewriter-fontchooser" size={22} />
+      </button>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <div class="sb-spin" role="group" aria-label="Font size">
+        <button class="sb-icon" type="button" aria-label="Larger text" title="Larger text" data-testid="font-size-up" onclick={() => setFontSize(style.font_size + 1)}><Icon name="plus" size={14} /></button>
+        <input
+          class="sb-size-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          aria-label="Font size"
+          title="Edit Font Size"
+          data-testid="font-size-input"
+          bind:value={sizeText}
+          onfocus={() => (sizeFocus = true)}
+          onblur={() => { sizeFocus = false; commitFontSize(); }}
+          onchange={commitFontSize}
+          onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitFontSize(); (e.currentTarget as HTMLInputElement).blur(); } }}
+        />
+        <button class="sb-icon" type="button" aria-label="Smaller text" title="Smaller text" data-testid="font-size-down" onclick={() => setFontSize(style.font_size - 1)}><Icon name="minus" size={14} /></button>
+      </div>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <button class="sb-tool" type="button" aria-label="Pick And Insert Emoji" title="Pick And Insert Emoji" aria-haspopup="dialog" aria-expanded={pop === 'emoji'} class:on={pop === 'emoji'} data-testid="emoji-button" onclick={insertEmoji}>
+        <Icon name="emojichooser" size={22} />
+      </button>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <div class="sb-group" role="group" aria-label="Text style">
+        <button class="sb-tool" type="button" aria-label="Reset Text Attributes" title="Reset Text Attributes" data-testid="text-reset" onclick={resetAttributes}><Icon name="reset-state" size={22} /></button>
+        <button class="sb-tool" class:on={style.font_weight >= 600} type="button" aria-label="Bold" aria-pressed={style.font_weight >= 600} title="Bold" data-testid="text-bold" onclick={toggleBold}><Icon name="text-bold" size={22} /></button>
+        <button class="sb-tool" class:on={style.font_style === 'italic'} type="button" aria-label="Italic" aria-pressed={style.font_style === 'italic'} title="Italic" data-testid="text-italic" onclick={toggleItalic}><Icon name="text-italic" size={22} /></button>
+        <button class="sb-tool" type="button" aria-label="Underline" title="Underline" data-testid="text-underline" onclick={toggleUnderline}><Icon name="text-underline" size={22} /></button>
+        <button class="sb-tool" type="button" aria-label="Strikethrough" title="Strikethrough" data-testid="text-strikethrough" onclick={toggleStrike}><Icon name="text-strikethrough" size={22} /></button>
+      </div>
+      <div class="sb-sep" aria-hidden="true"></div>
+      <div class="sb-group" role="radiogroup" aria-label="Text alignment">
+        {#each TEXT_ALIGNMENTS as a (a.id)}
+          <button class="sb-tool" class:on={style.alignment === a.id} type="button" role="radio" aria-checked={style.alignment === a.id} aria-label={a.label} title={a.label} data-testid="align-{a.id}" onclick={() => setAlign(a.id)}>
+            <Icon name={a.icon} size={22} />
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  <!-- Popovers, next to the bar -->
+  {#if pop === 'tool' && tool === 'brush'}
+    <div class="sb-pop" data-popover data-testid="settings-pop-tool" role="dialog" aria-label="Brush Styles">
+      <div class="pop-head"><h3>Brush Styles</h3>
+        <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
+      </div>
+      <div class="choice-col" role="radiogroup" aria-label="Brush style">
+        {#each brushStyles as s (s.id)}
+          <button class="choice" class:on={brush.style === s.id} type="button" role="radio" aria-checked={brush.style === s.id} data-testid="brush-style-{s.id}" onclick={() => setBrushStyle(s.id)}>
+            <Icon name="pen-brush-style-{s.id}" size={22} />
+            <span class="choice-text"><span class="choice-name">{s.label}</span><span class="choice-hint">{s.hint}</span></span>
+            <span class="choice-mark">{#if brush.style === s.id}<Icon name="check" size={16} />{/if}</span>
+          </button>
         {/each}
       </div>
     </div>
-  {/if}
-
-  <!-- Further options -->
-  {#if hasOptions && tool !== 'typewriter'}
-    <button
-      class="sb-tool"
-      class:on={pop === 'config'}
-      type="button"
-      aria-label="Further options"
-      aria-haspopup="dialog"
-      aria-expanded={pop === 'config'}
-      title="Options"
-      data-testid="settings-options"
-      onclick={() => toggle('config')}
-    >
-      <Icon name="gear" size={20} />
-    </button>
-  {/if}
-
-  <!-- Popovers, next to the bar -->
-  {#if pop === 'tool'}
-    <div class="sb-pop" data-popover data-testid="settings-pop-tool" role="dialog" aria-label="{toolTitle} style">
-      <div class="pop-head"><h3>{tool === 'shaper' ? 'Shaper Style' : tool === 'eraser' ? 'Eraser Style' : tool === 'brush' ? 'Brush Style' : tool === 'tools' ? 'Tool' : tool === 'selector' ? 'Selector Style' : 'Typewriter'}</h3>
-        <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
-      </div>
-      {#if tool === 'brush'}
-        <div class="choice-col" role="radiogroup" aria-label="Brush style">
-          {#each brushStyles as s (s.id)}
-            <button class="choice" class:on={brush.style === s.id} type="button" role="radio" aria-checked={brush.style === s.id} data-testid="brush-style-{s.id}" onclick={() => setBrushStyle(s.id)}>
-              <span class="choice-text"><span class="choice-name">{s.label}</span><span class="choice-hint">{s.hint}</span></span>
-              <span class="choice-mark">{#if brush.style === s.id}<Icon name="check" size={16} />{/if}</span>
-            </button>
-          {/each}
-        </div>
-      {:else if tool === 'shaper'}
-        <div class="choice-col" role="radiogroup" aria-label="Shaper style">
-          <button class="choice" class:on={shaper.style === 'smooth'} type="button" role="radio" aria-checked={shaper.style === 'smooth'} data-testid="shaper-style-smooth" onclick={() => setShaperStyle('smooth')}>
-            <span class="choice-text"><span class="choice-name">Smooth</span></span>
-            <span class="choice-mark">{#if shaper.style === 'smooth'}<Icon name="check" size={16} />{/if}</span>
-          </button>
-          <button class="choice" class:on={shaper.style === 'rough'} type="button" role="radio" aria-checked={shaper.style === 'rough'} data-testid="shaper-style-rough" onclick={() => setShaperStyle('rough')}>
-            <span class="choice-text"><span class="choice-name">Rough</span></span>
-            <span class="choice-mark">{#if shaper.style === 'rough'}<Icon name="check" size={16} />{/if}</span>
-          </button>
-        </div>
-      {:else if tool === 'eraser'}
-        <div class="choice-col" role="radiogroup" aria-label="Eraser style">
-          {#each ERASER_STYLES as s (s.id)}
-            <button class="choice" class:on={eraser.style === s.id} type="button" role="radio" aria-checked={eraser.style === s.id} data-testid="eraser-mode-{s.id}" onclick={() => setEraserStyle(s.id)}>
-              <span class="choice-text"><span class="choice-name">{s.label}</span><span class="choice-hint">{s.hint}</span></span>
-              <span class="choice-mark">{#if eraser.style === s.id}<Icon name="check" size={16} />{/if}</span>
-            </button>
-          {/each}
-        </div>
-      {:else if tool === 'selector'}
-        <div class="choice-col" role="radiogroup" aria-label="Selector style">
-          {#each SELECTOR_STYLES as s (s.id)}
-            <button class="choice" class:on={selector.style === s.id} type="button" role="radio" aria-checked={selector.style === s.id} data-testid="selector-style-{s.id}" onclick={() => setSelectorStyle(s.id)}>
-              <span class="choice-text"><span class="choice-name">{s.label}</span></span>
-              <span class="choice-mark">{#if selector.style === s.id}<Icon name="check" size={16} />{/if}</span>
-            </button>
-          {/each}
-        </div>
-      {:else if tool === 'tools'}
-        <div class="choice-col" role="radiogroup" aria-label="Tool style">
-          {#each TOOL_STYLES as s (s.id)}
-            <button class="choice" class:on={tools.style === s.id} type="button" role="radio" aria-checked={tools.style === s.id} data-testid="toolstyle-{s.id}" onclick={() => setToolStyle(s.id)}>
-              <span class="choice-text"><span class="choice-name">{s.label}</span></span>
-              <span class="choice-mark">{#if tools.style === s.id}<Icon name="check" size={16} />{/if}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {:else if pop === 'shapes'}
-    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-shapes" role="dialog" aria-label="Shape builders">
+  {:else if pop === 'shapes' && tool === 'shaper'}
+    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-shapes" role="dialog" aria-label="Shape Builders">
       <div class="pop-head"><h3>Shape Builders</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
@@ -523,192 +710,180 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
         </div>
       {/each}
     </div>
-  {:else if pop === 'config'}
-    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-config" role="dialog" aria-label="{toolTitle} options">
-      <div class="pop-head"><h3>{toolTitle} Configuration</h3>
+  {:else if pop === 'config' && tool === 'brush'}
+    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-config" role="dialog" aria-label="Brush Configuration">
+      <div class="pop-head"><h3>Brush Configuration</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-      {#if tool === 'brush'}
-        <div class="sub-label">Path Modelling</div>
-        <div class="choice-col" role="radiogroup" aria-label="Path modelling">
-          {#each PATH_MODELS as p (p.id)}
-            <button class="choice" class:on={brush.builder_type === p.id} type="button" role="radio" aria-checked={brush.builder_type === p.id} data-testid="brush-builder-{p.id}" onclick={() => setBuilder(p.id)}>
-              <span class="choice-text"><span class="choice-name">{p.label}</span><span class="choice-hint">{p.hint}</span></span>
-              <span class="choice-mark">{#if brush.builder_type === p.id}<Icon name="check" size={16} />{/if}</span>
-            </button>
-          {/each}
+      <div class="sub-label">Path Modelling</div>
+      <div class="choice-col" role="radiogroup" aria-label="Path modelling">
+        {#each PATH_MODELS as p (p.id)}
+          <button class="choice" class:on={brush.builder_type === p.id} type="button" role="radio" aria-checked={brush.builder_type === p.id} data-testid="brush-builder-{p.id}" onclick={() => setBuilder(p.id)}>
+            <span class="choice-text"><span class="choice-name">{p.label}</span><span class="choice-hint">{p.hint}</span></span>
+            <span class="choice-mark">{#if brush.builder_type === p.id}<Icon name="check" size={16} />{/if}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="sub-label">Solid Style</div>
+      <div class="chips" role="radiogroup" aria-label="Pressure curve">
+        {#each PRESSURE_CURVES as c (c.id)}
+          <button class="chip" class:on={brushCurve === c.id} type="button" role="radio" aria-checked={brushCurve === c.id} title={c.hint} data-testid="brush-curve-{c.id}" onclick={() => setCurve(c.id)}>{c.label}</button>
+        {/each}
+      </div>
+      <p class="hint">{PRESSURE_CURVES.find((c) => c.id === brushCurve)?.hint}</p>
+      {#if brush.style === 'textured'}
+        <div class="sub-label">Textured Style</div>
+        <div class="chips" role="radiogroup" aria-label="Texture">
+          <button class="chip" class:on={brush.texture === 'dots'} type="button" role="radio" aria-checked={brush.texture === 'dots'} data-testid="brush-texture-dots" onclick={() => setTexture('dots')}>Dots</button>
+          <button class="chip" class:on={brush.texture === 'bristles'} type="button" role="radio" aria-checked={brush.texture === 'bristles'} data-testid="brush-texture-bristles" onclick={() => setTexture('bristles')}>Bristles</button>
         </div>
-        <div class="sub-label">Pressure Curve</div>
-        <div class="chips" role="radiogroup" aria-label="Pressure curve">
-          {#each PRESSURE_CURVES as c (c.id)}
-            <button class="chip" class:on={brushCurve === c.id} type="button" role="radio" aria-checked={brushCurve === c.id} title={c.hint} data-testid="brush-curve-{c.id}" onclick={() => setCurve(c.id)}>{c.label}</button>
-          {/each}
+        <div class="field-row">
+          <label class="field-label" for="density">Density <span data-testid="density-value">{roundTo(brush.textured_options.density, 1)}</span></label>
+          <input id="density" class="range" type="range" min={DENSITY_MIN} max={DENSITY_MAX} step="0.1" value={brush.textured_options.density} data-testid="density-range" oninput={(e) => setDensity(Number((e.currentTarget as HTMLInputElement).value))} />
         </div>
-        <p class="hint">{PRESSURE_CURVES.find((c) => c.id === brushCurve)?.hint}</p>
-        {#if brush.style === 'textured'}
-          <div class="sub-label">Texture</div>
-          <div class="chips" role="radiogroup" aria-label="Texture">
-            <button class="chip" class:on={brush.texture === 'dots'} type="button" role="radio" aria-checked={brush.texture === 'dots'} data-testid="brush-texture-dots" onclick={() => setTexture('dots')}>Dots</button>
-            <button class="chip" class:on={brush.texture === 'bristles'} type="button" role="radio" aria-checked={brush.texture === 'bristles'} data-testid="brush-texture-bristles" onclick={() => setTexture('bristles')}>Bristles</button>
-          </div>
-          <div class="field-row">
-            <label class="field-label" for="density">Density <span data-testid="density-value">{roundTo(brush.textured_options.density, 1)}</span></label>
-            <input id="density" class="range" type="range" min={DENSITY_MIN} max={DENSITY_MAX} step="0.1" value={brush.textured_options.density} data-testid="density-range" oninput={(e) => setDensity(Number((e.currentTarget as HTMLInputElement).value))} />
-          </div>
-          <p class="hint">The density is the amount of dots per 10x10 area. It only affects the dots texture.</p>
-        {/if}
-      {:else if tool === 'shaper'}
-        {#if shaper.style === 'smooth'}
-          <div class="sub-label">Line Cap</div>
-          <div class="chips" role="radiogroup" aria-label="Line cap">
-            {#each LINE_CAPS as cap (cap.id)}
-              <button class="chip" class:on={shaper.smooth_options.line_cap === cap.id} type="button" role="radio" aria-checked={shaper.smooth_options.line_cap === cap.id} data-testid="shaper-cap-{cap.id}" onclick={() => setLineCap(cap.id)}>{cap.label}</button>
-            {/each}
-          </div>
-          <div class="sub-label">Line Style</div>
-          <div class="chips" role="radiogroup" aria-label="Line style">
-            {#each LINE_STYLES as st (st.id)}
-              <button class="chip" class:on={shaper.smooth_options.line_style === st.id} type="button" role="radio" aria-checked={shaper.smooth_options.line_style === st.id} data-testid="shaper-line-{st.id}" onclick={() => setLineStyle(st.id)}>{st.label}</button>
-            {/each}
-          </div>
-        {:else}
-          <div class="sub-label">Fill Style</div>
-          <div class="chips" role="radiogroup" aria-label="Fill style">
-            {#each ROUGH_FILLS as f (f.id)}
-              <button class="chip" class:on={shaper.rough_options.fill_style === f.id} type="button" role="radio" aria-checked={shaper.rough_options.fill_style === f.id} data-testid="shaper-fill-{f.id}" onclick={() => setFillStyle(f.id)}>{f.label}</button>
-            {/each}
-          </div>
-          <div class="field-row">
-            <label class="field-label" for="hachure">Hachure Angle <span data-testid="hachure-value">{Math.round(shaper.rough_options.hachure_angle)}°</span></label>
-            <input id="hachure" class="range" type="range" min="-180" max="180" step="2" value={Math.round(shaper.rough_options.hachure_angle)} data-testid="hachure-range" oninput={(e) => setHachure(Number((e.currentTarget as HTMLInputElement).value))} />
-          </div>
-        {/if}
-        <label class="switch-row">
-          <span class="switch-text"><span class="choice-name">Highlight-Mode</span><span class="choice-hint">Fade active color</span></span>
-          <input type="checkbox" role="switch" checked={shaper.highlight_mode} data-testid="highlight-mode" onchange={(e) => setHighlightMode((e.currentTarget as HTMLInputElement).checked)} />
-        </label>
-        {#if shaper.highlight_mode}
-          <div class="field-row">
-            <label class="field-label" for="highlight-opacity">Highlight-Opacity <span data-testid="highlight-opacity-value">{Math.round(shaper.highlight_opacity * 100)}%</span></label>
-            <input id="highlight-opacity" class="range" type="range" min="0" max="100" step="1" value={Math.round(shaper.highlight_opacity * 100)} data-testid="highlight-opacity" oninput={(e) => setHighlightOpacity(Number((e.currentTarget as HTMLInputElement).value))} />
-          </div>
-        {/if}
-        <div class="sub-label">Constraints</div>
-        <label class="switch-row">
-          <span class="switch-text"><span class="choice-name">Enabled</span><span class="choice-hint">Hold Ctrl to temporarily enable/disable constraints when this switch is off/on</span></span>
-          <input type="checkbox" role="switch" checked={shaper.constraints.enabled} data-testid="constraints-enabled" onchange={(e) => setConstraints((e.currentTarget as HTMLInputElement).checked)} />
-        </label>
-        <div class="chips" role="group" aria-label="Constraint ratios">
-          {#each CONSTRAINT_RATIOS as r (r.id)}
-            <button class="chip" class:on={shaper.constraints.ratios.includes(r.id)} type="button" aria-pressed={shaper.constraints.ratios.includes(r.id)} data-testid="constraint-{r.id}" onclick={() => toggleRatio(r.id)}>{r.label}</button>
-          {/each}
-        </div>
-      {:else if tool === 'selector'}
-        <label class="switch-row">
-          <span class="switch-text"><span class="choice-name">Lock Aspect Ratio While Resizing the Selection</span></span>
-          <input type="checkbox" role="switch" checked={selector.resize_lock_aspectratio} data-testid="selector-lock-aspect" onchange={(e) => setLockAspect((e.currentTarget as HTMLInputElement).checked)} />
-        </label>
-      {:else if tool === 'tools'}
-        {#if tools.style === 'verticalspace'}
-          <div class="sub-label">Vertical-Space Tool Configuration</div>
-          <label class="switch-row">
-            <span class="switch-text"><span class="choice-name">Limit movement to Vertical Page Borders</span></span>
-            <input type="checkbox" role="switch" checked={tools.verticalspace_tool_config.limit_movement_vertical_borders} data-testid="vs-limit-vertical" onchange={(e) => setVerticalLimit('limit_movement_vertical_borders', (e.currentTarget as HTMLInputElement).checked)} />
-          </label>
-          <label class="switch-row">
-            <span class="switch-text"><span class="choice-name">Limit movement to Horizontal Page Borders</span></span>
-            <input type="checkbox" role="switch" checked={tools.verticalspace_tool_config.limit_movement_horizontal_borders} data-testid="vs-limit-horizontal" onchange={(e) => setVerticalLimit('limit_movement_horizontal_borders', (e.currentTarget as HTMLInputElement).checked)} />
-          </label>
-        {/if}
+        <p class="hint">The density is the amount of dots per 10x10 area. It only affects the dots texture.</p>
       {/if}
     </div>
-  {/if}
-
-  <!-- Typewriter: the font popover is always reachable on the right, like the ((font) button in desktop's sidebar -->
-  {#if tool === 'typewriter'}
-    <button
-      class="sb-tool"
-      class:on={pop === 'type'}
-      type="button"
-      aria-label="Font and text format"
-      aria-haspopup="dialog"
-      aria-expanded={pop === 'type'}
-      title="Font and text format"
-      data-testid="settings-typewriter"
-      onclick={() => toggle('type')}
-    >
-      <Icon name="typewriter" size={20} />
-    </button>
-    {#if pop === 'type'}
-      <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-typewriter" role="dialog" aria-label="Font and text format">
-        <div class="pop-head"><h3>Typewriter</h3>
-          <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="tt-font">Font</label>
-          <select id="tt-font" class="input" data-testid="font-select" value={style.font_family} onchange={(e) => setFont((e.currentTarget as HTMLSelectElement).value)}>
-            {#each canvasFonts as f (f)}
-              <option value={f}>{f}</option>
-            {/each}
-          </select>
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="tt-font-text">Or type a font name</label>
-          <input id="tt-font-text" class="input" type="text" autocomplete="off" spellcheck="false" bind:value={fontText} data-testid="font-input" onchange={() => { if (fontText.trim()) setFont(fontText.trim()); }} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fontText.trim()) setFont(fontText.trim()); } }} />
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="tt-size">Font Size (1 to 512)</label>
-          <span class="stepper">
-            <button class="sb-icon" type="button" aria-label="Smaller text" data-testid="font-size-down" onclick={() => setFontSize(style.font_size - 1)}><Icon name="minus" size={16} /></button>
-            <input id="tt-size" class="input input-num" type="text" inputmode="numeric" autocomplete="off" bind:value={sizeText} data-testid="font-size-input" onfocus={() => (sizeFocus = true)} onblur={() => { sizeFocus = false; commitFontSize(); }} onchange={commitFontSize} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitFontSize(); (e.currentTarget as HTMLInputElement).blur(); } }} />
-            <button class="sb-icon" type="button" aria-label="Larger text" data-testid="font-size-up" onclick={() => setFontSize(style.font_size + 1)}><Icon name="plus" size={16} /></button>
-          </span>
-        </div>
-        <div class="preset-row">
-          {#each [12, 24, 32, 48, 72] as s (s)}
-            <button class="chip" class:on={style.font_size === s} type="button" data-testid="font-size-preset-{s}" onclick={() => setFontSize(s)}>{s}</button>
-          {/each}
-        </div>
-        <div class="format-row" role="group" aria-label="Text style">
-          <button class="icon-btn fmt" class:on={style.font_weight >= 600} type="button" aria-label="Bold" aria-pressed={style.font_weight >= 600} title="Bold" data-testid="text-bold" onclick={toggleBold}><Icon name="bold" size={18} /></button>
-          <button class="icon-btn fmt" class:on={style.font_style === 'italic'} type="button" aria-label="Italic" aria-pressed={style.font_style === 'italic'} title="Italic" data-testid="text-italic" onclick={toggleItalic}><Icon name="italic" size={18} /></button>
-          <button class="icon-btn fmt" type="button" aria-label="Underline" title="Underline (applies to the selected text)" data-testid="text-underline" onclick={toggleUnderline}><Icon name="underline" size={18} /></button>
-          <button class="icon-btn fmt" type="button" aria-label="Strikethrough" title="Strikethrough (applies to the selected text)" data-testid="text-strikethrough" onclick={toggleStrike}><Icon name="strikethrough" size={18} /></button>
-          <button class="icon-btn fmt" type="button" aria-label="Reset Text Attributes" title="Reset Text Attributes" data-testid="text-reset" onclick={resetAttributes}><Icon name="clearFormat" size={18} /></button>
-        </div>
-        <div class="format-row" role="radiogroup" aria-label="Text alignment">
-          {#each TEXT_ALIGNMENTS as a (a.id)}
-            <button class="icon-btn fmt" class:on={style.alignment === a.id} type="button" role="radio" aria-checked={style.alignment === a.id} aria-label={a.label} title={a.label} data-testid="align-{a.id}" onclick={() => setAlign(a.id)}>
-              <Icon name={a.id === 'start' ? 'alignLeft' : a.id === 'center' ? 'alignCenter' : a.id === 'end' ? 'alignRight' : 'fill'} size={18} />
-            </button>
-          {/each}
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="text-width">Text Width</label>
-          <input id="text-width" class="input input-num" type="text" inputmode="numeric" autocomplete="off" bind:value={twText} data-testid="text-width-input" onfocus={() => (twFocus = true)} onblur={() => { twFocus = false; commitTextWidth(); }} onchange={commitTextWidth} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTextWidth(); (e.currentTarget as HTMLInputElement).blur(); } }} />
-        </div>
-        <div class="field-row">
-          <span class="field-label">Emoji</span>
-          <button class="btn" type="button" data-testid="emoji-button" title="Opens the emoji picker of your system" onclick={insertEmoji}><Icon name="emoji" size={18} /><span>Emoji…</span></button>
-        </div>
+  {:else if pop === 'config' && tool === 'shaper'}
+    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-config" role="dialog" aria-label="Shape Configuration">
+      <div class="pop-head"><h3>Shape Configuration</h3>
+        <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-    {/if}
+      <div class="sub-label">Shaper Style</div>
+      <div class="choice-col" role="radiogroup" aria-label="Shaper style">
+        <button class="choice" class:on={shaper.style === 'smooth'} type="button" role="radio" aria-checked={shaper.style === 'smooth'} data-testid="shaper-style-smooth" onclick={() => setShaperStyle('smooth')}>
+          <Icon name="pen-shaper-style-smooth" size={22} />
+          <span class="choice-text"><span class="choice-name">Smooth</span></span>
+          <span class="choice-mark">{#if shaper.style === 'smooth'}<Icon name="check" size={16} />{/if}</span>
+        </button>
+        <button class="choice" class:on={shaper.style === 'rough'} type="button" role="radio" aria-checked={shaper.style === 'rough'} data-testid="shaper-style-rough" onclick={() => setShaperStyle('rough')}>
+          <Icon name="pen-shaper-style-rough" size={22} />
+          <span class="choice-text"><span class="choice-name">Rough</span></span>
+          <span class="choice-mark">{#if shaper.style === 'rough'}<Icon name="check" size={16} />{/if}</span>
+        </button>
+      </div>
+      <div class="sub-label">Highlighting</div>
+      <label class="switch-row">
+        <span class="switch-text"><span class="choice-name">Highlight-Mode</span><span class="choice-hint">Fade active color</span></span>
+        <input type="checkbox" role="switch" checked={shaper.highlight_mode} data-testid="highlight-mode" onchange={(e) => setHighlightMode((e.currentTarget as HTMLInputElement).checked)} />
+      </label>
+      <div class="field-row">
+        <label class="field-label" for="highlight-opacity">Highlight-Opacity <span data-testid="highlight-opacity-value">{Math.round(shaper.highlight_opacity * 100)}%</span></label>
+        <input id="highlight-opacity" class="range" type="range" min="0" max="100" step="1" value={Math.round(shaper.highlight_opacity * 100)} data-testid="highlight-opacity" oninput={(e) => setHighlightOpacity(Number((e.currentTarget as HTMLInputElement).value))} />
+      </div>
+      {#if shaper.style === 'smooth'}
+        <div class="sub-label">Smooth Style</div>
+        <div class="chips" role="radiogroup" aria-label="Line cap">
+          {#each LINE_CAPS as cap (cap.id)}
+            <button class="chip" class:on={shaper.smooth_options.line_cap === cap.id} type="button" role="radio" aria-checked={shaper.smooth_options.line_cap === cap.id} data-testid="shaper-cap-{cap.id}" onclick={() => setLineCap(cap.id)}>{cap.label}</button>
+          {/each}
+        </div>
+        <div class="chips" role="radiogroup" aria-label="Line style">
+          {#each LINE_STYLES as st (st.id)}
+            <button class="chip" class:on={shaper.smooth_options.line_style === st.id} type="button" role="radio" aria-checked={shaper.smooth_options.line_style === st.id} data-testid="shaper-line-{st.id}" onclick={() => setLineStyle(st.id)}>{st.label}</button>
+          {/each}
+        </div>
+      {:else}
+        <div class="sub-label">Rough Style</div>
+        <div class="chips" role="radiogroup" aria-label="Fill style">
+          {#each ROUGH_FILLS as f (f.id)}
+            <button class="chip" class:on={shaper.rough_options.fill_style === f.id} type="button" role="radio" aria-checked={shaper.rough_options.fill_style === f.id} data-testid="shaper-fill-{f.id}" onclick={() => setFillStyle(f.id)}>{f.label}</button>
+          {/each}
+        </div>
+        <div class="field-row">
+          <label class="field-label" for="hachure">Hachure Angle <span data-testid="hachure-value">{Math.round(shaper.rough_options.hachure_angle)}°</span></label>
+          <input id="hachure" class="range" type="range" min="-180" max="180" step="2" value={Math.round(shaper.rough_options.hachure_angle)} data-testid="hachure-range" oninput={(e) => setHachure(Number((e.currentTarget as HTMLInputElement).value))} />
+        </div>
+      {/if}
+      <div class="sub-label">Constraints</div>
+      <label class="switch-row">
+        <span class="switch-text"><span class="choice-name">Enabled</span><span class="choice-hint">Hold Ctrl to temporarily enable/disable constraints when this switch is off/on</span></span>
+        <input type="checkbox" role="switch" checked={shaper.constraints.enabled} data-testid="constraints-enabled" onchange={(e) => setConstraints((e.currentTarget as HTMLInputElement).checked)} />
+      </label>
+      <div class="chips" role="group" aria-label="Constraint ratios">
+        {#each CONSTRAINT_RATIOS as r (r.id)}
+          <button class="chip" class:on={shaper.constraints.ratios.includes(r.id)} type="button" aria-pressed={shaper.constraints.ratios.includes(r.id)} data-testid="constraint-{r.id}" onclick={() => toggleRatio(r.id)}>{r.label}</button>
+        {/each}
+      </div>
+    </div>
+  {:else if pop === 'config' && tool === 'tools'}
+    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-config" role="dialog" aria-label="Vertical-Space Tool Configuration">
+      <div class="pop-head"><h3>Vertical-Space Tool Configuration</h3>
+        <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
+      </div>
+      <label class="switch-row">
+        <span class="switch-text"><span class="choice-name">Limit movement to Vertical Page Borders</span><span class="choice-hint">Only select elements that are inside or below the page selected, not ones on the left/right</span></span>
+        <input type="checkbox" role="switch" checked={tools.verticalspace_tool_config.limit_movement_vertical_borders} data-testid="vs-limit-vertical" onchange={(e) => setVerticalLimit('limit_movement_vertical_borders', (e.currentTarget as HTMLInputElement).checked)} />
+      </label>
+      <label class="switch-row">
+        <span class="switch-text"><span class="choice-name">Limit movement to Horizontal Page Borders</span><span class="choice-hint">Only select elements between the current position and the next horizontal border below</span></span>
+        <input type="checkbox" role="switch" checked={tools.verticalspace_tool_config.limit_movement_horizontal_borders} data-testid="vs-limit-horizontal" onchange={(e) => setVerticalLimit('limit_movement_horizontal_borders', (e.currentTarget as HTMLInputElement).checked)} />
+      </label>
+    </div>
+  {:else if pop === 'emoji' && tool === 'typewriter'}
+    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-emoji" role="dialog" aria-label="Emoji">
+      <div class="pop-head"><h3>Emoji</h3>
+        <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
+      </div>
+      <EmojiPicker onPick={(emoji) => { pop = null; onInsertText?.(emoji); }} />
+    </div>
+  {:else if pop === 'type' && tool === 'typewriter'}
+    <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-typewriter" role="dialog" aria-label="Font and text format">
+      <div class="pop-head"><h3>Font</h3>
+        <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
+      </div>
+      <div class="field-row">
+        <label class="field-label" for="tt-font">Font</label>
+        <select id="tt-font" class="input" data-testid="font-select" value={style.font_family} onchange={(e) => setFont((e.currentTarget as HTMLSelectElement).value)}>
+          {#each canvasFonts as f (f)}
+            <option value={f}>{f}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="field-row">
+        <label class="field-label" for="tt-font-text">Or type a font name</label>
+        <input id="tt-font-text" class="input" type="text" autocomplete="off" spellcheck="false" bind:value={fontText} data-testid="font-input" onchange={() => { if (fontText.trim()) setFont(fontText.trim()); }} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fontText.trim()) setFont(fontText.trim()); } }} />
+      </div>
+      <div class="preset-row">
+        {#each [12, 24, 32, 48, 72] as s (s)}
+          <button class="chip" class:on={style.font_size === s} type="button" data-testid="font-size-preset-{s}" onclick={() => setFontSize(s)}>{s}</button>
+        {/each}
+      </div>
+      <div class="field-row">
+        <label class="field-label" for="text-width">Text Width</label>
+        <input id="text-width" class="input input-num" type="text" inputmode="numeric" autocomplete="off" bind:value={twText} data-testid="text-width-input" onfocus={() => (twFocus = true)} onblur={() => { twFocus = false; commitTextWidth(); }} onchange={commitTextWidth} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTextWidth(); (e.currentTarget as HTMLInputElement).blur(); } }} />
+      </div>
+    </div>
   {/if}
 </div>
 
 <style>
-  /* A narrow vertical bar, floating at the left edge below the colour bar. */
-  .settings-bar {
+  /* The anchor sits at the left of the drawing area, below the colour bar and above the
+     bottom tool bar. The bar scrolls inside it; the popovers are positioned against the
+     anchor so the bar's scroll never cuts them off. */
+  .sb-anchor {
     position: absolute;
     top: var(--settings-top, 60px);
+    bottom: 86px;
     left: 10px;
+    width: 52px;
     z-index: var(--z-floating);
+    display: flex;
+    flex-direction: column;
+  }
+  .sb-anchor.flipped { left: auto; right: 10px; }
+  .settings-bar {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
     padding: 6px 5px;
-    width: 52px;
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
     border-radius: 14px;
     background: var(--bar-bg);
     color: var(--text);
@@ -716,9 +891,9 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
     border: 1px solid var(--border-soft);
     backdrop-filter: blur(14px);
   }
-  .settings-bar.flipped { left: auto; right: 10px; }
   .sb-tool {
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     width: 42px;
@@ -731,17 +906,18 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
   }
   .sb-tool:hover { background: var(--hover); }
   .sb-tool.on { background: var(--accent-soft); color: var(--accent-strong); }
-  .sb-tool-static { cursor: default; }
-  .sb-tool-static:hover { background: transparent; }
-  .sb-shape { border: 1px solid var(--border); background: var(--surface); }
+  .sb-tool.sb-danger { color: var(--danger, #c01c28); }
+  .sb-tool.sb-small { width: 34px; height: 30px; min-height: 30px; }
+  .sb-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .sb-pair { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .sb-pair .sb-tool:first-child { height: 38px; }
+  .sb-sep { width: 100%; height: 1px; flex: 0 0 auto; background: var(--border-soft); margin: 2px 0; }
   .sb-width {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
     padding: 2px 0 4px;
-    border-top: 1px solid var(--border-soft);
-    border-bottom: 1px solid var(--border-soft);
     width: 100%;
   }
   .sb-icon {
@@ -758,7 +934,7 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
     cursor: pointer;
   }
   .sb-icon:hover { background: var(--hover); }
-  .sb-width-input {
+  .sb-width-input, .sb-size-input {
     width: 44px;
     height: 28px;
     padding: 0 2px;
@@ -771,8 +947,9 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
     font-variant-numeric: tabular-nums;
     text-align: center;
   }
-  .sb-width-input:hover { border-color: var(--border); }
-  .sb-width-input:focus { border-color: var(--accent); outline: none; background: var(--surface); }
+  .sb-width-input:hover, .sb-size-input:hover { border-color: var(--border); }
+  .sb-width-input:focus, .sb-size-input:focus { border-color: var(--accent); outline: none; background: var(--surface); }
+  .sb-spin { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px 0 4px; }
   .sb-dots { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 2px; }
   .sb-dot {
     display: inline-flex;
@@ -810,7 +987,7 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
     text-align: center;
   }
 
-  /* Popovers next to the bar */
+  /* Popovers, next to the anchor */
   .sb-pop {
     position: absolute;
     top: 0;
@@ -872,14 +1049,9 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
     cursor: pointer;
   }
   .chip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); font-weight: 600; }
-  .format-row { display: flex; flex-wrap: wrap; gap: 4px; }
-  .icon-btn.fmt { min-width: 38px; min-height: 38px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-  .icon-btn.fmt:hover { background: var(--hover); }
-  .icon-btn.fmt.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); }
   .field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .field-label { font-size: 0.8rem; color: var(--text-dim); flex: 1; min-width: 90px; }
   .range { flex: 1; min-width: 80px; accent-color: var(--accent); min-height: 32px; }
-  .stepper { display: inline-flex; align-items: center; gap: 4px; }
   .input-num { width: 74px; text-align: center; }
   .preset-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .hint { margin: 0; font-size: 0.76rem; color: var(--text-dim); }
@@ -940,33 +1112,45 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
   @media (prefers-reduced-motion: reduce) {
     .switch-row input[type='checkbox'], .switch-row input[type='checkbox']::after { transition: none; }
   }
-  /* A phone: the bar folds into a slim horizontal row at the top of the page area. */
+  /* A phone: the bar folds into a slim horizontal row below the colour bar and scrolls sideways. */
   @media (max-width: 560px) {
-    .settings-bar {
-      top: var(--settings-top, 50px);
+    .sb-anchor {
+      top: var(--settings-top, 56px);
       left: 6px;
       right: 6px;
+      bottom: auto;
       width: auto;
+      max-width: none;
+    }
+    .sb-anchor.flipped { left: 6px; right: 6px; }
+    .settings-bar {
       flex-direction: row;
       align-items: center;
-      flex-wrap: wrap;
-      padding: 4px 6px;
+      flex-wrap: nowrap;
       gap: 2px;
+      padding: 4px 6px;
+      max-height: none;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
     }
-    .settings-bar.flipped { left: 6px; right: 6px; }
     .sb-tool { width: 40px; height: 40px; }
-    .sb-width {
+    .sb-tool.sb-small { width: 32px; height: 28px; min-height: 28px; }
+    .sb-group, .sb-pair { flex-direction: row; gap: 2px; }
+    .sb-pair .sb-tool:first-child { height: 40px; }
+    .sb-sep { width: 1px; height: 24px; margin: 0 2px; }
+    .sb-width, .sb-spin {
       flex-direction: row;
-      border: 0;
+      align-items: center;
       padding: 0;
       width: auto;
-      flex: 1 1 auto;
-      min-width: 0;
-      justify-content: space-around;
+      flex: 0 0 auto;
+      gap: 0;
     }
     .sb-dots { flex-direction: row; padding-top: 0; }
     .sb-dot { width: 30px; height: 34px; }
-    .sb-width-input { width: 40px; }
+    .sb-width-input, .sb-size-input { width: 40px; }
     .sb-pop {
       left: 0;
       right: 0;
@@ -979,6 +1163,5 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
   }
   @media (hover: none) and (pointer: coarse) {
     .chip { min-height: 44px; }
-    .icon-btn.fmt { min-width: 44px; min-height: 44px; }
   }
 </style>

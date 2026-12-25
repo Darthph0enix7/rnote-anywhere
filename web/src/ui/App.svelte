@@ -28,8 +28,8 @@
   import { sameColor } from './palette';
   import { errorText, IS_MAC, isTextEntry, keyHint } from './platform';
   import { loadPens, savePens } from './remembered';
-  import { closePanel, initUi, setPalette, setPref, setTheme, stopUi, toast, toggleFocusMode, ui } from './state.svelte';
-  import type { TextFormat } from './textformat';
+  import { initUi, setPalette, setPref, setTheme, stopUi, toast, toggleFocusMode, ui } from './state.svelte';
+  import type { TextFormat, SelectionAction } from './textformat';
   import { printPdf, saveExportedFile, exportBaseName, transferErrorText } from './transfer-ui';
 
   type DialogState =
@@ -283,10 +283,7 @@
       const stage = activeStage();
       if (stage) menu = { kind: 'context', x: stage.left + x, y: stage.top + y };
     });
-    created.onPointerDown(() => {
-      menu = null;
-      if (ui.narrow.v) closePanel();
-    });
+    created.onPointerDown(() => (menu = null));
   }
 
   // Opening and importing
@@ -451,6 +448,17 @@
       case 'align': return editor?.setTextAlignment(change.alignment);
       case 'font_size': return editor?.setTextAttribute({ font_size: change.size });
       case 'font_family': return editor?.setTextAttribute({ font_family: change.family });
+    }
+  }
+
+  /** The action buttons of the selector page's settings bar (desktop: win.selection-* actions). */
+  function selectionAction(action: SelectionAction): void {
+    switch (action) {
+      case 'select_all': return editor?.selectAll();
+      case 'deselect_all': return editor?.deselectAll();
+      case 'invert_color': return editor?.invertSelectionColors();
+      case 'duplicate': return editor?.duplicateSelection();
+      case 'delete': return editor?.deleteSelection();
     }
   }
 
@@ -877,7 +885,7 @@
           onToolBlocked={() => (ui.panel.v = 'tool')}
         />
         {#if ui.panel.v === 'tool' && config}
-          <SettingsBar {config} {tool} {fonts} onChange={setConfig} onTextFormat={formatText} />
+          <SettingsBar {config} {tool} {fonts} onChange={setConfig} onTextFormat={formatText} onInsertText={(text) => editor?.insertText(text)} onSelection={selectionAction} />
         {/if}
       {/if}
 

@@ -51,7 +51,6 @@
         onclick={() => pick(pen.id)}
       >
         <Icon name={pen.icon} size={22} />
-        <span class="tool-name">{pen.label}</span>
       </button>
     {/each}
   </div>
@@ -65,7 +64,7 @@
     disabled={!canUndo}
     onclick={onUndo}
   >
-    <Icon name="undo" size={22} />
+    <Icon name="edit-undo" size={22} />
   </button>
   <button
     class="tool-btn"
@@ -76,7 +75,7 @@
     disabled={!canRedo}
     onclick={onRedo}
   >
-    <Icon name="redo" size={22} />
+    <Icon name="edit-redo" size={22} />
   </button>
 </div>
 
@@ -102,10 +101,8 @@
   .pens { display: flex; align-items: center; gap: 2px; }
   .tool-btn {
     display: inline-flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
     min-width: 46px;
     height: 52px;
     padding: 4px 4px;
@@ -118,9 +115,8 @@
   .tool-btn:hover:not(:disabled) { background: var(--hover); }
   .tool-btn.active { background: var(--accent-soft); color: var(--accent-strong); }
   .tool-btn:disabled { opacity: 0.35; cursor: default; }
-  .tool-name { font-size: 0.64rem; line-height: 1; letter-spacing: 0.01em; }
   .tb-sep { width: 1px; height: 30px; background: var(--border); margin: 0 4px; }
-  @media (max-width: 900px) { .tool-name { display: none; } .tool-btn { min-width: 42px; height: 44px; } }
+  @media (max-width: 900px) { .tool-btn { min-width: 42px; height: 44px; } }
   @media (max-width: 390px) { .tool-btn { min-width: 40px; height: 42px; } .toolbar { padding: 4px 5px; gap: 0; } }
   @media (hover: none) and (pointer: coarse) {
     .tool-btn { min-width: 48px; height: 52px; }

@@ -125,7 +125,7 @@ test.describe('settings bar', () => {
     expect(c['pens_config'].brush_config.solid_options.stroke_width).toBe(7.5);
     await id(page, 'width-plus').click();
     c = await config(page);
-    expect(c['pens_config'].brush_config.solid_options.stroke_width).toBe(8);
+    expect(c['pens_config'].brush_config.solid_options.stroke_width).toBe(7.6);
     await id(page, 'width-minus').click();
     expect((await config(page))['pens_config'].brush_config.solid_options.stroke_width).toBe(7.5);
     await id(page, 'width-preset-0').click();
@@ -204,10 +204,8 @@ test.describe('settings bar', () => {
     expect(c['pens_config'].shaper_config.highlight_opacity).toBe(0.7);
     await closePop(page);
 
-    await openPop(page, 'tool');
-    await id(page, 'shaper-style-rough').click();
-    await closePop(page);
     await openPop(page, 'options');
+    await id(page, 'shaper-style-rough').click();
     for (const fill of ['solid', 'hachure', 'zig_zag', 'zig_zag_line', 'crosshatch', 'dots', 'dashed']) {
       await id(page, `shaper-fill-${fill}`).click();
       c = await config(page);
@@ -220,7 +218,7 @@ test.describe('settings bar', () => {
     await setNumber(page, 'width-value', '3');
     c = await config(page);
     expect(c['pens_config'].shaper_config.rough_options.stroke_width).toBe(3);
-    await openPop(page, 'tool');
+    await openPop(page, 'options');
     await id(page, 'shaper-style-smooth').click();
   });
 
@@ -275,39 +273,49 @@ test.describe('settings bar', () => {
   test('eraser, selector and tools', async ({ page }) => {
     await start(page);
     await useTool(page, 'eraser');
-    await openPop(page, 'tool');
     await id(page, 'eraser-mode-split_colliding_strokes').click();
     expect((await config(page))['pens_config'].eraser_config.style).toBe('split_colliding_strokes');
     await id(page, 'eraser-mode-trash_colliding_strokes').click();
-    await closePop(page);
     await setNumber(page, 'width-value', '25');
     expect((await config(page))['pens_config'].eraser_config.width).toBe(25);
     await id(page, 'width-preset-2').click();
     expect((await config(page))['pens_config'].eraser_config.width).toBe(24);
 
     await useTool(page, 'selector');
-    await openPop(page, 'tool');
     await id(page, 'selector-style-single').click();
     expect((await config(page))['pens_config'].selector_config.style).toBe('single');
     await id(page, 'selector-style-rectangle').click();
-    await closePop(page);
-    await openPop(page, 'options');
-    await id(page, 'selector-lock-aspect').check();
+    await id(page, 'selector-lock-aspect').click();
+    await expect(id(page, 'selector-lock-aspect')).toHaveAttribute('aria-pressed', 'true');
     expect((await config(page))['pens_config'].selector_config.resize_lock_aspectratio).toBe(true);
-    await closePop(page);
 
     await useTool(page, 'tools');
-    await openPop(page, 'tool');
     await id(page, 'toolstyle-laser').click();
     expect((await config(page))['pens_config'].tools_config.style).toBe('laser');
     await id(page, 'toolstyle-verticalspace').click();
-    await closePop(page);
     await openPop(page, 'options');
     await id(page, 'vs-limit-vertical').check();
     await id(page, 'vs-limit-horizontal').check();
     const c = await config(page);
     expect(c['pens_config'].tools_config.verticalspace_tool_config.limit_movement_vertical_borders).toBe(true);
     expect(c['pens_config'].tools_config.verticalspace_tool_config.limit_movement_horizontal_borders).toBe(true);
+  });
+
+  test('the bar stays while drawing, and does not touch the colour bar on phones', async ({ page }) => {
+    for (const width of [800, 560, 390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await start(page);
+      const box = (await stage(page).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 20, { steps: 4 });
+      await page.mouse.up();
+      await expect(id(page, 'settings-bar')).toBeVisible();
+      const bar = (await id(page, 'settings-bar').boundingBox())!;
+      const colors = (await id(page, 'colorbar').boundingBox())!;
+      const apart = bar.y >= colors.y + colors.height + 5 || bar.x + bar.width <= colors.x || bar.x >= colors.x + colors.width;
+      expect(apart, `${width} px: bars overlap or touch`).toBe(true);
+    }
   });
 
   test('a phone folds the bar into a slim row and keeps all nine colours reachable', async ({ page }) => {
@@ -958,13 +966,8 @@ for (const size of SIZES) {
 test.describe('panels with content', () => {
   test('no button or panel without content: typewriter has no style panel, eraser no options panel', async ({ page }) => {
     await start(page);
-    // Typewriter: the tool icon is a label, not a button that opens an empty panel.
     await useTool(page, 'typewriter');
     await expect(id(page, 'settings-tool')).toHaveCount(0);
-    await expect(id(page, 'settings-tool-static')).toBeVisible();
-    await expect(id(page, 'settings-tool-static')).toHaveAttribute('aria-label', 'Typewriter');
-    await id(page, 'settings-tool-static').click();
-    await expect(page.locator('[data-popover]')).toHaveCount(0);
     // Its font popover has content.
     await id(page, 'settings-typewriter').click();
     await expect(id(page, 'settings-pop-typewriter')).toBeVisible();
@@ -974,13 +977,7 @@ test.describe('panels with content', () => {
     await useTool(page, 'eraser');
     await expect(id(page, 'settings-options')).toHaveCount(0);
     await expect(id(page, 'settings-pop-config')).toHaveCount(0);
-    // The eraser style popover still opens and picks the eraser style.
-    await id(page, 'settings-tool').click();
-    await expect(id(page, 'settings-pop-tool')).toBeVisible();
-    await id(page, 'eraser-mode-split_colliding_strokes').click();
-    expect((await config(page))['pens_config'].eraser_config.style).toBe('split_colliding_strokes');
-    await id(page, 'eraser-mode-trash_colliding_strokes').click();
-    await page.keyboard.press('Escape');
+    await expect(id(page, 'settings-tool')).toHaveCount(0);
 
     // Every popover that can be opened has at least one control besides its close button.
     for (const tool of ['brush', 'shaper', 'typewriter', 'eraser', 'selector', 'tools']) {

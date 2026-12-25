@@ -33,3 +33,5 @@ Agreed with Adam. Not implemented yet: flat brush ends, and the fixed order for 
 - The curved brush keeps its final point, which desktop drops.
 - Constraint ties are resolved in a fixed order.
 - An unfinished stroke is dropped when a second finger turns the touch into a gesture. Desktop keeps it.
+- Bold, italic and reset in the typewriter bar also apply to text typed afterwards. On desktop they only change selected text.
+- The emoji picker offers single emoji. Families, skin tones and flags are left out, because the bundled font draws them in parts.
