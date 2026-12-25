@@ -191,3 +191,15 @@ test('the distribution of the dots is used for new strokes', async ({ context })
   const style = (await saved(page)).strokes[0]!['brushstroke'].style;
   expect(style.textured.distribution).toBe('ReverseExponential');
 });
+
+test('Ctrl with B, I and U formats the selected text', async ({ context }) => {
+  const page = await start(context);
+  await id(page, 'tool-typewriter').click();
+  await page.mouse.click(...(await at(page, [-200, 0])));
+  await page.keyboard.type('word');
+  await page.keyboard.press('Control+a');
+  for (const key of ['b', 'i', 'u']) await page.keyboard.press(`Control+${key}`);
+  const { ranged_text_attributes } = (await saved(page)).strokes[0]!['textstroke'].text_style;
+  const kinds = ranged_text_attributes.map((a: Json) => Object.keys(a['attribute'])[0]).sort();
+  expect(kinds).toEqual(['font_style', 'font_weight', 'underline']);
+});

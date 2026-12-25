@@ -142,6 +142,10 @@
           {@const action = shortcutFor(config, row.key)}
           <div class="shortcut-row" data-testid="shortcut-{row.key}">
             <span class="row-name">{row.label}</span>
+            {#if row.key === 'stylus_secondary_button'}
+              <!-- Fixed in web/src/editor/input.ts, see DIVERGENCES.md -->
+              <span class="row-sub">Always moves the page</span>
+            {:else}
             <div class="shortcut-fields">
               <select class="input" aria-label="{row.label}: tool" value={action.change_pen_style.style} data-testid="shortcut-style-{row.key}" onchange={(e) => changeShortcut(row.key, (e.currentTarget as HTMLSelectElement).value, action.change_pen_style.mode)}>
                 {#each PEN_STYLES as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
@@ -150,6 +154,7 @@
                 {#each SHORTCUT_MODES as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
               </select>
             </div>
+            {/if}
           </div>
         {/each}
       </div>

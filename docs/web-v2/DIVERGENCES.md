@@ -35,3 +35,5 @@ Agreed with Adam. Not implemented yet: flat brush ends, and the fixed order for 
 - An unfinished stroke is dropped when a second finger turns the touch into a gesture. Desktop keeps it.
 - Bold, italic and reset in the typewriter bar also apply to text typed afterwards. On desktop they only change selected text.
 - The emoji picker offers single emoji. Families, skin tones and flags are left out, because the bundled font draws them in parts.
+- The second side button of a pen always moves the page, so its shortcut setting has no effect. Desktop switches to the selector by default.
+- Pinch zoom stays available while drawing with a finger is on. Desktop turns it off.

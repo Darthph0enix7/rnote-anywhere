@@ -63,7 +63,7 @@
       [keyHint('Ctrl', ' '), 'Toggle the Tools pen'],
       [keyHint('Ctrl', 'B'), 'Bold text'],
       [keyHint('Ctrl', 'I'), 'Italic text'],
-      [keyHint('Ctrl', 'U'), 'Underline text (the browser keeps Ctrl+U for the page source; use the Typewriter settings)'],
+      [keyHint('Ctrl', 'U'), 'Underline selected text'],
     ] },
   ];
 </script>

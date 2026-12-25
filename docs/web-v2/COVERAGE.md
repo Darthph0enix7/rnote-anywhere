@@ -285,9 +285,9 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | CANVAS-13 | Touch long-press opens the context menu at the touch point | rnote-ui/canvaswrapper.rs:815-833; ui/contextmenu.ui | different (right click opens the note menu; touch long-press uses the editor's own gesture) |  |
 | CANVAS-14 | Touch two-finger long-press fires `TouchTwoFingerLongPress` shortcut (default: toggle Eraser) | rnote-ui/canvaswrapper.rs:457-481; engine/pens/shortcuts.rs:83-89 | done |  |
 | CANVAS-15 | Touch input is rejected for drawing unless `Draw With Touch Input` is on; multi-touch rejected when touch drawing is on | rnote-ui/canvas/input.rs:302-320 | done |  |
-| CANVAS-16 | With touch drawing on, kinetic scrolling and pinch zoom are disabled | rnote-ui/canvaswrapper.rs:296-307 | done |  |
+| CANVAS-16 | With touch drawing on, kinetic scrolling and pinch zoom are disabled | rnote-ui/canvaswrapper.rs:296-307 | different | Pinch zoom stays available while drawing with a finger, so the page can still be moved and zoomed. |
 | CANVAS-17 | Mouse pointer pressure defaults to 0.5; stylus pressure comes from the pointer axis | rnote-ui/canvas/input.rs:408-412; engine/penpath.rs (PRESSURE_DEFAULT) | done |  |
-| CANVAS-18 | Stylus buttons: primary-button press and release map to `StylusPrimaryButton` / `StylusSecondaryButton` shortcuts | rnote-ui/canvas/input.rs:419-430; engine/pens/shortcuts.rs:71-82 | done |  |
+| CANVAS-18 | Stylus buttons: primary-button press and release map to `StylusPrimaryButton` / `StylusSecondaryButton` shortcuts | rnote-ui/canvas/input.rs:419-430; engine/pens/shortcuts.rs:71-82 | different | The first side button uses its shortcut. The second one always moves the page. |
 | CANVAS-19 | Mouse secondary button maps to `MouseSecondaryButton` shortcut | rnote-ui/canvas/input.rs:419-430 | done | Contextmenu on right-click conflicts; desktop uses it for the shortcut. |
 | CANVAS-20 | Pen eraser end (device tool type Eraser) switches to `pen_mode_eraser_style` | rnote-ui/canvas/input.rs:448-455; engine/pens/penmode.rs:49-59 | done |  |
 | CANVAS-21 | Temporary pen-style overrides are per pen mode (Pen / Eraser) and cleared on pen-mode change | engine/pens/penmode.rs:30-60 | done |  |
