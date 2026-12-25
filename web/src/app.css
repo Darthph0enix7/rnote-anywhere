@@ -90,7 +90,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
-  touch-action: none;
+  /* The page itself never scrolls (html and body are fixed), but panels,
+     menus and dialogs scroll by touch; `none` here would block that
+     everywhere. The drawing area sets `touch-action: none` itself. */
+  touch-action: manipulation;
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }

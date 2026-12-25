@@ -73,16 +73,23 @@
     position: fixed;
     inset: 0;
     z-index: var(--z-dialog);
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     padding: 16px;
     background: var(--scrim);
   }
+  /* A flex item with a fixed basis is centred, but a block box that is taller
+     than the backdrop would run off the bottom and its top would be cut off.
+     The dialog therefore never grows past the backdrop and scrolls inside. */
   .dialog {
     display: flex;
     flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
     width: min(520px, 100%);
-    max-height: min(86dvh, 100%);
+    max-height: 100%;
+    overflow: hidden;
     border-radius: 14px;
     background: var(--surface);
     color: var(--text);
@@ -92,6 +99,7 @@
   }
   .dialog-wide { width: min(680px, 100%); }
   .dialog-head {
+    flex: 0 0 auto;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -103,19 +111,29 @@
   .dialog-sub { margin: 3px 0 0; color: var(--text-dim); font-size: 0.86rem; overflow-wrap: anywhere; }
   .dialog-close { min-width: 40px; min-height: 40px; }
   .dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 6px 22px 16px;
     overflow: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 14px;
   }
   .dialog-actions {
+    flex: 0 0 auto;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     padding: 12px 18px 16px;
     border-top: 1px solid var(--border-soft);
+  }
+  @media (max-height: 560px) {
+    .dialog-backdrop { padding: 8px; }
+    .dialog-head { padding: 10px 10px 4px 16px; }
+    .dialog-body { padding: 4px 16px 10px; }
+    .dialog-actions { padding: 8px 12px 10px; }
   }
   @media (max-width: 520px) {
     .dialog-actions { flex-direction: column-reverse; }

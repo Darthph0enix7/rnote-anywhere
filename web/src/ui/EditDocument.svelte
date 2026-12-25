@@ -230,7 +230,10 @@
   .sp-body { padding: 2px 6px 8px; display: flex; flex-direction: column; gap: 2px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 4px 6px; border-radius: 9px; }
   .row:hover { background: var(--hover); }
-  .row-name { font-size: 0.86rem; flex: 1; }
+  /* Labels keep the room they need; a control beside one takes less than half the row. */
+  .row-name { font-size: 0.86rem; flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+  .row > .input, .row > select.input { flex: 0 0 auto; max-width: 42%; min-width: 0; }
+  .row > .input-num { width: 84px; }
   .row input[type='checkbox'] { position: relative; width: 40px; height: 24px; min-width: 40px; appearance: none; -webkit-appearance: none; background: var(--switch-bg); border-radius: 999px; cursor: pointer; flex: 0 0 auto; margin: 0; }
   .row input[type='checkbox']::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
   .row input[type='checkbox']:checked { background: var(--accent); }

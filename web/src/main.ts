@@ -9,7 +9,22 @@ document.addEventListener('contextmenu', (e) => {
 });
 
 // One page app: a touch drag must not scroll or bounce the document itself.
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+// A panel, menu, dialog, tab bar or sidebar that has something to scroll
+// scrolls by touch as usual; everything else stays still.
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    const touch = e.target instanceof Element ? e.target : null;
+    for (let node = touch; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const scrollsY = /auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1;
+      const scrollsX = /auto|scroll/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
+      if ((scrollsY || scrollsX) && style.touchAction !== 'none') return;
+    }
+    e.preventDefault();
+  },
+  { passive: false },
+);
 
 const target = document.getElementById('app');
 if (!target) throw new Error('#app not found');

@@ -53,6 +53,10 @@ export const ui = {
   onDocumentChange: null as ((change: (doc: import('../editor/background').DocumentConfig) => void) => void) | null,
   narrow: cell(false),
   now: cell(Date.now()),
+  /** The desktop's Developer Mode: shows the developer menu entries. Per window, not kept, as on desktop. */
+  developer: cell(false),
+  /** Visual debugging: draw bounds, hitboxes and positions on the page. */
+  visualDebug: cell(false),
 
   modals,
   get modalList(): readonly ModalEntry[] {

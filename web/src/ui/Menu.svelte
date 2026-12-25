@@ -23,7 +23,26 @@
     id: string;
     header: string;
   }
-  export type MenuEntry = MenuItem | MenuSeparator | MenuHeader;
+  /** The desktop's zoom quick controls: Zoom out, a button with the current zoom that resets it, Zoom in. */
+  export interface MenuZoom {
+    id: string;
+    zoom: true;
+    /** The current zoom as a factor, 1 = 100%. */
+    value: number;
+    onOut: () => void;
+    onReset: () => void;
+    onIn: () => void;
+  }
+  /** The desktop's fixed-size quick actions: Remove Page, Add Page, Resize Document to Fit Content. */
+  export interface MenuPages {
+    id: string;
+    pages: true;
+    enabled: boolean;
+    onRemove: () => void;
+    onAdd: () => void;
+    onResize: () => void;
+  }
+  export type MenuEntry = MenuItem | MenuSeparator | MenuHeader | MenuZoom | MenuPages;
 
   interface Props {
     title: string;
@@ -39,20 +58,31 @@
   let el = $state<HTMLDivElement | null>(null);
   let top = $state(y);
   let left = $state(x);
+  let maxHeight = $state<number | null>(null);
 
   $effect(() => {
     const node = el;
     if (!node) return;
-    const rect = node.getBoundingClientRect();
+    const margin = 8;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    // Keep the menu inside the window, opening to the left or upward when needed.
+    // Keep the menu inside the window: to the left when it would pass the
+    // right edge, and never taller than the room above or below its anchor,
+    // so it scrolls inside instead of running off the bottom.
     let l = x;
-    if (l + rect.width > vw - 8) l = Math.max(8, vw - rect.width - 8);
+    if (l + width > vw - margin) l = Math.max(margin, vw - width - margin);
     let t = y;
-    if (t + rect.height > vh - 8) t = Math.max(8, y - rect.height);
+    const below = vh - margin - y;
+    const above = Math.max(0, y - margin);
+    let room = below;
+    if (below < 200 && above > below) {
+      // Not enough room below the anchor: open upward, with its bottom at the anchor.
+      room = above;
+      t = y - room;
+    }
     left = l;
-    top = t;
+    top = Math.max(margin, t);
+    maxHeight = Math.max(120, Math.min(room, vh - 2 * margin));
     const first = node.querySelector<HTMLElement>('button:not(:disabled)');
     first?.focus({ preventScroll: true });
   });
@@ -84,7 +114,7 @@
   tabindex="-1"
   data-popover
   data-testid={testId}
-  style="left: {left}px; top: {top}px; width: {width}px"
+  style="left: {left}px; top: {top}px; width: {width}px;{maxHeight === null ? '' : ` max-height: ${maxHeight}px;`}"
   onkeydown={onKeyDown}
 >
   {#each entries as entry (entry.id)}
@@ -92,6 +122,34 @@
       <div class="menu-sep" role="separator"></div>
     {:else if 'header' in entry}
       <div class="menu-head">{entry.header}</div>
+    {:else if 'zoom' in entry}
+      <div class="menu-quick" role="group" aria-label="Zoom">
+        <div class="quick-zoom" role="group" aria-label="Zoom controls">
+          <button class="quick-btn" type="button" aria-label="Zoom out" title="Zoom out" data-testid="cm-zoom-out" onclick={() => { onClose(); entry.onOut(); }}>
+            <Icon name="minus" size={16} />
+          </button>
+          <button class="quick-btn quick-zoom-reset" type="button" aria-label="Reset Zoom" title="Reset Zoom" data-testid="cm-zoom-reset" onclick={() => { onClose(); entry.onReset(); }}>
+            {Math.round(100 * entry.value)}%
+          </button>
+          <button class="quick-btn" type="button" aria-label="Zoom in" title="Zoom in" data-testid="cm-zoom-in" onclick={() => { onClose(); entry.onIn(); }}>
+            <Icon name="plus" size={16} />
+          </button>
+        </div>
+      </div>
+    {:else if 'pages' in entry}
+      <div class="menu-quick" role="group" aria-label="Document pages">
+        <div class="quick-pages" role="group" aria-label="Page actions">
+          <button class="quick-btn" type="button" aria-label="Remove Page" title="Remove Page" data-testid="cm-remove-page" disabled={!entry.enabled} onclick={() => { onClose(); entry.onRemove(); }}>
+            <Icon name="page" size={16} /><span class="quick-label">−</span>
+          </button>
+          <button class="quick-btn" type="button" aria-label="Add Page" title="Add Page" data-testid="cm-add-page" disabled={!entry.enabled} onclick={() => { onClose(); entry.onAdd(); }}>
+            <Icon name="page" size={16} /><span class="quick-label">+</span>
+          </button>
+          <button class="quick-btn quick-fit" type="button" aria-label="Resize Document to Fit Content" title="Resize Document to Fit Content. Available in Fixed-Size Document Layout." data-testid="cm-resize-fit" disabled={!entry.enabled} onclick={() => { onClose(); entry.onResize(); }}>
+            <Icon name="expand" size={16} /><span class="quick-label">Fit</span>
+          </button>
+        </div>
+      </div>
     {:else}
       <button
         class="menu-item"
@@ -118,6 +176,8 @@
     z-index: var(--z-menu);
     max-height: min(80dvh, 100%);
     overflow: auto;
+    overscroll-behavior: contain;
+    max-width: calc(100vw - 16px);
     padding: 6px;
     border-radius: 14px;
     background: var(--surface);
@@ -154,5 +214,29 @@
   .mi-check { color: var(--accent-strong); display: inline-flex; }
   .mi-hint { color: var(--text-dim); font-size: 0.76rem; white-space: nowrap; }
   .menu-sep { height: 1px; background: var(--border-soft); margin: 5px 8px; }
-  @media (hover: none) and (pointer: coarse) { .menu-item { min-height: 46px; } }
+  /* Zoom and page quick controls, laid out like the desktop's canvas menu box: full-width rows of buttons. */
+  .menu-quick { padding: 3px 2px; }
+  .quick-zoom, .quick-pages { display: flex; align-items: stretch; gap: 6px; }
+  .quick-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 38px;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.84rem;
+    cursor: pointer;
+  }
+  .quick-btn:hover:not(:disabled), .quick-btn:focus-visible { background: var(--hover); }
+  .quick-btn:disabled { opacity: 0.4; cursor: default; }
+  .quick-zoom-reset { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; flex: 0 0 auto; }
+  .quick-label { font-size: 0.78rem; }
+  @media (hover: none) and (pointer: coarse) { .menu-item { min-height: 46px; } .quick-btn { min-height: 44px; } }
 </style>

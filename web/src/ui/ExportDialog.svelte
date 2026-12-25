@@ -4,6 +4,8 @@
   // cancelled; several files are downloaded one after the other; things that
   // could not be exported are shown in plain words.
   import Dialog from './Dialog.svelte';
+  import PreviewPane from './PreviewPane.svelte';
+  import { onDestroy, onMount } from 'svelte';
   import {
     DOC_EXPORT_DEFAULTS, DOC_PAGES_EXPORT_DEFAULTS, SELECTION_EXPORT_DEFAULTS,
     TransferError, type Transfer, type ExportResult, type DocExportPrefs, type DocPagesExportPrefs, type SelectionExportPrefs,
@@ -38,6 +40,80 @@
   let problems = $state<string[]>([]);
   let controller: AbortController | null = null;
 
+  // The live preview. It is made in the transfer worker, so a large document
+  // does not block the dialog; only the page that is shown is turned into a
+  // picture. A change of an option waits a moment, and an outdated preview is
+  // cancelled when the next one starts.
+  /** A short pause before a changed option redraws the preview. */
+  const PREVIEW_PAUSE_MS = 250;
+  let previewUrls = $state<string[]>([]);
+  let previewPage = $state(0);
+  let previewBusy = $state(false);
+  let previewError = $state<string | null>(null);
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let previewAbort: AbortController | null = null;
+  let previewSerial = 0;
+  const previewCount = $derived(previewUrls.length);
+
+  function revokePreviews(urls: string[]): void {
+    for (const url of urls) {
+      try { URL.revokeObjectURL(url); } catch { /* already gone */ }
+    }
+  }
+
+  async function runPreview(): Promise<void> {
+    if (!transfer) { previewError = 'Exporting is not available in this version yet.'; return; }
+    previewAbort?.abort();
+    const abort = new AbortController();
+    previewAbort = abort;
+    const serial = ++previewSerial;
+    previewBusy = true;
+    try {
+      let result: ExportResult;
+      if (which === 'selection') {
+        const prefs: SelectionExportPrefs = {
+          with_background: withBackground, with_pattern: withPattern, optimize_printing: optimizePrinting,
+          export_format: 'svg', bitmap_scalefactor: 1, jpg_quality: 85, margin,
+        };
+        result = await transfer.exportSelection(prefs);
+      } else {
+        // The preview is always drawn as SVG: it is the page as the options make
+        // it look, and it stays sharp at preview size for any export format.
+        const prefs: DocPagesExportPrefs = {
+          with_background: withBackground, with_pattern: withPattern, optimize_printing: optimizePrinting,
+          export_format: 'svg', page_order: pageOrder, bitmap_scalefactor: 1, jpg_quality: 85,
+        };
+        result = await transfer.exportPages(prefs, { signal: abort.signal });
+      }
+      if (serial !== previewSerial || abort.signal.aborted) return;
+      const old = previewUrls;
+      previewUrls = result.files.map((file) => URL.createObjectURL(new Blob([file.bytes as unknown as BlobPart], { type: 'image/svg+xml' })));
+      revokePreviews(old);
+      previewError = null;
+      if (previewPage >= previewUrls.length) previewPage = Math.max(0, previewUrls.length - 1);
+    } catch (e) {
+      if (abort.signal.aborted || serial !== previewSerial) return;
+      previewError = transferErrorText(e);
+    } finally {
+      if (serial === previewSerial) previewBusy = false;
+    }
+  }
+
+  /** A changed option: wait a moment before drawing again, so several changes make one preview. */
+  function schedulePreview(): void {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => void runPreview(), PREVIEW_PAUSE_MS);
+  }
+
+  onDestroy(() => {
+    clearTimeout(previewTimer);
+    previewAbort?.abort();
+    revokePreviews(previewUrls);
+  });
+
+  // The first preview is drawn as soon as the dialog opens.
+  onMount(() => { void runPreview(); });
+
   const formats = $derived(which === 'document' ? ['svg', 'pdf', 'xopp'] : ['svg', 'png', 'jpeg']);
   const bitmap = $derived(format === 'png' || format === 'jpeg');
   const jpeg = $derived(format === 'jpeg');
@@ -48,12 +124,14 @@
     finished = false;
     error = null;
     problems = [];
+    schedulePreview();
   }
 
   function touch(): void {
     finished = false;
     error = null;
     problems = [];
+    schedulePreview();
   }
 
   function readNumber(value: string, fallback: number, min: number, max: number, round: boolean): number {
@@ -137,6 +215,14 @@
   {#if !transfer}
     <p class="notice" data-testid="export-unavailable">Exporting is not available in this version yet.</p>
   {/if}
+  <PreviewPane
+    page={previewCount > 0 ? previewPage + 1 : 1}
+    count={previewCount}
+    src={previewUrls[previewPage] ?? null}
+    busy={previewBusy}
+    error={previewError}
+    onPage={(n) => { previewPage = Math.min(Math.max(n - 1, 0), Math.max(0, previewCount - 1)); }}
+  />
   {#if which === 'pages'}
     <div class="field-row">
       <label class="field-label" for="export-stem">Export Files Stem Name</label>

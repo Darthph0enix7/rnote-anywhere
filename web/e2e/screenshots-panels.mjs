@@ -55,14 +55,16 @@ for (const size of SIZES) {
     await page.waitForTimeout(200);
     await shot('main');
 
-    // Each tool and its popovers.
+    // Each tool and its popovers. A tool without a style popover (the typewriter) has no such button.
     for (const tool of ['brush', 'shaper', 'typewriter', 'eraser', 'selector', 'tools']) {
       await id(`tool-${tool}`).click();
       await page.waitForTimeout(150);
-      await id('settings-tool').click();
-      await page.waitForTimeout(150);
-      await shot(`tool-${tool}-style`);
-      await page.keyboard.press('Escape');
+      if (await id('settings-tool').count()) {
+        await id('settings-tool').click();
+        await page.waitForTimeout(150);
+        await shot(`tool-${tool}-style`);
+        await page.keyboard.press('Escape');
+      }
       if (tool === 'shaper') {
         await id('settings-shape').click();
         await page.waitForTimeout(150);
@@ -124,13 +126,32 @@ for (const size of SIZES) {
     await page.waitForTimeout(150);
     await shot('menu-canvas');
     await page.keyboard.press('Escape');
-    for (const [menu, name, extra] of [['menu-export-doc', 'dialog-export-document', null], ['menu-export-pages', 'dialog-export-pages', null]]) {
+    // Developer Mode on: the Developer Menu appears in the app menu.
+    await id('app-menu-toggle').click();
+    await page.waitForTimeout(150);
+    await id('menu-developer-mode').click();
+    await id('app-menu-toggle').click();
+    await page.waitForTimeout(150);
+    await shot('menu-app-developer');
+    await page.keyboard.press('Escape');
+    await id('app-menu-toggle').click();
+    await page.waitForTimeout(150);
+    await id('menu-developer-mode').click();
+    await page.keyboard.press('Escape');
+    for (const [menu, name] of [['menu-export-doc', 'dialog-export-document'], ['menu-export-pages', 'dialog-export-pages']]) {
       await id('app-menu-toggle').click();
       await id(menu).click();
-      await page.waitForTimeout(250);
+      // The preview is drawn in a worker; give it a moment to appear.
+      await id('export-preview-image').waitFor({ timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(400);
       await shot(name);
       await page.keyboard.press('Escape');
     }
+    // The overview of the open notes, with its pictures (Ctrl+Shift+O works at every size).
+    await page.keyboard.press('Control+Shift+O');
+    await page.waitForTimeout(500);
+    await shot('overview');
+    await page.keyboard.press('Escape');
     await id('app-menu-toggle').click();
     await id('menu-shortcuts').click();
     await page.waitForTimeout(200);

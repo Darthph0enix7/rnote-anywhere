@@ -30,7 +30,7 @@
   import { loadPens, savePens } from './remembered';
   import { closePanel, initUi, setPalette, setPref, setTheme, stopUi, toast, toggleFocusMode, ui } from './state.svelte';
   import type { TextFormat } from './textformat';
-  import { printPdf, transferErrorText } from './transfer-ui';
+  import { printPdf, saveExportedFile, exportBaseName, transferErrorText } from './transfer-ui';
 
   type DialogState =
     | { kind: 'shortcuts' | 'about' }
@@ -55,6 +55,8 @@
   let dialog = $state.raw<DialogState | null>(null);
   let menu = $state.raw<{ kind: 'canvas' | 'app' | 'tab' | 'context'; x: number; y: number; id?: number } | null>(null);
   let overviewOpen = $state(false);
+  /** Small pictures of the notes for the overview, taken when it opens. */
+  let overviewThumbs = $state.raw(new Map<number, HTMLCanvasElement>());
   let busy = $state('');
   let dropping = $state(false);
   let fonts = $state.raw<string[]>([]);
@@ -106,6 +108,34 @@
       editor?.setTouchDrawing(touchDrawing);
       editor?.setView({ blockPinchZoom, inertia: inertialScrolling, respectBorders });
     }
+  });
+
+  // Visual debugging is a property of every open note, as on desktop; turning
+  // Developer Mode off turns it off as well.
+  $effect(() => {
+    const on = ui.developer.v && ui.visualDebug.v;
+    void notes.list.length;
+    for (const { editor } of notes.list) {
+      if (editor && editor.visualDebug !== on) editor.visualDebug = on;
+    }
+  });
+
+  // The overview shows a small picture of every note. The pictures are taken
+  // when the overview opens, and again only if the list of notes changes while
+  // it is open (a note closed or added), not on every state update.
+  $effect(() => {
+    if (!overviewOpen) return;
+    void notes.list.length;
+    const pictures = new Map<number, HTMLCanvasElement>();
+    for (const n of notes.list) {
+      if (!n.editor || n.kind === 'empty') continue;
+      try {
+        pictures.set(n.id, n.editor.thumbnail(320, 240));
+      } catch {
+        // A note that is being closed has nothing to show.
+      }
+    }
+    overviewThumbs = pictures;
   });
 
   $effect(() => {
@@ -494,13 +524,27 @@
         { id: 'cm-sounds', label: 'Pen Sounds', checked: config?.pen_sounds, run: () => changeConfig((c) => (c.pen_sounds = !c.pen_sounds)) },
         { id: 'cm-pinch', label: 'Block Pinch to Zoom', checked: ui.prefs.v.blockPinchZoom, run: () => setPref('blockPinchZoom', !ui.prefs.v.blockPinchZoom) },
         { id: 'sep-canvas', separator: true },
+        { id: 'cm-zoom', zoom: true, value: note?.state?.zoom ?? 1, onOut: () => zoomBy(1 / 1.1), onReset: () => editor?.zoomTo(1), onIn: () => zoomBy(1.1) },
+        { id: 'cm-pages', pages: true, enabled: fixedSize, onRemove: () => editor?.removePage(), onAdd: () => editor?.addPage(), onResize: () => editor?.resizeToFitContent() },
         { id: 'cm-fit', label: 'Zoom to Page Width', icon: 'zoom', run: () => editor?.zoomToPageWidth() },
         { id: 'cm-origin', label: 'Return to Origin Page', icon: 'up', run: () => editor?.returnToOrigin() },
         { id: 'cm-clear', label: 'Clear Document', icon: 'trash', danger: true, run: clearDocument },
       ];
     }
     const { theme } = ui.prefs.v;
+    const developer = ui.developer.v;
+    const developerEntries: MenuEntry[] = developer
+      ? [
+          { id: 'header-developer', header: 'Developer Menu' },
+          { id: 'menu-visual-debug', label: 'Visual Debugging', icon: 'eye', checked: ui.visualDebug.v, hint: keyHint('Ctrl', 'Shift', 'V'), run: toggleVisualDebug },
+          { id: 'menu-export-state', label: 'Export Engine State', icon: 'download', run: () => exportEngineState() },
+          { id: 'menu-export-config', label: 'Export Engine Config', icon: 'download', run: () => exportEngineConfig() },
+          { id: 'sep-developer', separator: true },
+        ]
+      : [];
     return [
+      ...developerEntries,
+      { id: 'menu-developer-mode', label: 'Developer Mode', checked: developer, run: toggleDeveloperMode },
       { id: 'menu-new-window', label: 'New Window', icon: 'window', run: () => void window.open(location.href, '_blank') },
       { id: 'menu-new', label: 'New Note', icon: 'new', run: () => void notes.add() },
       { id: 'menu-open', label: 'Open…', icon: 'open', hint: keyHint('Ctrl', 'O'), run: () => void chooseFile() },
@@ -518,6 +562,7 @@
       { id: 'menu-settings', label: 'Settings', icon: 'gear', run: openSettings },
       { id: 'menu-fullscreen', label: 'Fullscreen', hint: 'F11', run: toggleFullscreen },
       { id: 'menu-shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', hint: keyHint('Ctrl', '?'), run: () => (dialog = { kind: 'shortcuts' }) },
+      { id: 'menu-donate', label: 'Donate 💝', icon: 'heart', run: donate },
       { id: 'menu-about', label: 'About Rnote', icon: 'info', run: () => (dialog = { kind: 'about' }) },
       { id: 'header-appearance', header: 'Appearance' },
       { id: 'menu-theme-system', label: 'Follow the system', checked: theme === 'system', run: () => setTheme('system') },
@@ -528,6 +573,50 @@
 
   function toggleSnap(): void {
     changeConfig((c) => (c.snap_positions = !c.snap_positions));
+  }
+
+  // Developer tools (desktop: appwindow menus and actions.rs:263-303)
+
+  function donate(): void {
+    // The address is the desktop's APP_DONATE_URL (meson.build:31).
+    window.open('https://rnote.flxzt.net/donate/', '_blank', 'noopener,noreferrer');
+  }
+
+  function toggleDeveloperMode(): void {
+    ui.developer.v = !ui.developer.v;
+    // Turning Developer Mode off turns visual debugging off as well, as on desktop (appwindow/imp.rs:314).
+    if (!ui.developer.v) ui.visualDebug.v = false;
+  }
+
+  function toggleVisualDebug(): void {
+    if (!ui.developer.v) return;
+    ui.visualDebug.v = !ui.visualDebug.v;
+  }
+
+  /** The file stem desktop uses for the debug exports: the note's name and a suffix. */
+  function debugExportName(suffix: string): string {
+    return exportBaseName(note?.title ?? 'New Document') + suffix;
+  }
+
+  function exportEngineState(): void {
+    if (!note) return;
+    const state = {
+      engine_config: note.config,
+      document: note.editor?.documentConfig ?? null,
+      camera: { zoom: note.state?.zoom ?? 1 },
+      penholder: { style: note.state?.tool ?? null },
+      editor_state: note.state,
+    };
+    const text = JSON.stringify(state, null, 2);
+    saveExportedFile({ bytes: new TextEncoder().encode(text), mimeType: 'application/json', extension: 'json' }, debugExportName(' - engine state.json'));
+  }
+
+  function exportEngineConfig(): void {
+    if (!note) return;
+    const config = note.config ?? note.editor?.config ?? null;
+    if (!config) return;
+    const text = JSON.stringify(config, null, 2);
+    saveExportedFile({ bytes: new TextEncoder().encode(text), mimeType: 'application/json', extension: 'json' }, debugExportName(' - engine config.json'));
   }
 
   function saveAs(): void {
@@ -552,6 +641,9 @@
       if (key === 'p') return (toggleSnap(), true);
       if (key === 'a' && fixedSize) return (editor?.addPage(), true);
       if (key === 'r' && fixedSize) return (editor?.removePage(), true);
+      // Visual debugging, like desktop's devel shortcut (actions.rs:1148-1149). Browsers use
+      // Ctrl+Shift+V to paste as plain text, so it only takes the key in Developer Mode.
+      if (key === 'v' && ui.developer.v) return (toggleVisualDebug(), true);
     } else {
       if (key === 'z') return (editor?.undo(), true);
       if (key === 'y') return (editor?.redo(), true);
@@ -759,6 +851,10 @@
       onClose={(id) => void closeNote(id)}
       onMenu={(id, anchor) => openMenu('tab', anchor, id)}
       onNewTab={() => void notes.add()}
+      onDragMove={(id, to) => {
+        const from = notes.list.findIndex((n) => n.id === id);
+        if (from >= 0) notes.move(id, to - from);
+      }}
     />
   {:else}
     <button class="btn focus-exit" type="button" data-testid="focus-exit" onclick={toggleFocusMode}>Show bars</button>
@@ -806,6 +902,7 @@
         <Overview
           tabs={notes.list}
           activeId={notes.activeId}
+          thumbs={overviewThumbs}
           onSelect={(id) => { notes.activate(id); overviewOpen = false; }}
           onClose={(id) => void closeNote(id)}
           onNewTab={() => { notes.add(); overviewOpen = false; }}

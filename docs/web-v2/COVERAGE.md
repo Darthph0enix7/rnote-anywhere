@@ -31,8 +31,8 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | HDR-13 | App menu button (hidden when the sidebar is expanded and visible) | ui/mainheader.ui:92-96; rnote-ui/appwindow/imp.rs:521-530 | done |  |
 | HDR-14 | Canvas menu button | ui/mainheader.ui:88-90 | done |  |
 | HDR-15 | App menu: `Color Scheme` (`Use System Colors` / `Use Light Colors` / `Use Dark Colors`) | ui/appmenu.ui:22-40 | done |  |
-| HDR-16 | App menu: `Developer Menu` (`Visual Debugging`, `Export Engine State`, `Export Engine Config`), hidden unless developer mode | ui/appmenu.ui:41-59; rnote-ui/appwindow/actions.rs:265 | missing (developer menu not built) | JSON downloads; visual debugging is a render overlay. |
-| HDR-17 | App menu: `Developer Mode` toggle | ui/appmenu.ui:60-64; rnote-ui/appwindow/imp.rs:300-313 | missing (developer menu not built) |  |
+| HDR-16 | App menu: `Developer Menu` (`Visual Debugging`, `Export Engine State`, `Export Engine Config`), hidden unless developer mode | ui/appmenu.ui:41-59; rnote-ui/appwindow/actions.rs:265 | done | Shown under the `Developer Menu` header while Developer Mode is on (App.svelte): `Visual Debugging` toggles editor.visualDebug, the other two download JSON files. Verified in web run. |
+| HDR-17 | App menu: `Developer Mode` toggle | ui/appmenu.ui:60-64; rnote-ui/appwindow/imp.rs:300-313 | done | Toggle in the app menu, off at every page load as on desktop; turning it off turns Visual Debugging off (imp.rs:314). Verified in web run. |
 | HDR-18 | App menu: `New Window` | ui/appmenu.ui:65-68; rnote-ui/app/actions.rs:52-57 | done | Multi-window: in a browser a second tab/window with its own document. |
 | HDR-19 | App menu: `New`, `Open`, `Save`, `Save As` | ui/appmenu.ui:70-87 | done |  |
 | HDR-20 | App menu: `Print` | ui/appmenu.ui:88-91 | done | Desktop GTK print dialog; web: window.print() or PDF export. |
@@ -41,13 +41,13 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | HDR-23 | App menu: `Export…` submenu: `Export Document`, `Export Document Pages`, `Export Selection` | ui/appmenu.ui:112-126 | done |  |
 | HDR-24 | App menu: `Settings` opens the sidebar on the Settings page | ui/appmenu.ui:128-132; rnote-ui/appwindow/actions.rs:180-190 | done |  |
 | HDR-25 | App menu: `Keyboard Shortcuts` | ui/appmenu.ui:133-136 | done |  |
-| HDR-26 | App menu: `Donate 💝` | ui/appmenu.ui:137-140 | missing (no donate link in the web app) | Open URL in a new tab. |
+| HDR-26 | App menu: `Donate 💝` | ui/appmenu.ui:137-140 | done | Opens `https://rnote.flxzt.net/donate/` (APP_DONATE_URL, meson.build:31) in a new tab. Verified in web run (new tab URL). |
 | HDR-27 | App menu: `About Rnote` | ui/appmenu.ui:141-144 | done |  |
-| HDR-28 | App-menu header: `Sidebar on the Left Side` / `Sidebar on the Right Side` toggles | ui/appmenu.ui:159-186 | done |  |
+| HDR-28 | App-menu header: `Sidebar on the Left Side` / `Sidebar on the Right Side` toggles | ui/appmenu.ui:159-186 | different (no left/right sidebar toggles in the app menu; the Settings page `Left-Handed Layout` switch moves the sidebar and bars instead) | Spot-checked in the web run 2026-12-25: the app menu has 22 entries and none of them is a sidebar side toggle. |
 | HDR-29 | App-menu header: `Toggle Fullscreen` button | ui/appmenu.ui:189-194 | done | Fullscreen API requires a user gesture. |
-| HDR-30 | Canvas quick controls: `Zoom out`, zoom-reset button labelled with current zoom `{:.0}%`, `Zoom in` | ui/canvasmenu.ui:82-107; rnote-ui/canvasmenu.rs:104-108 | missing (zoom in/out/reset are keyboard Ctrl+0/+/- and gestures; the canvas menu has no zoom controls) | Verified in web run: the separate zoom row was removed; App.svelte canvas menu has no zoom buttons. |
+| HDR-30 | Canvas quick controls: `Zoom out`, zoom-reset button labelled with current zoom `{:.0}%`, `Zoom in` | ui/canvasmenu.ui:82-107; rnote-ui/canvasmenu.rs:104-108 | done | Row in the canvas menu (Menu.svelte `zoom` entry, App.svelte): `Zoom out`, the `{:.0}%` reset button, `Zoom in`. Verified in web run at four sizes: 100% -> 110% -> 121% -> 110% -> 100%. |
 | HDR-31 | Canvas quick controls: `Zoom to Page Width` | ui/canvasmenu.ui:110-115 | done | Zoom to Page Width is in the canvas menu (App.svelte). |
-| HDR-32 | Canvas quick controls: `Remove Page`, `Add Page`, `Resize Document to Fit Content` (fixed-size layout only; box insensitive otherwise) | ui/canvasmenu.ui:120-152; rnote-ui/settingspanel/mod.rs:931-935 | missing (add/remove page are Ctrl+Shift+A/R only; resize to fit and the canvas-menu buttons are not built) | Verified in web run. |
+| HDR-32 | Canvas quick controls: `Remove Page`, `Add Page`, `Resize Document to Fit Content` (fixed-size layout only; box insensitive otherwise) | ui/canvasmenu.ui:120-152; rnote-ui/settingspanel/mod.rs:931-935 | done | Row in the canvas menu; disabled unless the layout is `fixed_size` (the engine's default layout is `infinite`). Verified in web run: enabled in fixed-size, disabled in semi-infinite. Add Page marks the note modified, Remove Page records for undo. The effect of Resize to Fit Content on the document height is not readable from the interface (see the report). |
 | HDR-33 | Canvas menu: `Snap Positions` toggle | ui/canvasmenu.ui:22-27 | done |  |
 | HDR-34 | Canvas menu: `Respect Borders When Pasting` toggle | ui/canvasmenu.ui:28-32 | done |  |
 | HDR-35 | Canvas menu: `Pen Sounds` toggle | ui/canvasmenu.ui:33-37 | done |  |
@@ -55,7 +55,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | HDR-37 | Canvas menu: `Block Pinch to Zoom` toggle | ui/canvasmenu.ui:43-47 | done |  |
 | HDR-38 | Canvas menu: `Return to Origin Page` | ui/canvasmenu.ui:50-53 | done |  |
 | HDR-39 | Canvas menu: `Clear Document` | ui/canvasmenu.ui:54-57 | done |  |
-| HDR-40 | Menu popovers are 200 px (app) and 300 px (canvas) wide; 3 px margins and 6 px spacing (visual) | ui/appmenu.ui:14,153-157; ui/canvasmenu.ui:14,66-70 | done | Cosmetic. |
+| HDR-40 | Menu popovers are 200 px (app) and 300 px (canvas) wide; 3 px margins and 6 px spacing (visual) | ui/appmenu.ui:14,153-157; ui/canvasmenu.ui:14,66-70 | different (app menu 300 px as the canvas menu, padding 6 px, gap 1 px) | Spot-checked in the web run 2026-12-25: measured app menu 300 px, canvas menu 300 px, menu padding 6px. Cosmetic. |
 | HDR-41 | The sidebar has its own header with an app-menu button and a directional close button when collapsed | ui/sidebar.ui:10-39; rnote-ui/appwindow/imp.rs:512-560 | done |  |
 
 ## Tabs and overview
@@ -68,9 +68,9 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | TAB-04 | Close-tab request checks unsaved changes before closing | rnote-ui/overlays.rs:268-296 | done |  |
 | TAB-05 | Per-tab context menu: `Move Left`, `Move Right`, `Close` (disabled at the ends) | ui/overlays.ui:95-112; rnote-ui/overlays.rs:300-335 | done |  |
 | TAB-06 | Inactive tabs are deactivated and stop rendering | rnote-ui/overlays.rs:240-266; rnote-ui/appwindow/mod.rs:478-501 | done | Keep only the active document's raster tiles alive. |
-| TAB-07 | Changing content invalidates the cached tab thumbnail | rnote-ui/canvas/mod.rs:1566-1581 | different (the overview shows a card per note, not a rendered thumbnail) |  |
-| TAB-08 | Tab overview (`View Open Tabs`, `Ctrl+Shift+O`) with thumbnails; `+` creates a tab | ui/appwindow.ui:14-16; rnote-ui/appwindow/imp.rs:459-467; actions.rs:253-261 | different (the overview shows a card per note, not a rendered thumbnail) |  |
-| TAB-09 | Tabs reorder by drag (GTK TabView built-in) | ui/overlays.ui:90-94 | missing (tabs move with the per-tab Move Left / Move Right menu) | Needs its own tab-strip implementation. |
+| TAB-07 | Changing content invalidates the cached tab thumbnail | rnote-ui/canvas/mod.rs:1566-1581 | done | The overview takes a fresh picture of every note with content each time it opens (editor.thumbnail), so changed content is always shown. Verified in web run. |
+| TAB-08 | Tab overview (`View Open Tabs`, `Ctrl+Shift+O`) with thumbnails; `+` creates a tab | ui/appwindow.ui:14-16; rnote-ui/appwindow/imp.rs:459-467; actions.rs:253-261 | done | Overview shows a small picture of each note with content (editor.thumbnail, 320x240 max, drawn when the overview opens), the icon for an empty note, and a + card. Verified in web run. |
+| TAB-09 | Tabs reorder by drag (GTK TabView built-in) | ui/overlays.ui:90-94 | done | TabBar drag reorder with mouse, pen and touch (a finger rests 380 ms, a quicker swipe scrolls the bar); accent insertion mark in the gap; a tap still selects; Move Left / Move Right / Close stay in the tab menu. Verified in web run (real mouse, CDP pen and touch input). |
 | TAB-10 | Each tab keeps its own zoom/pan/viewport | rnote-ui/overlays.rs:240-266 | done |  |
 
 ## Colour bar and colour picker
@@ -102,7 +102,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | PEN-08 | `Undo` button; insensitive when nothing to undo | ui/penpicker.ui:92-101; rnote-ui/appwindow/mod.rs:724-727 | done |  |
 | PEN-09 | `Redo` button; insensitive when nothing to redo | ui/penpicker.ui:103-112; rnote-ui/appwindow/mod.rs:728-731 | done |  |
 | PEN-10 | Pen picker separated from undo/redo by a 1 px separator | ui/penpicker.ui:82-84 | done | Cosmetic. |
-| PEN-11 | Pen picker is 350 px wide, centred at the bottom (`overlay_toolbar`) | ui/penpicker.ui:13; ui/overlays.ui:24-37 | done |  |
+| PEN-11 | Pen picker is 350 px wide, centred at the bottom (`overlay_toolbar`) | ui/penpicker.ui:13; ui/overlays.ui:24-37 | different (centred at the bottom of the drawing area, 432 px wide) | Spot-checked in the web run 2026-12-25: measured 432 px at x 594..1026 in a 1280 window with the 340 px sidebar (centred in the drawing area, which is 340..1280). Cosmetic. |
 | PEN-12 | Active pen toggle reflects the engine's `current_pen_style_w_override` (temporary override shown as active) | rnote-ui/appwindow/mod.rs:735-740 | done |  |
 | PEN-13 | Changing pen style clears any temporary pen-style override | rnote-ui/appwindow/actions.rs:334-339 | done |  |
 
@@ -298,7 +298,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | CANVAS-26 | Regular cursor and drawing cursor are separate icons; the drawing cursor is active on Down and hidden on Up/Proximity | rnote-ui/canvas/mod.rs:979-994; rnote-ui/canvas/input.rs:181-225 | done |  |
 | CANVAS-27 | `Show Drawing Cursor` off: the drawing cursor becomes invisible while the regular cursor stays | rnote-ui/canvas/mod.rs:395-403 | done |  |
 | CANVAS-28 | Canvas drops files: dropped `.rnote` opens a tab, dropped other files import at the drop point | rnote-ui/canvas/mod.rs:1348-1397 | done |  |
-| CANVAS-29 | Canvas drops text: inserts text at the drop point | rnote-ui/canvas/mod.rs:1381-1393 | missing |  |
+| CANVAS-29 | Canvas drops text: inserts text at the drop point | rnote-ui/canvas/mod.rs:1381-1393 | done | Dropping text on the page inserts it at the drop point (App.svelte onDrop -> editor.insertText). Checked by the lead with a real mouse drag. |
 | CANVAS-30 | Document scroll from the GtkAdjustment updates the camera offset and expands the document | rnote-ui/canvas/mod.rs:577-711 | done |  |
 | CANVAS-31 | File watcher: external modification shows `Opened file was modified on disk` with a `Reload` button; rename/move/remove update state and toast | rnote-ui/canvas/mod.rs:1036-1239 | missing (no watcher of files opened from the computer) |  |
 | CANVAS-32 | Wheel / scroll is handled by the scroller as native scroll; never zoom without Ctrl | rnote-ui/canvaswrapper.rs:330-340 | done |  |
@@ -308,7 +308,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | CANVAS-36 | Camera never rotates; camera size defaults 800x600, offset default (-96, -96) | engine/camera.rs:46-54 | done |  |
 | CANVAS-37 | Overshoot 96 px on both axes; semi-infinite and infinite layouts clamp differently | engine/camera.rs:83-84; engine/camera.rs surface_mins_maxs | done |  |
 | CANVAS-38 | Pasted content target position: the pointer position inside the canvas, else the stored context-menu position, else the import offset | rnote-ui/appwindow/actions.rs:1053-1105 | done |  |
-| CANVAS-39 | Drag-and-drop of a file from the workspace list onto the canvas imports it | rnote-ui/workspacebrowser/filerow/mod.rs:41-53; rnote-ui/canvas/mod.rs:1348-1397 | missing (entries move inside the notebook by drag; dropping onto the canvas is not built) |  |
+| CANVAS-39 | Drag-and-drop of a file from the workspace list onto the canvas imports it | rnote-ui/workspacebrowser/filerow/mod.rs:41-53; rnote-ui/canvas/mod.rs:1348-1397 | done | A notebook entry dragged onto the page opens there (App.svelte onDrop -> openFromNotebook); checked by the lead and by a panel e2e test with a real mouse drag. The list's drop highlight is cleared on leave, drop and dragend. |
 
 ## Settings panel
 
@@ -441,7 +441,7 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 | KEY-33 | Ctrl+Plus / Ctrl+Equal / Ctrl+KP_Add — Zoom In | rnote-ui/appwindow/actions.rs:1126-1129; ui/shortcuts.ui:119-135 | done | Browsers reserve Ctrl+Plus/Minus for page zoom; preventDefault may work. |
 | KEY-34 | Ctrl+0 / Ctrl+KP_0 — Reset Zoom | rnote-ui/appwindow/actions.rs:1130 | done |  |
 | KEY-35 | Ctrl+Minus / Ctrl+KP_Subtract — Zoom Out | rnote-ui/appwindow/actions.rs:1131; ui/shortcuts.ui:137-153 | done |  |
-| KEY-36 | Ctrl+Shift+V — Visual Debugging (devel builds only) | rnote-ui/appwindow/actions.rs:1147-1150 | missing (developer mode not built) |  |
+| KEY-36 | Ctrl+Shift+V — Visual Debugging (devel builds only) | rnote-ui/appwindow/actions.rs:1147-1150 | done | Works only while Developer Mode is on (browsers keep Ctrl+Shift+V for paste as plain text; in a text field the browser keeps it). Verified in web run: toggles editor.visualDebug in Developer Mode and does nothing otherwise. |
 | KEY-37 | Undo/Redo/Clipboard etc. also act on the document independently of the key handler while a text is being edited | rnote-ui/canvas/input.rs:233-263; ui/shortcuts.ui:238-276 | done |  |
 | KEY-38 | Shortcuts window grouping: General / Navigation / View / Document / Drawing | ui/shortcuts.ui:10-280 | done |  |
 | KEY-39 | Shortcuts window also lists Alt+Drag, Ctrl+ScrollUp/Down, pinch, Alt+Shift+Drag | ui/shortcuts.ui:112-160 | done |  |
@@ -551,18 +551,18 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 | DLG-51 | Export Selection: changing format clears the file; bitmap/jpeg rows become insensitive appropriately | rnote-ui/dialogs/export.rs:995-1028 | done |  |
 | DLG-52 | Export Selection with nothing selected: toast `Exporting selection failed, nothing selected` | rnote-ui/appwindow/actions.rs:976-986 | done |  |
 | DLG-53 | Export Selection succeeds: toast `Exported selection successfully` + `View in file manager` | rnote-ui/dialogs/export.rs:1105-1127 | different (the file is downloaded; the dialog shows 'Saved. Check your Downloads.') | Verified in web run. |
-| DLG-54 | Export dialogs show a live `RnStrokeContentPreview` of the export | ui/dialogs/export.ui:47-54,216-223,456-463 | missing (no stroke content preview inside the dialogs) | Preview can exist in web. |
+| DLG-54 | Export dialogs show a live `RnStrokeContentPreview` of the export | ui/dialogs/export.ui:47-54,216-223,456-463 | done | All three export dialogs show a preview (PreviewPane.svelte): the visible page exported as SVG in the transfer worker, redrawn 250 ms after an option changes; an outdated preview is cancelled; only the shown page is put into the picture. Verified in web run. |
 | DLG-55 | Export file dialog initial folder: last export dir, else output file parent, else workspace dir | rnote-ui/dialogs/export.rs:1146-1157 | done |  |
-| DLG-56 | Debug: `Export Engine State` JSON file dialog (` - engine state.json`) | rnote-ui/dialogs/export.rs:1230-1288 | missing (developer export not built) | Debug only. |
-| DLG-57 | Debug: `Export Engine Config` JSON file dialog (` - engine config.json`) | rnote-ui/dialogs/export.rs:1290-1349 | missing (developer export not built) | Debug only. |
+| DLG-56 | Debug: `Export Engine State` JSON file dialog (` - engine state.json`) | rnote-ui/dialogs/export.rs:1230-1288 | done | Developer Menu entry downloads `{title} - engine state.json`. The web engine has no state-as-JSON binding, so the file holds the engine configuration, document configuration, camera zoom, pen style and editor state. Verified in web run. |
+| DLG-57 | Debug: `Export Engine Config` JSON file dialog (` - engine config.json`) | rnote-ui/dialogs/export.rs:1290-1349 | done | Developer Menu entry downloads `{title} - engine config.json`, the engine configuration as the engine reports it. Verified in web run. |
 | DLG-58 | Save As: toast `Saved document successfully` on success; `Saving document failed` on error | rnote-ui/dialogs/export.rs:60-93 | done |  |
 | DLG-59 | Save (no dialog): no success toast; success is indicated by the header title | rnote-ui/appwindow/actions.rs:805-823 | done |  |
 | DLG-60 | Save while a save is already in progress is ignored (`Ok(false)`) | rnote-ui/canvas/imexport.rs:239-243 | done |  |
-| DLG-61 | Print: builds pages, opens the GTK print dialog; `Printing document failed` toast on failure | rnote-ui/appwindow/actions.rs:847-910 | different (printing goes through a PDF exported with the transfer helper) | Web: no GTK print dialog; window.print() of a rendered page or PDF download. |
-| DLG-62 | Print always uses background + pattern, no optimize-printing, no margin, default page order; no print options UI | rnote-ui/appwindow/actions.rs:851-856 | different (printing goes through a PDF exported with the transfer helper) |  |
+| DLG-61 | Print: builds pages, opens the GTK print dialog; `Printing document failed` toast on failure | rnote-ui/appwindow/actions.rs:847-910 | different (printing goes through a PDF exported with the transfer helper) | Checked in the Rust source (2026-12-25): desktop opens the GTK print dialog with fixed settings and has no app-built print dialog or preview; the web keeps its present behaviour (PDF export + browser print). |
+| DLG-62 | Print always uses background + pattern, no optimize-printing, no margin, default page order; no print options UI | rnote-ui/appwindow/actions.rs:851-856 | different (printing goes through a PDF exported with the transfer helper) | Desktop's `// TODO: Expose these variables as options in the print dialog` (actions.rs:851-856) confirms there is no print options UI to copy; the web uses DOC_EXPORT_DEFAULTS (background, pattern, no optimize-printing, row-major). |
 
-| DLG-63 | Export/print preview paging controls: `prev_page_button` left arrow, `next_page_button` right arrow, `Page` entry (digits, 4 chars) and a non-editable page-count button | ui/strokecontentpreview.ui:30-95; rnote-ui/strokecontentpreview.rs:103-141 | missing (no stroke content preview inside the dialogs) |  |
-| DLG-64 | Preview paging: entry parses 1-based page text and marks an error for invalid input; page clamps to `n_pages - 1` | rnote-ui/strokecontentpreview.rs:103-118,168-176 | missing (no stroke content preview inside the dialogs) |  |
+| DLG-63 | Export/print preview paging controls: `prev_page_button` left arrow, `next_page_button` right arrow, `Page` entry (digits, 4 chars) and a non-editable page-count button | ui/strokecontentpreview.ui:30-95; rnote-ui/strokecontentpreview.rs:103-141 | done | PreviewPane.svelte: previous and next buttons (disabled at the ends), a 4-character `Page` field, a non-editable page count, shown when there is more than one page as on desktop. Export dialogs only: desktop has no app-built print dialog. Verified in web run. |
+| DLG-64 | Preview paging: entry parses 1-based page text and marks an error for invalid input; page clamps to `n_pages - 1` | rnote-ui/strokecontentpreview.rs:103-118,168-176 | done | The Page field accepts 1-based integers in 1..=n, marks other text with the error style and `aria-invalid`, keeps the shown page then and puts the number back on blur (like update_paintable_content); the page clamps to the last when the count shrinks. Verified in web run. |
 
 ## Toasts and progress
 
@@ -596,10 +596,10 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 | SAVE-11 | Tab pages bind their title to the document output file and their icon to the unsaved flag | rnote-ui/canvas/mod.rs:1542-1564 | done |  |
 | SAVE-12 | A file opened twice is switched to, not duplicated in a second tab | rnote-ui/appwindow/mod.rs:595-598 | done |  |
 | SAVE-13 | Opening a file uses the current empty tab if there is one, else creates a new tab | rnote-ui/appwindow/mod.rs:599-613 | done |  |
-| SAVE-14 | File watcher (external changes): modification shows a toast with `Reload` and marks unsaved; rename updates the output path; move/remove resets output file and shows a toast | rnote-ui/canvas/mod.rs:1036-1239 | missing (no watcher of notebook files from other windows) | Browser: cannot watch the local filesystem; use File System Access change events only if implemented. |
-| SAVE-15 | Reload reloads from the file on disk (or OPFS equivalent), clears unsaved and updates the thumbnail | rnote-ui/canvas/mod.rs:1055-1065; rnote-ui/canvas/imexport.rs:75-88 | missing (no watcher of notebook files from other windows) |  |
+| SAVE-14 | File watcher (external changes): modification shows a toast with `Reload` and marks unsaved; rename updates the output path; move/remove resets output file and shows a toast | rnote-ui/canvas/mod.rs:1036-1239 | different (polled every 30 s and on focus; a batch of changes opens the conflict dialog instead of a toast with Reload) | notes.svelte.ts checkFiles() compares the stamp of every open note (notebook stamp or file handle size/time): a change by another program or window asks `This version` / `The other version` / `Keep both`; a removed file is handled as lost; a moved or renamed entry is followed (followMove). No toast and no separate Reload. Verified in code; e2e notes.spec.ts. |
+| SAVE-15 | Reload reloads from the file on disk (or OPFS equivalent), clears unsaved and updates the thumbnail | rnote-ui/canvas/mod.rs:1055-1065; rnote-ui/canvas/imexport.rs:75-88 | different (`The other version` in the conflict dialog reloads the note; no Reload toast) | choose `theirs` in solveConflict(): re-reads the file, opens it in the editor and takes the new stamp, so unsaved changes are dropped and the note matches the file. Verified in code. |
 | SAVE-16 | New document dialog: `Discard` clears the document, resets output file, marks empty and unsaved false; `Save` saves then creates the new document | rnote-ui/dialogs/mod.rs:92-148 | done |  |
-| SAVE-17 | Save As creates/updates the file watcher on success | rnote-ui/canvas/imexport.rs:206-230 | missing (no watcher of notebook files from other windows) |  |
+| SAVE-17 | Save As creates/updates the file watcher on success | rnote-ui/canvas/imexport.rs:206-230 | done | Nothing to create: checkFiles() reads the stamp of every note that has one, so a note saved under a new name or place (place()) is watched from then on. Verified in code. |
 | SAVE-18 | Opening a `.rnote` file sets output file, clears unsaved and sets empty false | rnote-ui/canvas/imexport.rs:71-73 | done |  |
 | SAVE-19 | After a `.xopp` import the tab has no output file and is unsaved | rnote-ui/canvas/imexport.rs:99-102 | done |  |
 | SAVE-20 | The engine config (pens, import/export prefs) is persisted every 10 s into settings | rnote-ui/appwindow/mod.rs:35; rnote-ui/appwindow/appsettings.rs:474-509 | done | Web: persist periodically in IndexedDB. |
@@ -613,16 +613,16 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 
 | ID | Feature | Source | Web status | Note |
 |---|---|---|---|---|
-| SND-01 | Pen sounds are on/off via the canvas menu `Pen Sounds` toggle (UI default true) | ui/canvasmenu.ui:33-37; rnote-ui/appwindow/imp.rs:76 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-02 | Pen sounds are loaded from the bundled `sounds/` data directory on start | engine/engine/mod.rs:284-296; engine/audioplayer.rs:46-108 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-03 | Marker: 15 randomized `marker_00..14.wav` sounds, played on pen Down | engine/audioplayer.rs:31,105-111 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-04 | Brush (Solid/Textured): `brush.wav` looped with 5 random seek offsets (0, 910, 4129, 6000, 8560 ms) and a 600 ms inactivity timeout | engine/audioplayer.rs:29-33; engine/pens/brush.rs | missing (pen sounds are a setting but no audio is played yet) | Web: Web Audio API; sounds must be user-gesture unlocked. |
-| SND-05 | Typewriter: 30 randomized key sounds `typewriter_00..29.wav` | engine/audioplayer.rs:32,71-79 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-06 | Typewriter: `typewriter_insert`, `typewriter_thump`, `typewriter_bell`, `typewriter_linefeed` special sounds | engine/audioplayer.rs:82-103 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-07 | Enter plays the bell then a linefeed sound with a 200 ms delay | engine/pens/typewriter/mod.rs (play_sound); docs/RNOTE_FEATURE_SPEC.md:337 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-08 | Navigation and modifier keys play the thump sound | engine/pens/typewriter/mod.rs (play_sound); docs/RNOTE_FEATURE_SPEC.md:337 | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-09 | Eraser and selector produce no sounds | engine/pens/eraser.rs; engine/pens/selector/ | missing (pen sounds are a setting but no audio is played yet) |  |
-| SND-10 | Audio player failure to open an audio device does not stop the app | engine/engine/mod.rs:289-296; engine/audioplayer.rs:49-51 | missing (pen sounds are a setting but no audio is played yet) | Web: AudioContext may start suspended until a gesture. |
+| SND-01 | Pen sounds are on/off via the canvas menu `Pen Sounds` toggle (UI default true) | ui/canvasmenu.ui:33-37; rnote-ui/appwindow/imp.rs:76 | different (toggle works, web default is off) | Canvas menu `Pen Sounds` (App.svelte cm-sounds) sets config.pen_sounds; editor.ts plays the sounds while it is on. The web EngineConfig default is false (ink-engine derive Default) where desktop's app default is true (imp.rs:61 `Cell::new(true)`): needs a default in the engine or editor (listed in the report). |
+| SND-02 | Pen sounds are loaded from the bundled `sounds/` data directory on start | engine/engine/mod.rs:284-296; engine/audioplayer.rs:46-108 | done | web/src/editor/sounds.ts loads the bundled `engine-pkg/sounds/*.wav` (the same files) with Web Audio; lazily at the first sound, prepared (brush + marker) when pen_sounds is turned on, decoded once and cached. Verified in code (sounds.ts). |
+| SND-03 | Marker: 15 randomized `marker_00..14.wav` sounds, played on pen Down | engine/audioplayer.rs:31,105-111 | done | sounds.ts `marker()` plays a random `marker_00..14`; editor.ts penDown calls it when the brush style is marker. Verified in code. |
+| SND-04 | Brush (Solid/Textured): `brush.wav` looped with 5 random seek offsets (0, 910, 4129, 6000, 8560 ms) and a 600 ms inactivity timeout | engine/audioplayer.rs:29-33; engine/pens/brush.rs | done | sounds.ts: BRUSH_STARTS [0, 0.91, 4.129, 6, 8.56] as a loop start, BRUSH_TIMEOUT_MS 600 stops it; editor.ts calls brush() on Down and on every move while drawing with the brush. Verified in code. Web Audio is resumed on demand (suspended until a gesture). |
+| SND-05 | Typewriter: 30 randomized key sounds `typewriter_00..29.wav` | engine/audioplayer.rs:32,71-79 | done | sounds.ts soundsForKey(): single characters, Backspace/Delete/Tab and pasted/composed text (no key) play a random `typewriter_00..29` (KEY_COUNT 30). editor.ts key()/insert() call it while typing with sounds on. Verified in code (sounds.test.ts). |
+| SND-06 | Typewriter: `typewriter_insert`, `typewriter_thump`, `typewriter_bell`, `typewriter_linefeed` special sounds | engine/audioplayer.rs:82-103 | done | thump for other keys, bell + linefeed for Enter (soundsForKey). Note: desktop loads `typewriter_insert` but plays it nowhere (no reference besides audioplayer.rs:77), so the web does not play it either. Verified in code against the desktop source. |
+| SND-07 | Enter plays the bell then a linefeed sound with a 200 ms delay | engine/pens/typewriter/mod.rs (play_sound); docs/RNOTE_FEATURE_SPEC.md:337 | done | soundsForKey('Enter') = [typewriter_bell at 0, typewriter_linefeed at LINEFEED_DELAY 0.2 s]; play() starts the source at currentTime + delay. Verified in code (sounds.test.ts). |
+| SND-08 | Navigation and modifier keys play the thump sound | engine/pens/typewriter/mod.rs (play_sound); docs/RNOTE_FEATURE_SPEC.md:337 | done | soundsForKey(): any key that is not a single character and not Backspace/Delete/Tab (arrows, Home/End, modifiers, Escape, ...) plays `typewriter_thump`; editor.ts key() calls it for every key while typing with sounds on. Verified in code. |
+| SND-09 | Eraser and selector produce no sounds | engine/pens/eraser.rs; engine/pens/selector/ | done | editor.ts plays a pen sound only for brush strokes (inking = tool === 'brush') and key sounds only while typing; eraser and selector have no sound path. Verified in code. |
+| SND-10 | Audio player failure to open an audio device does not stop the app | engine/engine/mod.rs:289-296; engine/audioplayer.rs:49-51 | done | sounds.ts: a sound that fails to load logs a warning and returns null; without AudioContext nothing plays; the AudioContext resumes on demand (suspended until a gesture). Verified in code. |
 
 ## Toolbar / layout extras
 

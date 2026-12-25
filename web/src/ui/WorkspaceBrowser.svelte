@@ -53,6 +53,22 @@
     void loadWorkspaces(s);
   });
 
+  // A note saved to the notebook from the Save dialog (or by another window)
+  // shows up in the list without navigating away and back.
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const s = store;
+    if (!s) return;
+    const unsubscribe = s.onChange(() => {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => void loadFolder().then(() => void refreshTrash().catch(() => undefined)), 150);
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(reloadTimer);
+    };
+  });
+
   async function loadWorkspaces(s: WorkspaceStore): Promise<void> {
     try {
       workspaces = await s.listWorkspaces();
@@ -342,7 +358,20 @@
   }
 
   // ---- Drag and drop of entries --------------------------------------------
+  /** A drag that ended or was dropped anywhere: no list or row stays highlighted, and the next drop starts clean. */
+  function clearDrag(): void {
+    dropTarget = null;
+    dragFrom = null;
+  }
+  /** The drag left the file list: nothing in it is a target any more. */
+  function onListDragLeave(e: DragEvent): void {
+    const next = e.relatedTarget as Node | null;
+    const list = e.currentTarget as HTMLElement | null;
+    if (list && next && list.contains(next)) return;
+    clearDrag();
+  }
   function onDragStart(e: DragEvent, entry: FolderEntry): void {
+    dropTarget = null;
     dragFrom = { segments: [...segments], name: entry.name };
     e.dataTransfer?.setData('text/x-rnote-entry', entry.name);
     // A note dragged onto the page opens there (App.svelte reads this type).
@@ -371,6 +400,9 @@
     dropTarget = name;
   }
 </script>
+
+<!-- A drag that ends or drops outside the list (on the page, in another window) must not leave the list highlighted. -->
+<svelte:window ondragend={() => clearDrag()} ondrop={() => clearDrag()} />
 
 <div class="wb" data-testid="workspace-browser">
   {#if !store}
@@ -482,7 +514,7 @@
         aria-label="Files"
         data-testid="file-list"
         ondragover={(e) => allowDrop(e, null)}
-        ondragleave={() => (dropTarget = null)}
+        ondragleave={onListDragLeave}
         ondrop={(e) => { e.preventDefault(); dropTarget = null; void onDropOn(null); }}
       >
         {#if entries.length === 0}

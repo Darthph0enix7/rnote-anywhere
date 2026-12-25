@@ -171,8 +171,12 @@
   .sp-hint { padding: 8px 10px; font-size: 0.76rem; color: var(--text-dim); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 4px 6px; border-radius: 9px; }
   .row:hover { background: var(--hover); }
-  .row-text { display: flex; flex-direction: column; min-width: 0; }
-  .row-name { font-size: 0.86rem; }
+  /* The text keeps the room it needs; a control beside it never squeezes a
+     label into a stack of short lines. */
+  .row-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+  .row-name { font-size: 0.86rem; overflow-wrap: break-word; }
+  .row > .input, .row > select.input { flex: 0 0 auto; max-width: 42%; min-width: 0; }
+  .row > .input-num { width: 84px; }
   .row-sub { font-size: 0.74rem; color: var(--text-dim); }
   .row input[type='checkbox'] { position: relative; width: 40px; height: 24px; min-width: 40px; appearance: none; -webkit-appearance: none; background: var(--switch-bg); border-radius: 999px; cursor: pointer; flex: 0 0 auto; margin: 0; transition: background 120ms ease; }
   .row input[type='checkbox']::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 140ms ease; }

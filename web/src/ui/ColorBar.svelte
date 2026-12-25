@@ -99,7 +99,7 @@
   }
 </script>
 
-<div class="colorbar floating chrome" role="toolbar" aria-label="Colours" data-testid="colorbar">
+<div class="colorbar floating chrome" class:open={pickerOpen} role="toolbar" aria-label="Colours" data-testid="colorbar">
   <div class="cb-pads">
     <button
       class="pad pad-stroke"
@@ -299,11 +299,18 @@
     background: var(--swatch);
     border: 1px solid var(--swatch-border);
   }
+  /* The popover belongs to the bar and shares its stacking context. While it
+     is open the bar itself rises above the settings and tool bars, so the
+     popover is never painted underneath them. */
+  .colorbar.open { z-index: var(--z-menu); }
   .color-popover {
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
     width: 280px;
+    max-height: calc(100dvh - 80px);
+    overflow: auto;
+    overscroll-behavior: contain;
     padding: 14px;
     border-radius: 14px;
     background: var(--surface);
@@ -326,7 +333,7 @@
     .colorbar { top: 8px; gap: 3px; padding: 4px 5px; max-width: calc(100vw - 8px); }
     .swatch { width: 22px; height: 22px; min-width: 22px; min-height: 22px; }
     .pad { width: 30px; height: 30px; min-width: 30px; min-height: 30px; }
-    .color-popover { right: auto; left: 50%; transform: translateX(-50%); width: min(280px, calc(100vw - 16px)); }
+    .color-popover { right: auto; left: 50%; transform: translateX(-50%); width: min(280px, calc(100vw - 16px)); max-height: calc(100dvh - 120px); }
   }
   @media (max-width: 420px) {
     .colorbar { gap: 2px; padding: 4px 4px; }

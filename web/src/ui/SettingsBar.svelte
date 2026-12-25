@@ -97,7 +97,10 @@ const toolTitle = $derived(
 );
 const toolIcon = $derived('pen-' + tool);
 const hasWidth = $derived(tool === 'brush' || tool === 'shaper' || tool === 'eraser');
-const hasOptions = $derived(tool === 'brush' || tool === 'shaper' || tool === 'eraser' || tool === 'selector' || tool === 'tools');
+/** The tool style popover has choices for these pens only: the typewriter has its own font popover. */
+const hasToolStyle = $derived(tool === 'brush' || tool === 'shaper' || tool === 'eraser' || tool === 'selector' || tool === 'tools');
+/** The further options hold something besides a sentence for the brush, shaper, selector and tools. */
+const hasOptions = $derived(tool === 'brush' || tool === 'shaper' || tool === 'selector' || tool === 'tools');
 
 function update(change: (draft: EngineConfig) => void): void {
   onChange(withConfig(config, change));
@@ -336,20 +339,27 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
 </script>
 
 <div class="settings-bar floating chrome" class:flipped={ui.prefs.v.leftHanded} role="region" aria-label="{toolTitle} settings" data-testid="settings-bar" data-tool={tool}>
-  <!-- Current tool: opens the tool style popover -->
-  <button
-    class="sb-tool"
-    class:on={pop === 'tool'}
-    type="button"
-    aria-label="{toolTitle} style"
-    aria-haspopup="dialog"
-    aria-expanded={pop === 'tool'}
-    title={toolTitle}
-    data-testid="settings-tool"
-    onclick={() => toggle('tool')}
-  >
-    <Icon name={toolIcon} size={22} />
-  </button>
+  <!-- Current tool: opens the tool style popover. The typewriter has no
+       style choices, so there its button is only the icon, not a panel opener. -->
+  {#if hasToolStyle}
+    <button
+      class="sb-tool"
+      class:on={pop === 'tool'}
+      type="button"
+      aria-label="{toolTitle} style"
+      aria-haspopup="dialog"
+      aria-expanded={pop === 'tool'}
+      title={toolTitle}
+      data-testid="settings-tool"
+      onclick={() => toggle('tool')}
+    >
+      <Icon name={toolIcon} size={22} />
+    </button>
+  {:else}
+    <span class="sb-tool sb-tool-static" role="img" aria-label={toolTitle} title={toolTitle} data-testid="settings-tool-static">
+      <Icon name={toolIcon} size={22} />
+    </span>
+  {/if}
 
   <!-- Shaper: the shape picker -->
   {#if tool === 'shaper'}
@@ -593,8 +603,6 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
             <button class="chip" class:on={shaper.constraints.ratios.includes(r.id)} type="button" aria-pressed={shaper.constraints.ratios.includes(r.id)} data-testid="constraint-{r.id}" onclick={() => toggleRatio(r.id)}>{r.label}</button>
           {/each}
         </div>
-      {:else if tool === 'eraser'}
-        <p class="hint">The eraser style is picked with the tool button.</p>
       {:else if tool === 'selector'}
         <label class="switch-row">
           <span class="switch-text"><span class="choice-name">Lock Aspect Ratio While Resizing the Selection</span></span>
@@ -723,6 +731,8 @@ const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
   }
   .sb-tool:hover { background: var(--hover); }
   .sb-tool.on { background: var(--accent-soft); color: var(--accent-strong); }
+  .sb-tool-static { cursor: default; }
+  .sb-tool-static:hover { background: transparent; }
   .sb-shape { border: 1px solid var(--border); background: var(--surface); }
   .sb-width {
     display: flex;
