@@ -14,7 +14,7 @@ export function defaultBrushConfig(): BrushConfig {
     style: 'solid',
     marker_options: { stroke_width: 12, stroke_color: solid(0, 0, 0), pressure_curve: 'const' },
     solid_options: { stroke_width: 2, stroke_color: solid(0, 0, 0), pressure_curve: 'const' },
-    textured_options: { stroke_width: 6, stroke_color: solid(0, 0, 0), pressure_curve: 'const', density: 5 },
+    textured_options: { stroke_width: 6, stroke_color: solid(0, 0, 0), pressure_curve: 'const', density: 5, distribution: 'Normal' },
     texture: 'dots',
   };
 }

@@ -13,13 +13,16 @@ export interface StrokeOptions {
   pressure_curve: PressureCurve;
 }
 
+/** Where the dots of the textured brush lie across the stroke. */
+export type DotsDistribution = 'Uniform' | 'Normal' | 'Exponential' | 'ReverseExponential';
+
 export interface BrushConfig {
   builder_type: 'simple' | 'curved' | 'modeled';
   style: BrushStyle;
   marker_options: StrokeOptions;
   solid_options: StrokeOptions;
-  textured_options: StrokeOptions & { density: number };
-  /** Look of the textured brush. The density only affects dots, the texture of desktop Rnote. */
+  textured_options: StrokeOptions & { density: number; distribution: DotsDistribution };
+  /** Look of the textured brush. Density and distribution only affect dots, the texture of desktop Rnote. */
   texture: 'bristles' | 'dots';
 }
 

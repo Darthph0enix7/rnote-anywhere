@@ -12,7 +12,7 @@ import {
   BRUSH_STYLES, PRESSURE_CURVES, PATH_MODELS, SHAPE_GROUPS, shapeLabel, LINE_CAPS, LINE_STYLES,
   ROUGH_FILLS, CONSTRAINT_RATIOS, TEXT_ALIGNMENTS, SELECTOR_STYLES, ERASER_STYLES,
   clampNumber, parseNumber, roundTo, ERASER_WIDTH_MIN, ERASER_WIDTH_MAX,
-  STROKE_WIDTH_MIN, STROKE_WIDTH_MAX, DENSITY_MIN, DENSITY_MAX, FONT_SIZE_MIN, FONT_SIZE_MAX,
+  STROKE_WIDTH_MIN, STROKE_WIDTH_MAX, DENSITY_MIN, DENSITY_MAX, DOTS_DISTRIBUTIONS, FONT_SIZE_MIN, FONT_SIZE_MAX,
 } from './pens';
 import { withConfig, brushOptionsFor, shaperConfig, type ShaperView } from './penconfig';
 import { SHAPE_ICON } from './penicons';
@@ -201,6 +201,9 @@ function setTexture(texture: 'dots' | 'bristles'): void {
 }
 function setDensity(value: number): void {
   update((d) => { d.pens_config.brush_config.textured_options.density = clampNumber(roundTo(value, 1), DENSITY_MIN, DENSITY_MAX); });
+}
+function setDistribution(value: (typeof DOTS_DISTRIBUTIONS)[number]['id']): void {
+  update((d) => { d.pens_config.brush_config.textured_options.distribution = value; });
 }
 const brushCurve = $derived(brushOptionsFor(config, brush.style).pressure_curve);
 
@@ -741,7 +744,13 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
           <label class="field-label" for="density">Density <span data-testid="density-value">{roundTo(brush.textured_options.density, 1)}</span></label>
           <input id="density" class="range" type="range" min={DENSITY_MIN} max={DENSITY_MAX} step="0.1" value={brush.textured_options.density} data-testid="density-range" oninput={(e) => setDensity(Number((e.currentTarget as HTMLInputElement).value))} />
         </div>
-        <p class="hint">The density is the amount of dots per 10x10 area. It only affects the dots texture.</p>
+        <div class="field-row">
+          <label class="field-label" for="distribution">Dots Distribution</label>
+          <select id="distribution" class="input" title="Stroke Dots Position Distribution" value={brush.textured_options.distribution} data-testid="distribution-select" onchange={(e) => setDistribution((e.currentTarget as HTMLSelectElement).value as (typeof DOTS_DISTRIBUTIONS)[number]['id'])}>
+            {#each DOTS_DISTRIBUTIONS as d (d.id)}<option value={d.id}>{d.label}</option>{/each}
+          </select>
+        </div>
+        <p class="hint">The density is the amount of dots per 10x10 area. Density and distribution only affect the dots texture.</p>
       {/if}
     </div>
   {:else if pop === 'config' && tool === 'shaper'}

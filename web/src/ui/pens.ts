@@ -133,6 +133,13 @@ export const STROKE_WIDTH_MIN = 0.1;
 export const STROKE_WIDTH_MAX = 500;
 export const ERASER_WIDTH_MIN = 1;
 export const ERASER_WIDTH_MAX = 500;
+/** In the order and with the names of desktop. */
+export const DOTS_DISTRIBUTIONS = [
+  { id: 'Uniform', label: 'Uniform' },
+  { id: 'Normal', label: 'Normal' },
+  { id: 'Exponential', label: 'Exponential' },
+  { id: 'ReverseExponential', label: 'Reverse Exponential' },
+] as const;
 export const DENSITY_MIN = 0.1;
 export const DENSITY_MAX = 100;
 export const FONT_SIZE_MIN = 1;

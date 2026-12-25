@@ -63,7 +63,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | ID | Feature | Source | Web status | Note |
 |---|---|---|---|---|
 | TAB-01 | Tab bar under the header | ui/appwindow.ui:39-42 | done |  |
-| TAB-02 | New tab from `Ctrl+T`, the `+` button, or the overview `+` | rnote-ui/appwindow/imp.rs:455-467; rnote-ui/appwindow/actions.rs:267-275 | done |  |
+| TAB-02 | New tab from `Ctrl+T`, the `+` button, or the overview `+` | rnote-ui/appwindow/imp.rs:455-467; rnote-ui/appwindow/actions.rs:267-275 | different | Ctrl+T belongs to the browser. The + button and the overview work. |
 | TAB-03 | Tab title = document display title; unsaved state shown as a dot icon | rnote-ui/canvas/mod.rs:1542-1564 | done |  |
 | TAB-04 | Close-tab request checks unsaved changes before closing | rnote-ui/overlays.rs:268-296 | done |  |
 | TAB-05 | Per-tab context menu: `Move Left`, `Move Right`, `Close` (disabled at the ends) | ui/overlays.ui:95-112; rnote-ui/overlays.rs:300-335 | done |  |
@@ -125,7 +125,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | BRUSH-13 | Textured Style → `Density` spin row, subtitle `The density is the amount of dots per 10x10 area` | ui/penssidebar/brushpage.ui:237-245 | done |  |
 | BRUSH-14 | Density range 0.1..100.0, default 5.0, step 0.1, climb 0.5, 1 decimal digit, page step 2 | rnote-ui/penssidebar/brushpage.rs:386-394; ui/penssidebar/brushpage.ui:267-270; compose/style/textured/texturedoptions.rs:52-53,120 | done |  |
 | BRUSH-15 | Textured Style → `Stroke Dots Position Distribution` combo: `Uniform`, `Normal`, `Exponential`, `Reverse Exponential` | ui/penssidebar/brushpage.ui:247-260 | done |  |
-| BRUSH-16 | Stroke width picker: spin `0.1..500` with 1 decimal digit, 0.5 climb rate | ui/strokewidthpicker.ui:13-27; rnote-ui/penssidebar/brushpage.rs:217-220; rnote-ui/strokewidthpicker/mod.rs:71 | done |  |
+| BRUSH-16 | Stroke width picker: spin `0.1..500` with 1 decimal digit, 0.5 climb rate | ui/strokewidthpicker.ui:13-27; rnote-ui/penssidebar/brushpage.rs:217-220; rnote-ui/strokewidthpicker/mod.rs:71 | different | Text field with steppers. The range is enforced when a value is entered. |
 | BRUSH-17 | Stroke width quick presets: 3 buttons (defaults 2.0 / 6.0 / 12.0; editable, persisted per pen in GSettings) | rnote-ui/strokewidthpicker/mod.rs:88-90; ui/strokewidthpicker.ui:29-57; data/app.gschema.xml.in:76-87 | done | Quick widths double-click or right-click into a small popover (no window.prompt). Verified in web run. |
 | BRUSH-18 | Stroke width change edits the active style's width only (Marker / Solid / Textured each keep their own width) | rnote-ui/penssidebar/brushpage.rs:239-267 | done |  |
 | BRUSH-19 | Switching style loads that style's stored width | rnote-ui/penssidebar/brushpage.rs:291-343 | done |  |
@@ -317,7 +317,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | SET-01 | Settings are in the sidebar stack as the `Settings` page (icon `settings-symbolic`) | ui/sidebar.ui:57-67 | done |  |
 | SET-02 | General → `Autosave` switch (default true) | ui/settingspanel.ui:42-47 | done |  |
 | SET-03 | General → `Autosave Interval (secs)` spin, range 5..9999, default 120, step 1, 0 decimals, disabled when autosave is off | ui/settingspanel.ui:49-55,606-611; rnote-ui/settingspanel/mod.rs:551-568 | done |  |
-| SET-04 | General → `Show Scrollbars` switch (default false) | ui/settingspanel.ui:57-61 | missing (not shown: there are no scrollbars to show) | Removed from the settings page so a switch without an effect is not shown. |
+| SET-04 | General → `Show Scrollbars` switch (default false) | ui/settingspanel.ui:57-61 | different | Scrollbars were left out, so there is no switch for them. |
 | SET-05 | General → `Optimize for E-Paper Displays` switch (default false; hides the active colour label) | ui/settingspanel.ui:63-68; rnote-ui/settingspanel/mod.rs:591-607 | different (wired to engine config optimize_epd; the colour name is a tooltip now, so it never shows in the bar) | Verified in web run. |
 | SET-06 | General → `Inertial Touch Scrolling` switch (default true; shows a toast `Application restart is required` when turned off) | ui/settingspanel.ui:70-76; rnote-ui/settingspanel/mod.rs:651-666 | done | Preference applied by App.svelte. |
 | SET-07 | General → `Regular Cursor` picker (18 cursors, default `Dot (Medium)`) | ui/settingspanel.ui:78-99; rnote-ui/settingspanel/mod.rs:1437-1479 | done |  |
@@ -389,7 +389,7 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 | GSET-13 | `workspace-list` (a(aysus); default one entry `./`, `folder-symbolic`, 442479871, `default`) | data/app.gschema.xml.in:116-119 | done | Store in IndexedDB/localStorage. |
 | GSET-14 | `autosave` (bool, default true) | data/app.gschema.xml.in:120-123; rnote-ui/appwindow/appsettings.rs:37-41 | done |  |
 | GSET-15 | `autosave-interval-secs` (uint, default 120; UI spin 5..9999) | data/app.gschema.xml.in:124-127; ui/settingspanel.ui:606-611 | done |  |
-| GSET-16 | `show-scrollbars` (bool, default false) | data/app.gschema.xml.in:128-131; rnote-ui/appwindow/appsettings.rs:73-84 | done |  |
+| GSET-16 | `show-scrollbars` (bool, default false) | data/app.gschema.xml.in:128-131; rnote-ui/appwindow/appsettings.rs:73-84 | different | Scrollbars were left out, so there is no setting for them. |
 | GSET-17 | `inertial-scrolling` (bool, default true) | data/app.gschema.xml.in:132-135; rnote-ui/appwindow/appsettings.rs:86-97 | done |  |
 | GSET-18 | `righthanded` (bool, default true) | data/app.gschema.xml.in:136-139; rnote-ui/appwindow/appsettings.rs:49-53 | done |  |
 | GSET-19 | `block-pinch-zoom` (bool, default false) | data/app.gschema.xml.in:140-143 | done |  |
@@ -629,8 +629,8 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 | ID | Feature | Source | Web status | Note |
 |---|---|---|---|---|
 | LAY-01 | Document card uses 32 px wide margins in the settings panel; the sidebar is 500-550 px wide | ui/appwindow.ui:18-27 | done |  |
-| LAY-02 | Pen sidebar is a scrollable overlay (`sidebar_scroller`, min content height 240, vscroll auto) | ui/overlays.ui:54-85 | done |  |
-| LAY-03 | Pen sidebar has six pages in a stack; changing the visible page selects that pen style | rnote-ui/penssidebar/mod.rs:128-166 | done |  |
+| LAY-02 | Pen sidebar is a scrollable overlay (`sidebar_scroller`, min content height 240, vscroll auto) | ui/overlays.ui:54-85 | different | The sidebar is 340 px wide, not 500 to 550. |
+| LAY-03 | Pen sidebar has six pages in a stack; changing the visible page selects that pen style | rnote-ui/penssidebar/mod.rs:128-166 | different | The settings of each tool are in the floating bar only. |
 | LAY-04 | Clicking a pen page's style, builder, highlight, swap, constraint, width or alignment control updates the engine config | rnote-ui/penssidebar/*.rs | done |  |
 | LAY-05 | `refresh_ui` re-syncs all pen pages, the settings panel, the title, undo/redo sensitivity, the zoom label and the pen toggles from the engine | rnote-ui/appwindow/mod.rs:695-920 | done |  |
 | LAY-06 | The canvas shows a pen-style override in the picker and sidebar after a shortcut changes style | rnote-ui/appwindow/mod.rs:716-740 | done |  |
