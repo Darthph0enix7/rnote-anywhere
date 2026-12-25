@@ -71,6 +71,9 @@ test('starts without errors, and the number keys choose the tools', async ({ con
     await page.keyboard.press(`Control+${i + 1}`);
     await expect(id(page, `tool-${tool}`)).toHaveAttribute('aria-checked', 'true');
   }
+  // The number pad, with the key that browsers report while Num Lock is on
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Numpad2', ctrlKey: true, bubbles: true })));
+  await expect(id(page, 'tool-shaper')).toHaveAttribute('aria-checked', 'true');
   expect(problems).toEqual([]);
 });
 

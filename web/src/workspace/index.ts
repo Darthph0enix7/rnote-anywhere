@@ -71,6 +71,8 @@ export {
   splitExtension,
   trashName,
   uniqueNoteName,
+  isImportable,
+  renamedTo,
   withNoteExtension,
   type DirHandle,
   type EntryInfo,

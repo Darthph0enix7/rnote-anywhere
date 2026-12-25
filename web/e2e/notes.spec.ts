@@ -142,3 +142,22 @@ test('a file changed elsewhere is never overwritten without a decision', async (
   expect(await noteSize(page, 'Lab.rnote')).toBe('from elsewhere'.length);
   expect(await noteSize(page, 'Lab (copy).rnote')).toBeGreaterThan(100);
 });
+
+test('renaming a note keeps it a note, and the open tab follows', async ({ context }) => {
+  const { page } = await start(context);
+  await draw(page);
+  await saveInNotebook(page, 'Before');
+  if (!(await id(page, 'sidebar').isVisible())) await id(page, 'sidebar-toggle').click();
+  await id(page, 'entry-rename-Before.rnote').dispatchEvent('click');
+  await expect(id(page, 'rename-input')).toBeFocused();
+  // Typed over the selection, as a user would
+  await page.keyboard.type('After');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-dialog="rename-dialog"]')).toHaveCount(0);
+  await expect(id(page, 'doc-title')).toContainText('After');
+  const before = await noteSize(page, 'After.rnote');
+  expect(before).toBeGreaterThan(0);
+  await draw(page, 2);
+  await expect.poll(() => noteSize(page, 'After.rnote'), { timeout: 15_000 }).toBeGreaterThan(before);
+  expect(await noteSize(page, 'Before.rnote')).toBe(0);
+});

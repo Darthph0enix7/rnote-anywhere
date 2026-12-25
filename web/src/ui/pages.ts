@@ -2,7 +2,7 @@
 // formats (crates/rnote-engine/src/document/format.rs). The sizes are stored
 // portrait in millimetres and the orientation swaps them.
 
-export type FormatPreset = 'a3' | 'a4' | 'a5' | 'us_letter' | 'us_legal' | 'custom';
+export type FormatPreset = 'a6' | 'a5' | 'a4' | 'a3' | 'a2' | 'us_letter' | 'us_legal' | 'custom';
 
 export interface PresetInfo {
   id: FormatPreset;
@@ -12,9 +12,11 @@ export interface PresetInfo {
 }
 
 export const PRESETS: PresetInfo[] = [
+  { id: 'a6', label: 'A6', mm: [105, 148] },
   { id: 'a5', label: 'A5', mm: [148, 210] },
   { id: 'a4', label: 'A4', mm: [210, 297] },
   { id: 'a3', label: 'A3', mm: [297, 420] },
+  { id: 'a2', label: 'A2', mm: [420, 594] },
   { id: 'us_letter', label: 'US Letter', mm: [215.9, 279.4] },
   { id: 'us_legal', label: 'US Legal', mm: [215.9, 355.6] },
   { id: 'custom', label: 'Custom size', mm: null },

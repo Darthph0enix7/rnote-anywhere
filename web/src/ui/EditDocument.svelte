@@ -218,7 +218,7 @@
     <div class="row"><span class="row-name">Pattern Height</span>
       <input class="input input-num" type="text" inputmode="numeric" disabled={!hasDoc || doc?.background.pattern === 'none'} data-testid="pattern-height" value={phText} oninput={(e) => (phText = (e.currentTarget as HTMLInputElement).value)} onchange={commitPatternSize} /></div>
     <div class="row"><span class="row-name">Pattern Width</span>
-      <input class="input input-num" type="text" inputmode="numeric" disabled={!hasDoc || doc?.background.pattern === 'none'} data-testid="pattern-size-w" value={pwText} oninput={(e) => (pwText = (e.currentTarget as HTMLInputElement).value)} onchange={commitPatternSize} /></div>
+      <input class="input input-num" type="text" inputmode="numeric" disabled={!hasDoc || !(doc?.background.pattern === 'grid' || doc?.background.pattern === 'dots')} data-testid="pattern-size-w" value={pwText} oninput={(e) => (pwText = (e.currentTarget as HTMLInputElement).value)} onchange={commitPatternSize} /></div>
     <label class="row"><span class="row-name">Show Origin Indicator</span>
       <input type="checkbox" role="switch" checked={doc?.format.show_origin_indicator ?? true} data-testid="show-origin" onchange={(e) => toggleOrigin((e.currentTarget as HTMLInputElement).checked)} /></label>
     <div class="row"><span class="row-name">Invert Color Brightness</span>

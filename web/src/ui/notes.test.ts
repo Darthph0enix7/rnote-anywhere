@@ -51,13 +51,13 @@ const editorOf = (note: Note) => note.editor as unknown as FakeEditor;
 const ref = (name: string, ...segments: string[]): NoteRef => ({ workspace, segments, name });
 const read = async (r: NoteRef) => decode((await store.readNote(r)).bytes);
 
-async function open(name: string): Promise<Note> {
-  const work = notes.openRef(ref(name));
+/** Mounts new tabs until the work is done. */
+async function mounting<T>(work: Promise<T>): Promise<T> {
   const timer = setInterval(mount, 1);
-  const note = await work;
-  clearInterval(timer);
-  return note!;
+  return work.finally(() => clearInterval(timer));
 }
+
+const open = async (name: string): Promise<Note> => (await mounting(notes.openRef(ref(name))))!;
 
 beforeEach(async () => {
   FakeEditor.copies.clear();
@@ -97,6 +97,19 @@ describe('opening', () => {
     await open('a.rnote');
     expect(notes.list).toHaveLength(2);
     expect(editorOf(notes.list[0]!).content).toBe('mine');
+  });
+
+  it('shows a file from the computer again instead of opening it twice', async () => {
+    const openFile = (name: string, content: string) => mounting(notes.openFile(name, encode(content), null));
+    const one = await openFile('a.rnote', 'A');
+    const other = await openFile('b.rnote', 'B');
+    expect(await openFile('a.rnote', 'A')).toBe(one);
+    expect(notes.active).toBe(one);
+    expect(notes.list).toHaveLength(2);
+    // The same name with other content is another file
+    const changed = await openFile('a.rnote', 'changed');
+    expect([one, other]).not.toContain(changed);
+    expect(notes.list).toHaveLength(3);
   });
 
   it('keeps what is open if a file is damaged', async () => {

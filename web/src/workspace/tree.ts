@@ -404,6 +404,23 @@ export function withNoteExtension(name: string): string {
   return name.toLowerCase().endsWith(NOTE_EXTENSION) ? name : name + NOTE_EXTENSION;
 }
 
+/** Whether a file that is not a note can be imported. */
+export function isImportable(name: string): boolean {
+  return /\.(pdf|xopp|svg|png|jpe?g|txt)$/i.test(name);
+}
+
+/**
+ * The name an entry gets when the user renames it. A forgotten extension is added again, because a
+ * note without it would vanish from the notebook.
+ */
+export function renamedTo(entry: { kind: 'folder' | 'note' | 'other'; name: string }, typed: string): string {
+  if (entry.kind === 'folder') return typed;
+  if (entry.kind === 'note') return withNoteExtension(typed);
+  const known = isImportable(typed);
+  const { extension } = splitExtension(entry.name);
+  return known || typed.toLowerCase().endsWith(extension.toLowerCase()) ? typed : typed + extension;
+}
+
 /**
  * The name a duplicate gets: `note.rnote` becomes `note - 1.rnote`, then
  * `note - 2.rnote`. Desktop Rnote uses `" - N"` too. A duplicate suffix the

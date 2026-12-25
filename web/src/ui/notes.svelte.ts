@@ -44,6 +44,13 @@ const SAVE_PAUSE_MIN_MS = 3000;
 const SAVE_PAUSE_MAX_MS = 60_000;
 const SAVE_PAUSE_FACTOR = 10;
 
+/** FNV-1a. Only compared together with the name and the length. */
+function checksum(bytes: Uint8Array): number {
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193);
+  return hash >>> 0;
+}
+
 export class Note implements TabView {
   fileName = $state<string | null>(null);
   ref = $state.raw<NoteRef | null>(null);
@@ -59,6 +66,8 @@ export class Note implements TabView {
   config = $state.raw<EngineConfig | null>(null);
 
   stamp: NoteStamp | null = null;
+  /** Recognises a file that is opened again, where the browser gives no access to the file itself. */
+  source: string | null = null;
   autosave: Autosave | null = null;
   /** Gives the note free for other windows. */
   release: (() => void) | null = null;
@@ -218,6 +227,7 @@ export class Notes {
     note.ref = place.ref ?? null;
     note.handle = place.handle ?? null;
     note.stamp = place.stamp ?? null;
+    note.source = null;
     note.conflict = false;
     note.failure = null;
     this.stopAutosave(note);
@@ -339,9 +349,17 @@ export class Notes {
         }
       }
     }
+    const source = handle ? null : `${name} ${bytes.length} ${checksum(bytes)}`;
+    const opened = source && this.list.find((note) => note.source === source);
+    if (opened) {
+      this.activate(opened.id);
+      return opened;
+    }
     try {
       const stamp = handle ? await stampOfFile(handle) : undefined;
-      return await this.show(bytes, { fileName: name, handle, stamp });
+      const note = await this.show(bytes, { fileName: name, handle, stamp });
+      note.source = source;
+      return note;
     } catch (error) {
       this.options.message(`${name} could not be opened. ${reason(error)}`, 'error');
       return null;

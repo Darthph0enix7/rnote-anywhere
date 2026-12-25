@@ -2,6 +2,7 @@
   // The workspace browser: the notebooks bar, the folder path, the file list,
   // the search and the trash. All actions go through the storage layer.
   import { tick } from 'svelte';
+  import { isImportable, renamedTo, splitExtension } from '../workspace';
   import {
     isWorkspaceError, type Workspace, type WorkspaceIcon, type FolderEntry, type TrashItem, type SearchHit,
     type StorageInfo, WORKSPACE_ICONS,
@@ -35,7 +36,7 @@
   let trashOpen = $state(false);
   let trash = $state<TrashItem[]>([]);
   let trashBusy = $state(false);
-  let editing = $state<{ kind: 'rename'; name: string } | { kind: 'new-folder' } | { kind: 'edit-workspace' } | { kind: 'new-workspace' } | { kind: 'remove-workspace'; text: string } | null>(null);
+  let editing = $state<{ kind: 'rename'; name: string; entry: FolderEntry } | { kind: 'new-folder' } | { kind: 'edit-workspace' } | { kind: 'new-workspace' } | { kind: 'remove-workspace'; text: string } | null>(null);
   let editName = $state('');
   let editColor = $state('#3584e4');
   let editIcon = $state<WorkspaceIcon>('folder');
@@ -88,7 +89,9 @@
     if (!store || !currentId) { entries = []; return; }
     try {
       loadError = '';
-      entries = await store.listFolder(currentId, segments);
+      // Like desktop, without files that can not be opened
+      const all = await store.listFolder(currentId, segments);
+      entries = all.filter((entry) => entry.kind !== 'other' || isImportable(entry.name));
     } catch (e) {
       if (isWorkspaceError(e, 'folder-not-found')) {
         segments = [];
@@ -221,12 +224,16 @@
   function startRename(entry: FolderEntry): void {
     editName = entry.name;
     editError = '';
-    editing = { kind: 'rename', name: entry.name };
+    editing = { kind: 'rename', name: entry.name, entry };
+    // Only the name is selected, so that typing does not replace the extension
+    const end = entry.kind === 'folder' ? entry.name.length : splitExtension(entry.name).stem.length;
+    void tick().then(() => document.querySelector<HTMLInputElement>('#rename-field')?.setSelectionRange(0, end));
   }
   async function doRename(name: string): Promise<void> {
-    if (!store || !currentId) return;
-    const to = editName.trim();
-    if (!to) return;
+    if (!store || !currentId || editing?.kind !== 'rename') return;
+    const typed = editName.trim();
+    if (!typed) return;
+    const to = renamedTo(editing.entry, typed);
     if (to === name) { editing = null; return; }
     try {
       const made = await store.renameEntry(currentId, [...segments], name, to);
