@@ -7,7 +7,7 @@
 // that, so drawing can move to workers or WebGL once a real tablet has been measured.
 
 import { StrokeKind, type WebEngine } from '../engine-pkg/ink_web';
-import { drawBackground, type DocumentConfig } from './background';
+import { drawBackground, drawOrigin, type DocumentConfig } from './background';
 import { decode, emptyBox, replay, type Box, type Ctx, type DrawList } from './replay';
 import { StrokeResources } from './resources';
 
@@ -15,7 +15,7 @@ export const TILE = 512;
 const MAX_TILES = 128;
 /** Time per frame for drawing tiles, so that input is handled in between. */
 const SLICE_MS = 8;
-const DESK_COLOR = '#d5d7db';
+const DEFAULT_DESK_COLOR = '#d5d7db';
 
 interface Tile {
   canvas: HTMLCanvasElement;
@@ -88,6 +88,16 @@ export class Renderer {
   private tileScale = 1;
   private frame = 0;
   private clock = 0;
+
+  /** Around the page. Comes from the theme of the app. */
+  private deskColor = DEFAULT_DESK_COLOR;
+
+  /** To be called when the theme changed. */
+  updateTheme(): void {
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--desk').trim();
+    this.deskColor = color || DEFAULT_DESK_COLOR;
+    this.requestFrame();
+  }
 
   constructor(private readonly engine: WebEngine) {
     this.config = JSON.parse(engine.document_config()) as DocumentConfig;
@@ -428,7 +438,7 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.over.style.visibility = this.split ? 'visible' : 'hidden';
     if (this.split) this.overCtx.clearRect(0, 0, this.over.width, this.over.height);
-    ctx.fillStyle = DESK_COLOR;
+    ctx.fillStyle = this.deskColor;
     ctx.fillRect(0, 0, this.page.width, this.page.height);
     if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
 
@@ -449,6 +459,10 @@ export class Renderer {
     ctx.fillStyle = `rgb(${c.r * 255}, ${c.g * 255}, ${c.b * 255})`;
     ctx.fillRect(left, top, right - left, bottom - top);
     ctx.restore();
+    // The part outside of the document. The tiles contain the rest, below the strokes.
+    ctx.setTransform(scale, 0, 0, scale, -ox, -oy);
+    drawOrigin(ctx, this.config, scale / this.dpr);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     const inkCtx = this.split ? this.overCtx : ctx;
     const place = (tile: Tile) => {
@@ -545,6 +559,7 @@ export class Renderer {
     const area = this.tileArea(tile);
     const inside = this.begin(tile.ctx, tile);
     drawBackground(tile.ctx, this.config, inside, tile.scale / this.dpr);
+    drawOrigin(tile.ctx, this.config, tile.scale / this.dpr);
     const keys = [...this.engine.strokes_in(area.x0, area.y0, area.x1, area.y1)];
     const ink = keys.filter((key) => !this.engine.is_below_ink(key));
     for (const key of keys.slice(0, keys.length - ink.length)) this.drawStroke(tile.ctx, key, area);

@@ -148,3 +148,23 @@ function drawPattern(ctx: Ctx, bg: DocumentConfig['background'], area: Box, scal
     ctx.stroke();
   }
 }
+
+const ORIGIN_SIZE = 17;
+const ORIGIN_LINE_WIDTH = 1.5;
+const ORIGIN_COLOR = '#26a269';
+
+/** The cross at the origin of the document. It has the same size on screen at every zoom level. */
+export function drawOrigin(ctx: Ctx, config: DocumentConfig, scale: number): void {
+  if (!config.format.show_origin_indicator) return;
+  const r = (ORIGIN_SIZE - ORIGIN_LINE_WIDTH) / 2 / scale;
+  ctx.beginPath();
+  ctx.moveTo(-r, -r);
+  ctx.lineTo(r, r);
+  ctx.moveTo(-r, r);
+  ctx.lineTo(r, -r);
+  ctx.strokeStyle = ORIGIN_COLOR;
+  ctx.lineWidth = ORIGIN_LINE_WIDTH / scale;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([]);
+  ctx.stroke();
+}

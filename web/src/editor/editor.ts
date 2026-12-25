@@ -114,6 +114,7 @@ export class Editor implements InputTarget, TextTarget {
   private revision = 0;
   private exportedRevision = -1;
   private notifyQueued = false;
+  private readonly themeObserver: MutationObserver;
   private disposed = false;
   /** Whether this is the note the user works on. Others ignore the keyboard and the clipboard. */
   private active = true;
@@ -162,6 +163,9 @@ export class Editor implements InputTarget, TextTarget {
     });
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
+    this.renderer.updateTheme();
+    this.themeObserver = new MutationObserver(() => this.renderer.updateTheme());
+    this.themeObserver.observe(document.documentElement, { attributeFilter: ['data-theme'] });
     editors.add(this);
     document.addEventListener('visibilitychange', this.onHidden);
     this.resize();
@@ -181,6 +185,7 @@ export class Editor implements InputTarget, TextTarget {
     document.removeEventListener('paste', this.onPaste);
     this.input.dispose();
     this.observer.disconnect();
+    this.themeObserver.disconnect();
     this.renderer.dispose();
     this.listeners.clear();
     // The copy of a saved note may still be on its way out

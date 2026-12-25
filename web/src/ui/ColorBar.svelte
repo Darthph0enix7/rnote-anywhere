@@ -7,6 +7,7 @@
   import { ui, setActivePad, setActiveColor, setPalette, toast } from './state.svelte';
   import { cssRgba, solidHex, alphaPercent, alpha255, sameColor, colorName, PALETTE_DEFAULTS, cloneColor } from './palette';
   import type { Color } from '../editor/background';
+  import ColorIcon from './ColorIcon.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -20,6 +21,12 @@
   const palette = $derived(ui.palette.v);
   const active = $derived(ui.palette.v.active === 'stroke' ? ui.palette.v.stroke : ui.palette.v.fill);
   const activeName = $derived(colorName(active));
+
+  /** Black or white, whichever is readable on the colour. */
+  function onColor(c: Color): string {
+    if (c.a < 0.5) return 'var(--text)';
+    return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.5 ? '#000' : '#fff';
+  }
 
   function padTitle(which: 'stroke' | 'fill'): string {
     const c = which === 'stroke' ? ui.palette.v.stroke : ui.palette.v.fill;
@@ -109,9 +116,10 @@
       aria-pressed={palette.active === 'stroke'}
       title={padTitle('stroke')}
       data-testid="pad-stroke"
+      style="--swatch: {cssRgba(palette.stroke)}; --on-swatch: {onColor(palette.stroke)}"
       onclick={() => pad('stroke')}
     >
-      <span class="pad-chip" style="--swatch: {cssRgba(palette.stroke)}"></span>
+      <ColorIcon name="stroke-color" />
     </button>
     <button
       class="pad pad-fill"
@@ -121,9 +129,10 @@
       aria-pressed={palette.active === 'fill'}
       title={padTitle('fill')}
       data-testid="pad-fill"
+      style="--swatch: {cssRgba(palette.fill)}; --on-swatch: {onColor(palette.fill)}"
       onclick={() => pad('fill')}
     >
-      <span class="pad-chip" style="--swatch: {cssRgba(palette.fill)}"></span>
+      <ColorIcon name="fill-color" />
     </button>
   </div>
   <span class="cb-sep" aria-hidden="true"></span>
@@ -131,10 +140,9 @@
     {#each palette.colors as c, index (c.name)}
       <button
         class="swatch"
-        class:transparent={c.color.a === 0}
         class:selected={sameColor(active, c.color)}
         type="button"
-        style="--swatch: {cssRgba(c.color)}"
+        style="--swatch: {cssRgba(c.color)}; --on-swatch: {onColor(c.color)}"
         aria-label="{c.name} colour"
         aria-pressed={sameColor(active, c.color)}
         title={c.name}
@@ -153,8 +161,7 @@
     data-testid="color-custom"
     onclick={openPicker}
   >
-    <span class="cb-picker-chip" style="--swatch: {cssRgba(active)}"></span>
-    <Icon name="palette" size={14} />
+    <ColorIcon name="preferences-color" />
   </button>
 
   {#if pickerOpen}
@@ -202,87 +209,57 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 8px;
-    border-radius: 999px;
+    padding: 5px 6px;
+    border-radius: 14px;
     background: var(--bar-bg);
     color: var(--text);
     box-shadow: var(--shadow-1);
     border: 1px solid var(--border-soft);
     backdrop-filter: blur(14px);
   }
-  .cb-pads { display: flex; align-items: center; gap: 2px; }
-  .pad {
-    position: relative;
+  .cb-pads { display: flex; align-items: center; gap: 3px; }
+  /* Colours lie on a checkerboard, so that transparent ones can be recognised */
+  .pad,
+  .swatch {
+    --size: 32px;
+    --check: rgba(128, 128, 128, 0.35);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    border-radius: 9px;
-    border: 1.5px solid var(--border);
-    background: var(--bar-bg);
-    cursor: pointer;
-    padding: 3px;
-  }
-  .pad-chip {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    background: var(--swatch);
-    box-shadow: inset 0 0 0 1px var(--swatch-inner);
-  }
-  .pad-fill .pad-chip { border-radius: 4px; }
-  .pad.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-  .cb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 1px; }
-  .swatches {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 2px;
-  }
-  .swatch {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    min-height: 24px;
-    border-radius: 6px;
-    border: 1px solid var(--swatch-border);
-    background: var(--swatch);
-    cursor: pointer;
+    width: var(--size);
+    height: var(--size);
+    min-width: var(--size);
+    min-height: var(--size);
     padding: 0;
-    box-shadow: inset 0 0 0 1px var(--swatch-inner);
-    transition: transform 120ms ease;
+    border: 1px solid var(--swatch-border);
+    color: var(--on-swatch);
+    background:
+      linear-gradient(var(--swatch), var(--swatch)),
+      repeating-conic-gradient(var(--check) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
+      var(--surface);
+    cursor: pointer;
+    transition: filter 150ms ease-out, box-shadow 150ms ease-out;
   }
-  .swatch.transparent {
-    background-image:
-      linear-gradient(45deg, #b9bcc2 25%, transparent 25%, transparent 75%, #b9bcc2 75%),
-      linear-gradient(45deg, #b9bcc2 25%, transparent 25%, transparent 75%, #b9bcc2 75%);
-    background-size: 8px 8px;
-    background-position: 0 0, 4px 4px;
-    background-color: #fff;
-    position: relative;
-    overflow: hidden;
+  .pad { border-radius: 5px; }
+  .swatch { border-radius: 3px; }
+  .pad:hover,
+  .swatch:hover { filter: brightness(93%); }
+  .pad:active,
+  .swatch:active { filter: brightness(86%); }
+  .pad.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 3px 1px var(--accent), inset 0 -3px 0 0 var(--on-swatch);
   }
-  .swatch.transparent::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to right, transparent 45%, #d14444 45%, #d14444 55%, transparent 55%);
-    transform: rotate(-45deg);
-  }
-  .swatch.selected { box-shadow: 0 0 0 2px var(--bar-bg), 0 0 0 4px var(--accent); }
-  .swatch:hover { transform: scale(1.1); }
+  .swatch.selected { box-shadow: inset 0 -3px 0 0 var(--on-swatch); }
+  .cb-sep { width: 1px; height: 28px; background: var(--border); margin: 0 1px; }
+  .swatches { display: flex; align-items: center; gap: 6px; }
   .cb-picker {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    min-width: 34px;
-    height: 30px;
-    padding: 0 6px;
+    width: 34px;
+    height: 32px;
+    padding: 0;
     border: 0;
     border-radius: 9px;
     background: transparent;
@@ -291,14 +268,6 @@
   }
   .cb-picker:hover { background: var(--hover); }
   .cb-picker.on { background: var(--accent-soft); color: var(--accent-strong); }
-  .cb-picker-chip {
-    display: block;
-    width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    background: var(--swatch);
-    border: 1px solid var(--swatch-border);
-  }
   /* The popover belongs to the bar and shares its stacking context. While it
      is open the bar itself rises above the settings and tool bars, so the
      popover is never painted underneath them. */
@@ -331,16 +300,16 @@
   .cp-hex { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 0.8rem; color: var(--text-dim); flex: 1; }
   @media (max-width: 720px) {
     .colorbar { top: 8px; gap: 3px; padding: 4px 5px; max-width: calc(100vw - 8px); }
-    .swatch { width: 22px; height: 22px; min-width: 22px; min-height: 22px; }
-    .pad { width: 30px; height: 30px; min-width: 30px; min-height: 30px; }
+    .pad,
+    .swatch { --size: 28px; }
+    .swatches { gap: 4px; }
     .color-popover { right: auto; left: 50%; transform: translateX(-50%); width: min(280px, calc(100vw - 16px)); max-height: calc(100dvh - 120px); }
   }
-  @media (max-width: 420px) {
-    .colorbar { gap: 2px; padding: 4px 4px; }
+  @media (max-width: 480px) {
+    .colorbar { gap: 3px; padding: 4px 5px; }
+    .pad,
+    .swatch { --size: 25px; }
     .swatches { gap: 3px; }
-    .swatch { width: 22px; height: 22px; min-width: 22px; min-height: 22px; border-radius: 5px; }
-    .pad { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 2px; }
-    .cb-picker { min-width: 30px; padding: 0 4px; }
-    .cb-picker > :global(svg) { display: none; }
+    .cb-picker { width: 28px; }
   }
 </style>
