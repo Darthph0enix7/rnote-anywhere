@@ -5,6 +5,7 @@ pub mod core;
 pub mod snapshot;
 pub mod strokecontent;
 pub mod view;
+pub mod visual_debug;
 
 // Re-exports
 pub use animation::Animation;

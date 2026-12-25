@@ -390,6 +390,18 @@ impl WebEngine {
         encode(&self.inner.pen_overlay())
     }
 
+    pub fn debug_overlay(&self) -> Vec<f64> {
+        encode(&self.inner.debug_overlay())
+    }
+
+    /// Number of strokes: all, in the view, selected, trashed.
+    pub fn debug_statistics(&self) -> Vec<u32> {
+        let s = self.inner.debug_statistics();
+        [s.total, s.in_viewport, s.selected, s.trashed]
+            .map(|n| n as u32)
+            .to_vec()
+    }
+
     pub fn needs_animation_frame(&self) -> bool {
         self.inner.needs_animation_frame()
     }

@@ -255,6 +255,21 @@ export class Editor implements InputTarget, TextTarget {
     return this.input.onPointerDown(listener);
   }
 
+  /** A small picture of what the note shows, not larger than the given size in pixels. */
+  thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
+    return this.renderer.thumbnail(maxWidth, maxHeight);
+  }
+
+  /** Whether bounds, hitboxes, positions and statistics are shown. */
+  get visualDebug(): boolean {
+    return this.renderer.debug;
+  }
+
+  set visualDebug(on: boolean) {
+    this.renderer.debug = on;
+    this.renderer.requestOverlay();
+  }
+
   /** The latest pen events as text, for finding problems with a tablet. */
   get inputLog(): string {
     return this.input.logText;

@@ -286,14 +286,53 @@ export class Renderer {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
     }
-    this.overlayUsed = data.length > 0;
+    this.overlayUsed = data.length > 0 || this.debug;
     if (this.overlayUsed) {
       const [ox, oy] = this.origin();
       const scale = this.scale();
       ctx.setTransform(scale, 0, 0, scale, -ox, -oy);
       replay(ctx, decode(data));
+      if (this.debug) this.drawDebug(ctx);
     }
     if (animated) this.requestOverlay();
+  }
+
+  /** Shows bounds, hitboxes, positions and statistics. */
+  debug = false;
+
+  private drawDebug(ctx: CanvasRenderingContext2D): void {
+    replay(ctx, decode(this.engine.debug_overlay()));
+    const [total, inView, selected, trashed] = this.engine.debug_statistics();
+    const lines = [
+      `strokes in store: ${total}`,
+      `strokes in current viewport: ${inView}`,
+      `strokes selected: ${selected}`,
+      `strokes trashed: ${trashed}`,
+      `tiles: ${this.tiles.size}`,
+    ];
+    const [width, height, margin] = [270, 100, 20];
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const right = this.overlay.width / this.dpr - margin;
+    ctx.fillStyle = 'rgba(26, 26, 26, 0.8)';
+    ctx.fillRect(right - width, margin, width, height);
+    ctx.fillStyle = 'rgb(204, 255, 255)';
+    ctx.font = '12px monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    lines.forEach((line, i) => ctx.fillText(line, right - 10, margin + 10 + i * 17));
+  }
+
+  /** A small picture of what is shown at the moment. */
+  thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
+    const { width, height } = this.page;
+    const factor = Math.min(1, maxWidth / width, maxHeight / height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * factor));
+    canvas.height = Math.max(1, Math.round(height * factor));
+    const ctx = context(canvas);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this.page, 0, 0, canvas.width, canvas.height);
+    return canvas;
   }
 
   // Frames

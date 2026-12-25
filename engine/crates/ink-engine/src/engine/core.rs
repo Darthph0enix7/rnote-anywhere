@@ -390,6 +390,16 @@ impl Engine {
         scene
     }
 
+    /// Bounds, hitboxes and positions of everything in the view, for finding problems.
+    pub fn debug_overlay(&self) -> Scene {
+        let pen_bounds = self.penholder.bounds_on_doc(&engine_view!(self));
+        super::visual_debug::draw(self, pen_bounds)
+    }
+
+    pub fn debug_statistics(&self) -> super::visual_debug::Statistics {
+        super::visual_debug::statistics(self)
+    }
+
     /// Advance animations. Returns whether another frame is needed.
     pub fn animation_frame(&mut self, now: Instant) -> bool {
         if self.animation.process_frame() {

@@ -422,3 +422,16 @@ fn a_cleared_document_can_be_restored() {
     let _ = pen.engine.undo(now);
     assert_eq!(pen.strokes().len(), 2);
 }
+
+#[test]
+fn the_debugging_view_counts_and_shows_trashed_strokes() {
+    let mut pen = Pen::with_two_shapes();
+    let _ = (pen.engine).set_view_size(nalgebra::vector![2000.0, 2000.0], 1.0);
+    let before = pen.engine.debug_statistics();
+    assert_eq!((before.total, before.trashed), (2, 0));
+    assert!(!pen.engine.debug_overlay().is_empty());
+    let now = pen.now();
+    let _ = pen.engine.clear_document(now);
+    let after = pen.engine.debug_statistics();
+    assert_eq!((after.total, after.trashed), (2, 2));
+}
