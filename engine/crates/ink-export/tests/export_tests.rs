@@ -5,8 +5,8 @@
 
 use ink_compose::scene::DrawCmd;
 use ink_export::{
-    export_jpeg, export_pdf, export_png, export_svg, Area, Bitmap, Error, Item, JpegOptions,
-    Page, PdfOptions, PngOptions, SvgImage, SvgOptions,
+    Area, Bitmap, Error, Item, JpegOptions, Page, PdfOptions, PngOptions, SvgImage, SvgOptions,
+    export_jpeg, export_pdf, export_png, export_svg,
 };
 use kurbo::{Affine, BezPath, Point, Shape};
 use piet::{LineCap, LineJoin, StrokeStyle};
@@ -50,15 +50,27 @@ fn page_with(items: Vec<Item>) -> Page {
 
 #[test]
 fn svg_is_standalone_with_page_clip() {
-    let page = page_with(vec![Item::Commands(vec![fill(rect(10.0, 10.0, 50.0, 40.0), 0xff0000ff)])]);
+    let page = page_with(vec![Item::Commands(vec![fill(
+        rect(10.0, 10.0, 50.0, 40.0),
+        0xff0000ff,
+    )])]);
     let out = export_svg(&page, &SvgOptions::default()).unwrap();
     assert!(out.svg.starts_with("<?xml version=\"1.0\""));
-    assert!(out.svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(
+        out.svg
+            .contains("<svg xmlns=\"http://www.w3.org/2000/svg\"")
+    );
     assert!(out.svg.contains("viewBox=\"0 0 100 100\""));
     assert!(out.svg.contains("<clipPath id=\"rn-page\">"));
     // Colours are written as hex, which every SVG 1.1 renderer accepts.
-    assert!(out.svg.contains("<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#ffffff\"/>"));
-    assert!(out.svg.contains("<path d=\"M 10 10 L 50 10 L 50 40 L 10 40 Z \" fill=\"#ff0000\""));
+    assert!(
+        out.svg
+            .contains("<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#ffffff\"/>")
+    );
+    assert!(
+        out.svg
+            .contains("<path d=\"M 10 10 L 50 10 L 50 40 L 10 40 Z \" fill=\"#ff0000\"")
+    );
     assert!(out.svg.trim_end().ends_with("</svg>"));
     assert_eq!(out.report.issues.len(), 0);
     assert_eq!(out.report.pages, 1);
@@ -164,7 +176,10 @@ fn svg_clip_ids_are_unique_per_clip() {
 
 #[test]
 fn png_background_and_fill_pixels() {
-    let page = page_with(vec![Item::Commands(vec![fill(rect(10.0, 10.0, 30.0, 30.0), 0xff0000ff)])]);
+    let page = page_with(vec![Item::Commands(vec![fill(
+        rect(10.0, 10.0, 30.0, 30.0),
+        0xff0000ff,
+    )])]);
     let out = export_png(&page, &PngOptions::default()).unwrap();
     assert_eq!((out.width, out.height), (100, 100));
     let pm = decode_png(&out.bytes);
@@ -323,7 +338,11 @@ fn png_bitmap_rotated_and_sheared() {
     // right at y=65 than at y=35 (4x4 source, so edges are soft).
     assert_eq!(pixel(&pm, 35, 35), [255, 0, 0, 255]);
     assert_eq!(pixel(&pm, 52, 65), [255, 0, 0, 255]);
-    assert_eq!(pixel(&pm, 50, 35)[0] < 200, true, "row 35 is past the red edge");
+    assert_eq!(
+        pixel(&pm, 50, 35)[0] < 200,
+        true,
+        "row 35 is past the red edge"
+    );
 }
 
 #[test]
@@ -419,7 +438,10 @@ fn svg_nested_svg_with_gradient_and_clip_is_embedded() {
     assert!(out.svg.contains("<svg x=\"0\" y=\"0\""));
     assert!(out.svg.contains("viewBox=\"0 0 40 40\""));
     assert!(out.svg.contains("rn-svg-0-"), "ids are prefixed");
-    assert!(out.svg.contains("url(#rn-svg-0-"), "gradient reference rewritten");
+    assert!(
+        out.svg.contains("url(#rn-svg-0-"),
+        "gradient reference rewritten"
+    );
 }
 
 #[test]
@@ -435,7 +457,10 @@ fn svg_two_nested_svgs_get_distinct_ids() {
     let a = svg.matches("id=\"").count();
     // Each image has its own gradient and clip id. The page clip is the only
     // one not prefixed.
-    let prefixed: Vec<&str> = svg.match_indices("rn-svg-").map(|(i, _)| &svg[i..i + 7]).collect();
+    let prefixed: Vec<&str> = svg
+        .match_indices("rn-svg-")
+        .map(|(i, _)| &svg[i..i + 7])
+        .collect();
     let _ = (a, prefixed);
     let first = svg.matches("rn-svg-0-").count();
     let second = svg.matches("rn-svg-1-").count();
@@ -498,7 +523,10 @@ fn pdf_svg_with_filter_is_rasterised_and_counted() {
     let page = page_with(vec![Item::Svg(img)]);
     let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
     assert_eq!(report.rasterised.len(), 1);
-    assert_eq!(report.rasterised[0].reason, ink_export::RasterisedReason::Filter);
+    assert_eq!(
+        report.rasterised[0].reason,
+        ink_export::RasterisedReason::Filter
+    );
     assert_eq!(report.rasterised[0].item, 0);
     assert_eq!(report.rasterised[0].page, 0);
 }
@@ -527,7 +555,10 @@ fn pdf_pages_sizes_and_title() {
 
 #[test]
 fn pdf_empty_pages_is_an_error() {
-    assert_eq!(export_pdf(&[], &PdfOptions::default()).unwrap_err(), Error::NoPages);
+    assert_eq!(
+        export_pdf(&[], &PdfOptions::default()).unwrap_err(),
+        Error::NoPages
+    );
 }
 
 #[test]
@@ -544,7 +575,10 @@ fn pdf_keeps_commands_vector_without_images() {
     let (pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
     assert!(report.rasterised.is_empty());
     let text = String::from_utf8_lossy(&pdf);
-    assert!(!text.contains("/XObject"), "no images for pure vector pages");
+    assert!(
+        !text.contains("/XObject"),
+        "no images for pure vector pages"
+    );
 }
 
 #[test]
@@ -577,7 +611,10 @@ fn pdf_translucent_stroke_uses_alpha() {
     let (pdf, _) = export_pdf(&[page], &PdfOptions::default()).unwrap();
     let text = String::from_utf8_lossy(&pdf);
     // An ExtGState with an alpha value is written for the translucent colour.
-    assert!(text.contains("/CA "), "stroke opacity is a PDF graphics state");
+    assert!(
+        text.contains("/CA "),
+        "stroke opacity is a PDF graphics state"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -620,9 +657,18 @@ fn broken_items_are_skipped_and_reported() {
     page.background = Some(0xffffffff);
 
     for (name, result) in [
-        ("svg", export_svg(&page, &SvgOptions::default()).map(|o| o.report)),
-        ("pdf", export_pdf(&[page.clone()], &PdfOptions::default()).map(|(_, r)| r)),
-        ("png", export_png(&page, &PngOptions::default()).map(|o| o.report)),
+        (
+            "svg",
+            export_svg(&page, &SvgOptions::default()).map(|o| o.report),
+        ),
+        (
+            "pdf",
+            export_pdf(&[page.clone()], &PdfOptions::default()).map(|(_, r)| r),
+        ),
+        (
+            "png",
+            export_png(&page, &PngOptions::default()).map(|o| o.report),
+        ),
     ] {
         let report = result.unwrap();
         assert_eq!(report.issues.len(), 3, "{name}: {:?}", report.issues);
@@ -638,17 +684,34 @@ fn broken_items_are_skipped_and_reported() {
 
 #[test]
 fn invalid_page_size_is_an_error_not_a_panic() {
-    for (w, h) in [(0.0, 10.0), (f64::NAN, 10.0), (-5.0, 5.0), (f64::INFINITY, 1.0)] {
+    for (w, h) in [
+        (0.0, 10.0),
+        (f64::NAN, 10.0),
+        (-5.0, 5.0),
+        (f64::INFINITY, 1.0),
+    ] {
         let page = Page::new(w, h);
-        assert!(matches!(export_svg(&page, &SvgOptions::default()), Err(Error::InvalidPage(_))));
-        assert!(matches!(export_png(&page, &PngOptions::default()), Err(Error::InvalidPage(_))));
-        assert!(matches!(export_jpeg(&page, &JpegOptions::default()), Err(Error::InvalidPage(_))));
+        assert!(matches!(
+            export_svg(&page, &SvgOptions::default()),
+            Err(Error::InvalidPage(_))
+        ));
+        assert!(matches!(
+            export_png(&page, &PngOptions::default()),
+            Err(Error::InvalidPage(_))
+        ));
+        assert!(matches!(
+            export_jpeg(&page, &JpegOptions::default()),
+            Err(Error::InvalidPage(_))
+        ));
     }
 }
 
 #[test]
 fn raster_size_that_cannot_be_allocated_is_an_error() {
-    let page = page_with(vec![Item::Commands(vec![fill(rect(0.0, 0.0, 10.0, 10.0), 0xff0000ff)])]);
+    let page = page_with(vec![Item::Commands(vec![fill(
+        rect(0.0, 0.0, 10.0, 10.0),
+        0xff0000ff,
+    )])]);
     let huge = PngOptions {
         scale: 1e6,
         area: None,
@@ -660,13 +723,19 @@ fn raster_size_that_cannot_be_allocated_is_an_error() {
         area: None,
         fonts: ink_export::Fonts::default(),
     };
-    assert!(matches!(export_png(&page, &big), Err(Error::InvalidOption(_))));
+    assert!(matches!(
+        export_png(&page, &big),
+        Err(Error::InvalidOption(_))
+    ));
     let nan = PngOptions {
         scale: f64::NAN,
         area: None,
         fonts: ink_export::Fonts::default(),
     };
-    assert!(matches!(export_png(&page, &nan), Err(Error::InvalidOption(_))));
+    assert!(matches!(
+        export_png(&page, &nan),
+        Err(Error::InvalidOption(_))
+    ));
 }
 
 #[test]
@@ -677,7 +746,10 @@ fn jpeg_quality_out_of_range_is_an_error() {
             quality: q,
             ..Default::default()
         };
-        assert!(matches!(export_jpeg(&page, &opts), Err(Error::InvalidOption(_))));
+        assert!(matches!(
+            export_jpeg(&page, &opts),
+            Err(Error::InvalidOption(_))
+        ));
     }
 }
 
@@ -687,15 +759,22 @@ fn jpeg_quality_out_of_range_is_an_error() {
 
 #[test]
 fn png_scale_and_sub_area() {
-    let page = Page::new(100.0, 100.0)
-        .with_background(0xffffffff);
+    let page = Page::new(100.0, 100.0).with_background(0xffffffff);
     let mut page = page;
-    page.items.push(Item::Commands(vec![fill(rect(20.0, 20.0, 60.0, 60.0), 0xff0000ff)]));
+    page.items.push(Item::Commands(vec![fill(
+        rect(20.0, 20.0, 60.0, 60.0),
+        0xff0000ff,
+    )]));
     let out = export_png(
         &page,
         &PngOptions {
             scale: 2.0,
-            area: Some(Area { x: 10.0, y: 10.0, width: 60.0, height: 60.0 }),
+            area: Some(Area {
+                x: 10.0,
+                y: 10.0,
+                width: 60.0,
+                height: 60.0,
+            }),
             fonts: ink_export::Fonts::default(),
         },
     )
@@ -712,7 +791,10 @@ fn png_scale_and_sub_area() {
 fn jpeg_transparent_background_is_white() {
     // No background colour: the page is transparent, and JPEG must show white.
     let mut page = Page::new(50.0, 50.0);
-    page.items.push(Item::Commands(vec![fill(rect(0.0, 0.0, 10.0, 10.0), 0xff0000ff)]));
+    page.items.push(Item::Commands(vec![fill(
+        rect(0.0, 0.0, 10.0, 10.0),
+        0xff0000ff,
+    )]));
     let out = export_jpeg(
         &page,
         &JpegOptions {
@@ -731,10 +813,24 @@ fn jpeg_transparent_background_is_white() {
     let pixels = decoder.decode().expect("valid jpeg");
     let info = decoder.info().unwrap();
     let w = info.width as usize;
-    let (r, g, b) = (pixels[3 * (25 * w + 25)], pixels[3 * (25 * w + 25) + 1], pixels[3 * (25 * w + 25) + 2]);
-    assert!(r > 240 && g > 240 && b > 240, "background is white: {r} {g} {b}");
-    let (r2, g2, b2) = (pixels[3 * (5 * w + 5)], pixels[3 * (5 * w + 5) + 1], pixels[3 * (5 * w + 5) + 2]);
-    assert!(r2 > 200 && g2 < 80 && b2 < 80, "fill is red: {r2} {g2} {b2}");
+    let (r, g, b) = (
+        pixels[3 * (25 * w + 25)],
+        pixels[3 * (25 * w + 25) + 1],
+        pixels[3 * (25 * w + 25) + 2],
+    );
+    assert!(
+        r > 240 && g > 240 && b > 240,
+        "background is white: {r} {g} {b}"
+    );
+    let (r2, g2, b2) = (
+        pixels[3 * (5 * w + 5)],
+        pixels[3 * (5 * w + 5) + 1],
+        pixels[3 * (5 * w + 5) + 2],
+    );
+    assert!(
+        r2 > 200 && g2 < 80 && b2 < 80,
+        "fill is red: {r2} {g2} {b2}"
+    );
 }
 
 #[test]

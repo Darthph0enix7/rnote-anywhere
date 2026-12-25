@@ -203,7 +203,11 @@ fn write_commands(
                 }
                 top.open += 1;
             }
-            DrawCmd::Fill { path, rgba, even_odd } => {
+            DrawCmd::Fill {
+                path,
+                rgba,
+                even_odd,
+            } => {
                 if rgba & 0xff == 0 || path.is_empty() {
                     continue;
                 }
@@ -221,7 +225,12 @@ fn write_commands(
                     shared::css_rgba(*rgba)
                 ));
             }
-            DrawCmd::Stroke { path, rgba, width, style } => {
+            DrawCmd::Stroke {
+                path,
+                rgba,
+                width,
+                style,
+            } => {
                 if rgba & 0xff == 0 || path.is_empty() || *width <= 0.0 {
                     continue;
                 }
@@ -275,7 +284,10 @@ fn stroke_attributes(style: &StrokeStyle) -> String {
         s.push_str(&format!(" stroke-dasharray=\"{list}\""));
     }
     if style.dash_offset != 0.0 {
-        s.push_str(&format!(" stroke-dashoffset=\"{}\"", num(style.dash_offset)));
+        s.push_str(&format!(
+            " stroke-dashoffset=\"{}\"",
+            num(style.dash_offset)
+        ));
     }
     s
 }

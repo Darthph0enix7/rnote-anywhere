@@ -140,7 +140,9 @@ fn pages() -> Vec<(&'static str, Page)> {
             style,
         });
         cmds.push(DrawCmd::Save);
-        cmds.push(DrawCmd::Transform(Affine::translate((60.0, 20.0)) * Affine::rotate(0.4)));
+        cmds.push(DrawCmd::Transform(
+            Affine::translate((60.0, 20.0)) * Affine::rotate(0.4),
+        ));
         cmds.push(DrawCmd::Clip(rect(0.0, 0.0, 25.0, 25.0)));
         cmds.push(fill(rect(0.0, 0.0, 40.0, 40.0), 0x00cc0080));
         cmds.push(DrawCmd::Restore);
@@ -184,7 +186,11 @@ fn pages() -> Vec<(&'static str, Page)> {
         let uri = data_uri("image/png", &one_px_png([255, 0, 0, 255]));
         out.push((
             "svg_image_transform",
-            page(vec![Item::Svg(svg_item(svg_png(&uri), [20.0, 20.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                svg_png(&uri),
+                [20.0, 20.0],
+                (50.0, 50.0),
+            ))]),
         ));
         // A nested SVG image (data URL) with its own viewBox offset and a
         // non-square size, inside a translated group.
@@ -243,17 +249,26 @@ fn pages() -> Vec<(&'static str, Page)> {
 
     // Text without fonts (reported) and with fonts (drawn).
     {
-        let text_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40">
+        let text_svg =
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40">
   <text x="10" y="30" font-size="24" fill="#000000">Hi</text>
 </svg>"##
-            .to_string();
+                .to_string();
         out.push((
             "svg_text_no_fonts",
-            page(vec![Item::Svg(svg_item(text_svg.clone(), [20.0, 20.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                text_svg.clone(),
+                [20.0, 20.0],
+                (50.0, 50.0),
+            ))]),
         ));
         out.push((
             "svg_text_fonts",
-            page(vec![Item::Svg(svg_item(text_svg, [20.0, 20.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                text_svg,
+                [20.0, 20.0],
+                (50.0, 50.0),
+            ))]),
         ));
     }
 
@@ -273,7 +288,11 @@ fn pages() -> Vec<(&'static str, Page)> {
             .to_string();
         out.push((
             "svg_clips",
-            page(vec![Item::Svg(svg_item(clip_svg, [20.0, 20.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                clip_svg,
+                [20.0, 20.0],
+                (50.0, 50.0),
+            ))]),
         ));
         out.push((
             "draw_empty_clip",
@@ -286,12 +305,13 @@ fn pages() -> Vec<(&'static str, Page)> {
 
     // Blend mode, isolation and group opacity.
     {
-        let blend = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+        let blend =
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
   <rect x="0" y="0" width="40" height="40" fill="#ff0000"/>
   <g style="mix-blend-mode:multiply"><rect x="0" y="0" width="40" height="40" fill="#808080"/></g>
   <g style="mix-blend-mode:screen"><rect x="0" y="0" width="40" height="20" fill="#0000ff"/></g>
 </svg>"##
-            .to_string();
+                .to_string();
         out.push((
             "svg_blend",
             page(vec![Item::Svg(svg_item(blend, [20.0, 20.0], (50.0, 50.0)))]),
@@ -303,7 +323,11 @@ fn pages() -> Vec<(&'static str, Page)> {
             .to_string();
         out.push((
             "svg_group_opacity",
-            page(vec![Item::Svg(svg_item(opacity, [20.0, 20.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                opacity,
+                [20.0, 20.0],
+                (50.0, 50.0),
+            ))]),
         ));
     }
 
@@ -323,7 +347,10 @@ fn pages() -> Vec<(&'static str, Page)> {
                 at,
             ))
         };
-        out.push(("svg_two_same_ids", page(vec![mk((30.0, 30.0)), mk((70.0, 70.0))])));
+        out.push((
+            "svg_two_same_ids",
+            page(vec![mk((30.0, 30.0)), mk((70.0, 70.0))]),
+        ));
     }
 
     // Scale factors other than 1: a page exported at 2x in the script, plus
@@ -332,7 +359,11 @@ fn pages() -> Vec<(&'static str, Page)> {
         let uri = data_uri("image/png", &one_px_png([0, 0, 255, 255]));
         out.push((
             "svg_scaled_up",
-            page(vec![Item::Svg(svg_item(svg_png(&uri), [40.0, 40.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                svg_png(&uri),
+                [40.0, 40.0],
+                (50.0, 50.0),
+            ))]),
         ));
         out.push((
             "bitmap_nonsquare_rotated",
@@ -345,14 +376,19 @@ fn pages() -> Vec<(&'static str, Page)> {
 
     // Filter -> rasterised in the PDF and counted.
     {
-        let filter = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+        let filter =
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
   <defs><filter id="f"><feGaussianBlur stdDeviation="2"/></filter></defs>
   <rect x="8" y="8" width="24" height="24" fill="#00ff00" filter="url(#f)"/>
 </svg>"##
-            .to_string();
+                .to_string();
         out.push((
             "svg_filter_rasterised",
-            page(vec![Item::Svg(svg_item(filter, [20.0, 20.0], (50.0, 50.0)))]),
+            page(vec![Item::Svg(svg_item(
+                filter,
+                [20.0, 20.0],
+                (50.0, 50.0),
+            ))]),
         ));
     }
 
@@ -431,7 +467,9 @@ fn main() {
     let mut font_files: Vec<Vec<u8>> = Vec::new();
     let mut used_dir = String::new();
     for d in &dirs {
-        let Ok(entries) = std::fs::read_dir(d) else { continue };
+        let Ok(entries) = std::fs::read_dir(d) else {
+            continue;
+        };
         for e in entries.filter_map(|e| e.ok()) {
             let p = e.path();
             if p.extension().and_then(|e| e.to_str()) == Some("ttf") {
@@ -546,7 +584,13 @@ fn main() {
     )
     .unwrap();
     std::fs::write(format!("{dir}/combined.png"), &png.bytes).unwrap();
-    let svg = export_svg(&comb, &SvgOptions { fonts: fonts.clone() }).unwrap();
+    let svg = export_svg(
+        &comb,
+        &SvgOptions {
+            fonts: fonts.clone(),
+        },
+    )
+    .unwrap();
     std::fs::write(format!("{dir}/combined.svg"), &svg.svg).unwrap();
     let (pdf, report) = export_pdf(
         std::slice::from_ref(&comb),
@@ -560,7 +604,11 @@ fn main() {
     std::fs::write(format!("{dir}/combined.pdf"), &pdf).unwrap();
     summary.push(format!(
         "combined: png issues={:?} svg issues={:?} rasterised={:?} pdf issues={:?} rasterised={:?}",
-        png.report.issues, svg.report.issues, svg.report.rasterised, report.issues, report.rasterised
+        png.report.issues,
+        svg.report.issues,
+        svg.report.rasterised,
+        report.issues,
+        report.rasterised
     ));
 
     for line in &summary {

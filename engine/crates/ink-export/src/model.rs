@@ -82,13 +82,21 @@ impl Bitmap {
     /// The affine that maps the bitmap's pixel rectangle
     /// `(0,0)..(width,height)` onto the page.
     pub fn placement(&self) -> kurbo::Affine {
-        placement(self.width as f64, self.height as f64, &self.half_extents, self.affine)
+        placement(
+            self.width as f64,
+            self.height as f64,
+            &self.half_extents,
+            self.affine,
+        )
     }
 
     /// Checks that the fields can be drawn. Returns a reason when they cannot.
     pub fn check(&self) -> Result<(), String> {
         if self.width == 0 || self.height == 0 {
-            return Err(format!("bitmap has zero size ({}x{})", self.width, self.height));
+            return Err(format!(
+                "bitmap has zero size ({}x{})",
+                self.width, self.height
+            ));
         }
         let need = (self.width as u64)
             .checked_mul(self.height as u64)
@@ -217,7 +225,9 @@ pub(crate) fn check_commands(cmds: &[DrawCmd]) -> Result<(), String> {
         match cmd {
             DrawCmd::Save | DrawCmd::Restore => {}
             DrawCmd::Transform(a) => affine::check(a, &format!("command {i} transform"))?,
-            DrawCmd::Clip(path) => check_path(path).map_err(|e| format!("command {i} clip: {e}"))?,
+            DrawCmd::Clip(path) => {
+                check_path(path).map_err(|e| format!("command {i} clip: {e}"))?
+            }
             DrawCmd::Fill { path, .. } => {
                 check_path(path).map_err(|e| format!("command {i} fill: {e}"))?
             }

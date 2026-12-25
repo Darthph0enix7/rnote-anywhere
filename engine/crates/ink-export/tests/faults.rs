@@ -5,8 +5,8 @@
 
 use ink_compose::scene::DrawCmd;
 use ink_export::{
-    export_jpeg, export_pdf, export_png, export_svg, Bitmap, Fonts, Item, JpegOptions, Page,
-    PdfOptions, PngOptions, SvgImage, SvgOptions,
+    Bitmap, Fonts, Item, JpegOptions, Page, PdfOptions, PngOptions, SvgImage, SvgOptions,
+    export_jpeg, export_pdf, export_png, export_svg,
 };
 use kurbo::{Affine, BezPath, Shape};
 use tiny_skia::Pixmap;
@@ -90,8 +90,13 @@ fn fault1_svg_broken_commands_do_not_leak_transform_or_clip() {
     let close = rest.matches("</g>").count();
     assert_eq!(open, close, "broken groups are closed before the good item");
     // And the broken item's clip group is closed before the good path.
-    let clip_pos = before.rfind("<g clip-path=\"url(#rn-clip").expect("clip group was written");
-    assert!(before[clip_pos..].matches("</g>").count() >= 1, "clip group closed");
+    let clip_pos = before
+        .rfind("<g clip-path=\"url(#rn-clip")
+        .expect("clip group was written");
+    assert!(
+        before[clip_pos..].matches("</g>").count() >= 1,
+        "clip group closed"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -117,11 +122,21 @@ fn data_uri(mime: &str, bytes: &[u8]) -> String {
         const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut s = String::new();
         for c in data.chunks(3) {
-            let n = ((c[0] as u32) << 16) | ((*c.get(1).unwrap_or(&0) as u32) << 8) | *c.get(2).unwrap_or(&0) as u32;
+            let n = ((c[0] as u32) << 16)
+                | ((*c.get(1).unwrap_or(&0) as u32) << 8)
+                | *c.get(2).unwrap_or(&0) as u32;
             s.push(A[((n >> 18) & 63) as usize] as char);
             s.push(A[((n >> 12) & 63) as usize] as char);
-            s.push(if c.len() > 1 { A[((n >> 6) & 63) as usize] as char } else { '=' });
-            s.push(if c.len() > 2 { A[(n & 63) as usize] as char } else { '=' });
+            s.push(if c.len() > 1 {
+                A[((n >> 6) & 63) as usize] as char
+            } else {
+                '='
+            });
+            s.push(if c.len() > 2 {
+                A[(n & 63) as usize] as char
+            } else {
+                '='
+            });
         }
         s
     }
@@ -135,12 +150,13 @@ fn fault2_pdf_nested_image_is_placed_once_not_scaled_twice() {
     // 30..70 (centre 50, half extent 20, scale 1). Source 15..35 maps to
     // page 45..65 in x and y.
     let uri = data_uri("image/png", &one_px_png([255, 0, 0, 255]));
-    let src = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+    let src =
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
   <g transform="translate(10 10)">
     <image x="5" y="5" width="20" height="20" href="_URI_"/>
   </g>
 </svg>"##
-        .replace("_URI_", &uri);
+            .replace("_URI_", &uri);
     let page = page_with(vec![Item::Svg(svg_item(&src, 20.0, (50.0, 50.0)))]);
     let out = export_png(&page, &PngOptions::default()).unwrap();
     assert_eq!(out.report.issues.len(), 0, "{:?}", out.report.issues);
@@ -167,7 +183,8 @@ fn fault2_pdf_nested_image_is_placed_once_not_scaled_twice() {
 fn tiny_jpeg(width: u16, height: u16, rgb: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let enc = jpeg_encoder::Encoder::new(&mut out, 90);
-    enc.encode(rgb, width, height, jpeg_encoder::ColorType::Rgb).unwrap();
+    enc.encode(rgb, width, height, jpeg_encoder::ColorType::Rgb)
+        .unwrap();
     out
 }
 
@@ -180,21 +197,29 @@ fn fault3_pdf_embedded_jpeg_and_gif_are_not_dropped() {
         }
     }
     let jpeg = tiny_jpeg(16, 16, &rgb);
-    let src = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+    let src =
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
   <image x="5" y="5" width="30" height="30" href="_URI_"/>
 </svg>"##
-        .replace("_URI_", &data_uri("image/jpeg", &jpeg));
+            .replace("_URI_", &data_uri("image/jpeg", &jpeg));
     let page = page_with(vec![Item::Svg(svg_item(&src, 20.0, (50.0, 50.0)))]);
     let (_pdf, report) = export_pdf(&[page.clone()], &PdfOptions::default()).unwrap();
     assert_eq!(report.issues.len(), 0, "no issue: {:?}", report.issues);
-    assert!(report.rasterised.is_empty(), "drawn as vector (embedded JPEG): {:?}", report.rasterised);
+    assert!(
+        report.rasterised.is_empty(),
+        "drawn as vector (embedded JPEG): {:?}",
+        report.rasterised
+    );
     assert_eq!(report.svg_groups, 1);
 
     // PNG output draws it too.
     let out = export_png(&page, &PngOptions::default()).unwrap();
     let pm = decode_png(&out.bytes);
     let [r, g, b, _] = pixel(&pm, 60, 60);
-    assert!(r > 200 && g < 60 && b < 60, "red jpeg at 60,60: {r} {g} {b}");
+    assert!(
+        r > 200 && g < 60 && b < 60,
+        "red jpeg at 60,60: {r} {g} {b}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +235,11 @@ fn fault4_svg_text_without_fonts_is_reported() {
     let page = page_with(vec![Item::Svg(svg_item(TEXT_SVG, 20.0, (50.0, 50.0)))]);
     let out = export_png(&page, &PngOptions::default()).unwrap();
     assert_eq!(out.report.issues.len(), 1, "{:?}", out.report.issues);
-    assert!(out.report.issues[0].reason.contains("text"), "{:?}", out.report.issues);
+    assert!(
+        out.report.issues[0].reason.contains("text"),
+        "{:?}",
+        out.report.issues
+    );
 
     let svg = export_svg(&page, &SvgOptions::default()).unwrap();
     assert_eq!(svg.report.issues.len(), 1);
@@ -259,7 +288,10 @@ fn fault4_svg_text_with_supplied_font_draws_in_png_and_svg() {
     .unwrap();
     assert_eq!(svg.report.issues.len(), 0, "{:?}", svg.report.issues);
     // usvg resolved the text to outline paths in the embedded fragment.
-    assert!(svg.svg.contains("<path"), "text outlines present in nested SVG");
+    assert!(
+        svg.svg.contains("<path"),
+        "text outlines present in nested SVG"
+    );
     let (_cmd_jpeg, jpeg_rep) = {
         let r = export_jpeg(
             &page,
@@ -316,14 +348,21 @@ fn fault5_empty_draw_clip_hides_everything_in_all_formats() {
         fill(rect(0.0, 0.0, 100.0, 100.0), 0xff0000ff),
     ])]);
     let pm = decode_png(&export_png(&page, &PngOptions::default()).unwrap().bytes);
-    assert_eq!(pixel(&pm, 50, 50), [255, 255, 255, 255], "PNG: empty clip hides all");
+    assert_eq!(
+        pixel(&pm, 50, 50),
+        [255, 255, 255, 255],
+        "PNG: empty clip hides all"
+    );
     // SVG: the fill must be inside a clip-path that references an empty path.
     let svg = export_svg(&page, &SvgOptions::default()).unwrap().svg;
     let clip_pos = svg.find("<clipPath").expect("clip present");
     let fill_pos = svg.find("#ff0000").expect("fill present");
     assert!(clip_pos < fill_pos);
     // The clip path declares an empty path, so nothing shows.
-    assert!(svg.contains("<path d=\"\" clip-rule=\"nonzero\"/>"), "{svg}");
+    assert!(
+        svg.contains("<path d=\"\" clip-rule=\"nonzero\"/>"),
+        "{svg}"
+    );
     // PDF: the clip is a zero-area path, no fill is visible (checked via
     // report and structure: a clip path is pushed and nothing fails).
     let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
@@ -370,13 +409,21 @@ fn fault5_clip_units_object_bounding_box_place_the_clip() {
 
 #[test]
 fn fault5_svg_clip_transform_and_group_transforms_apply_to_the_clip_shape() {
-    let page = page_with(vec![Item::Svg(svg_item(CLIP_TRANSFORM_SVG, 20.0, (50.0, 50.0)))]);
+    let page = page_with(vec![Item::Svg(svg_item(
+        CLIP_TRANSFORM_SVG,
+        20.0,
+        (50.0, 50.0),
+    ))]);
     let out = export_png(&page, &PngOptions::default()).unwrap();
     assert_eq!(out.report.issues.len(), 0, "{:?}", out.report.issues);
     let pm = decode_png(&out.bytes);
     // Source (0,0)..(40,40) maps to page 30..70 (centre 50, half extent 20).
     // The clip rect is at source 10..20 => page 40..50 in both axes.
-    assert_eq!(pixel(&pm, 45, 45), [255, 0, 0, 255], "inside the transformed clip");
+    assert_eq!(
+        pixel(&pm, 45, 45),
+        [255, 0, 0, 255],
+        "inside the transformed clip"
+    );
     assert_eq!(pixel(&pm, 36, 36), [255, 255, 255, 255], "outside the clip");
     assert_eq!(pixel(&pm, 55, 55), [255, 255, 255, 255], "outside the clip");
 
@@ -393,7 +440,11 @@ const EMPTY_SVG_CLIP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="
 
 #[test]
 fn fault5_svg_clip_that_is_empty_hides_the_object() {
-    let page = page_with(vec![Item::Svg(svg_item(EMPTY_SVG_CLIP, 20.0, (50.0, 50.0)))]);
+    let page = page_with(vec![Item::Svg(svg_item(
+        EMPTY_SVG_CLIP,
+        20.0,
+        (50.0, 50.0),
+    ))]);
     let out = export_png(&page, &PngOptions::default()).unwrap();
     let pm = decode_png(&out.bytes);
     // usvg drops a clipPath without children (it is invalid), so the
@@ -417,14 +468,26 @@ const NESTED_CLIP_ON_CLIP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" wi
 
 #[test]
 fn fault5_clip_on_a_clip_path_intersects() {
-    let page = page_with(vec![Item::Svg(svg_item(NESTED_CLIP_ON_CLIP, 20.0, (50.0, 50.0)))]);
+    let page = page_with(vec![Item::Svg(svg_item(
+        NESTED_CLIP_ON_CLIP,
+        20.0,
+        (50.0, 50.0),
+    ))]);
     let out = export_png(&page, &PngOptions::default()).unwrap();
     let pm = decode_png(&out.bytes);
     // inner is 0..40 x 0..10 (source), outer clips to 0..10 x 0..40, so the
     // intersection is source 0..10 x 0..10 = page 30..40 (source 0,0 is page 30,30).
     assert_eq!(pixel(&pm, 35, 35), [255, 0, 0, 255], "in the intersection");
-    assert_eq!(pixel(&pm, 35, 55), [255, 255, 255, 255], "below the inner clip");
-    assert_eq!(pixel(&pm, 55, 35), [255, 255, 255, 255], "right of the outer clip");
+    assert_eq!(
+        pixel(&pm, 35, 55),
+        [255, 255, 255, 255],
+        "below the inner clip"
+    );
+    assert_eq!(
+        pixel(&pm, 55, 35),
+        [255, 255, 255, 255],
+        "right of the outer clip"
+    );
     let (_pdf, report) = export_pdf(&[page], &PdfOptions::default()).unwrap();
     assert_eq!(report.issues.len(), 0, "{:?}", report.issues);
     assert!(report.rasterised.is_empty(), "{:?}", report.rasterised);
@@ -453,7 +516,10 @@ fn fault6_blend_mode_in_svg_is_handled_in_pdf() {
     // PNG draws it: red * 0.502 = 128 red.
     let pm = decode_png(&export_png(&page, &PngOptions::default()).unwrap().bytes);
     let [r, g, b, _] = pixel(&pm, 50, 50);
-    assert!(g < 10 && b < 10, "multiplied grey over red stays red: {r} {g} {b}");
+    assert!(
+        g < 10 && b < 10,
+        "multiplied grey over red stays red: {r} {g} {b}"
+    );
     assert!(r > 100 && r < 150, "red halved by multiply: {r}");
 }
 
@@ -497,7 +563,9 @@ fn fault8_every_failure_is_reported_and_nothing_else_lost() {
     ]);
     let (svg, pdf, png, jpeg) = (
         export_svg(&page, &SvgOptions::default()).unwrap().report,
-        export_pdf(&[page.clone()], &PdfOptions::default()).unwrap().1,
+        export_pdf(&[page.clone()], &PdfOptions::default())
+            .unwrap()
+            .1,
         export_png(&page, &PngOptions::default()).unwrap().report,
         export_jpeg(&page, &JpegOptions::default()).unwrap().report,
     );

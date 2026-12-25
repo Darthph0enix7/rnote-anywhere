@@ -112,7 +112,9 @@ fn count_source_texts(source: &str) -> usize {
                 "defs" | "clipPath" | "mask" | "pattern" | "symbol" | "marker" => continue,
                 _ => {}
             }
-            let hidden = child.attribute("display").is_some_and(|d| d.trim() == "none")
+            let hidden = child
+                .attribute("display")
+                .is_some_and(|d| d.trim() == "none")
                 || child
                     .attribute("style")
                     .is_some_and(|s| s.contains("display:none") || s.contains("display: none"));
@@ -295,9 +297,7 @@ fn declared_ids(text: &str) -> Vec<String> {
     let needle = b"id=\"";
     let mut i = 0usize;
     while i + needle.len() < bytes.len() {
-        if &bytes[i..i + needle.len()] == needle
-            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
-        {
+        if &bytes[i..i + needle.len()] == needle && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {
             let start = i + needle.len();
             if let Some(end) = text[start..].find('"') {
                 let id = &text[start..start + end];
@@ -385,7 +385,9 @@ pub(crate) fn unrepresentable(prepared: &PreparedSvg) -> Option<RasterisedReason
                 usvg::Node::Group(g) => walk(g, find),
                 usvg::Node::Text(t) => walk(t.flattened(), find),
                 usvg::Node::Path(p) => {
-                    let pat = |paint: Option<&usvg::Paint>| matches!(paint, Some(usvg::Paint::Pattern(_)));
+                    let pat = |paint: Option<&usvg::Paint>| {
+                        matches!(paint, Some(usvg::Paint::Pattern(_)))
+                    };
                     if pat(p.fill().map(|f| f.paint())) || pat(p.stroke().map(|s| s.paint())) {
                         Some(RasterisedReason::Pattern)
                     } else {

@@ -38,9 +38,7 @@ use piet::{LineCap as PietCap, LineJoin as PietJoin, StrokeStyle};
 use usvg::{Node, Paint as UsvgPaint};
 
 use crate::export::{self as shared, POINTS_PER_UNIT};
-use crate::{
-    Error, ExportIssue, ExportReport, Item, Page, PdfOptions, Rasterised, Result,
-};
+use crate::{Error, ExportIssue, ExportReport, Item, Page, PdfOptions, Rasterised, Result};
 
 /// Exports pages as one PDF document.
 pub(crate) fn export_pdf(pages: &[Page], options: &PdfOptions) -> Result<(Vec<u8>, ExportReport)> {
@@ -144,7 +142,10 @@ pub(crate) fn export_pdf(pages: &[Page], options: &PdfOptions) -> Result<(Vec<u8
                     });
                 }
                 shared::ItemOutcome::Skipped(reason) | shared::ItemOutcome::Partial(reason) => {
-                    report.issues.push(ExportIssue { item: index, reason });
+                    report.issues.push(ExportIssue {
+                        item: index,
+                        reason,
+                    });
                 }
             }
         }
@@ -241,12 +242,7 @@ fn to_krilla_path(path: &BezPath) -> Option<Path> {
             PathEl::LineTo(p) => pb.line_to(p.x as f32, p.y as f32),
             PathEl::QuadTo(a, b) => pb.quad_to(a.x as f32, a.y as f32, b.x as f32, b.y as f32),
             PathEl::CurveTo(a, b, c) => pb.cubic_to(
-                a.x as f32,
-                a.y as f32,
-                b.x as f32,
-                b.y as f32,
-                c.x as f32,
-                c.y as f32,
+                a.x as f32, a.y as f32, b.x as f32, b.y as f32, c.x as f32, c.y as f32,
             ),
             PathEl::ClosePath => pb.close(),
         }
@@ -325,11 +321,17 @@ fn draw_commands(surface: &mut SurfaceExt, cmds: &[DrawCmd]) -> std::result::Res
                     None => return Err("clip path could not be built".to_string()),
                 },
             },
-            DrawCmd::Fill { path, rgba, even_odd } => {
+            DrawCmd::Fill {
+                path,
+                rgba,
+                even_odd,
+            } => {
                 if rgba & 0xff == 0 || path.is_empty() {
                     continue;
                 }
-                let Some(ts) = to_krilla_path(path) else { continue };
+                let Some(ts) = to_krilla_path(path) else {
+                    continue;
+                };
                 let mut fill = fill_solid(*rgba);
                 fill.rule = if *even_odd {
                     FillRule::EvenOdd
@@ -340,11 +342,18 @@ fn draw_commands(surface: &mut SurfaceExt, cmds: &[DrawCmd]) -> std::result::Res
                 surface.raw.set_stroke(None);
                 surface.raw.draw_path(&ts);
             }
-            DrawCmd::Stroke { path, rgba, width, style } => {
+            DrawCmd::Stroke {
+                path,
+                rgba,
+                width,
+                style,
+            } => {
                 if rgba & 0xff == 0 || path.is_empty() || *width <= 0.0 {
                     continue;
                 }
-                let Some(ts) = to_krilla_path(path) else { continue };
+                let Some(ts) = to_krilla_path(path) else {
+                    continue;
+                };
                 let mut s = stroke_of(*width, style);
                 s.paint = rgb::Color::new(
                     ((rgba >> 24) & 0xff) as u8,
@@ -384,7 +393,10 @@ fn empty_clip() -> Option<Path> {
     pb.finish()
 }
 
-fn draw_bitmap(surface: &mut SurfaceExt, bitmap: &crate::Bitmap) -> std::result::Result<(), String> {
+fn draw_bitmap(
+    surface: &mut SurfaceExt,
+    bitmap: &crate::Bitmap,
+) -> std::result::Result<(), String> {
     bitmap.check()?;
     let straight = crate::premul_to_straight(&bitmap.pixels);
     let image = Image::from_rgba8(straight, bitmap.width, bitmap.height);
@@ -392,7 +404,9 @@ fn draw_bitmap(surface: &mut SurfaceExt, bitmap: &crate::Bitmap) -> std::result:
     // krilla draws the image into `(0,0)..(w,h)` of the current user space,
     // and the placement maps that pixel rectangle onto the page.
     surface.push_transform(&to_krilla_transform(bitmap.placement()));
-    surface.raw.draw_image(image, image_size(bitmap.width, bitmap.height)?);
+    surface
+        .raw
+        .draw_image(image, image_size(bitmap.width, bitmap.height)?);
     surface.pop_to(mark);
     Ok(())
 }
@@ -717,10 +731,7 @@ fn draw_usvg_path(surface: &mut SurfaceExt, path: &usvg::Path) -> std::result::R
 /// current user space, which is exactly the image's own rectangle in its
 /// parent group's user space: usvg wraps every image in a group carrying the
 /// view box transform, which the walk has already applied.
-fn draw_usvg_image(
-    surface: &mut SurfaceExt,
-    img: &usvg::Image,
-) -> std::result::Result<(), String> {
+fn draw_usvg_image(surface: &mut SurfaceExt, img: &usvg::Image) -> std::result::Result<(), String> {
     if !img.is_visible() {
         return Ok(());
     }
@@ -728,14 +739,16 @@ fn draw_usvg_image(
     let mark = surface.depth;
     let result = match img.kind() {
         usvg::ImageKind::PNG(bytes) => draw_raster_bytes(surface, bytes, "PNG"),
-        usvg::ImageKind::JPEG(bytes) => match Image::from_jpeg(krilla::Data::from(bytes.as_ref().clone()), true) {
-            Ok(image) => {
-                let (w, h) = image.size();
-                surface.raw.draw_image(image, image_size(w, h)?);
-                Ok(())
+        usvg::ImageKind::JPEG(bytes) => {
+            match Image::from_jpeg(krilla::Data::from(bytes.as_ref().clone()), true) {
+                Ok(image) => {
+                    let (w, h) = image.size();
+                    surface.raw.draw_image(image, image_size(w, h)?);
+                    Ok(())
+                }
+                Err(e) => Err(format!("embedded JPEG could not be embedded: {e}")),
             }
-            Err(e) => Err(format!("embedded JPEG could not be embedded: {e}")),
-        },
+        }
         usvg::ImageKind::GIF(bytes) => {
             let (w, h, rgba) = crate::svgembed::decode_gif(bytes)?;
             let image = Image::from_rgba8(rgba, w, h);
@@ -793,12 +806,7 @@ fn draw_svg_raster(
     let place = svg.placement([source_size.0, source_size.1]);
     let [a, b, c, d, e, f] = place.as_coeffs();
     surface.push_transform(&Transform::from_row(
-        a as f32,
-        b as f32,
-        c as f32,
-        d as f32,
-        e as f32,
-        f as f32,
+        a as f32, b as f32, c as f32, d as f32, e as f32, f as f32,
     ));
     surface.push_transform(&Transform::from_row(
         (source_size.0 / w as f64) as f32,

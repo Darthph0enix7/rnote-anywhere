@@ -1,0 +1,41 @@
+# Tool-combination matrix: drives the Web v2 engine (ink-engine) through real pen
+# events, compares it with upstream rnote-engine 0.14.2 receiving the same events,
+# and saves the results as labelled .rnote pages for a pixel comparison.
+#
+# A standalone package on purpose (own [workspace]), inside engine/ only because
+# the Docker runner's working directory is engine/. Not a member of the engine
+# workspace and not a dependency of it. See engine/matrix/README.md.
+[workspace]
+
+[package]
+name = "matrix"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+ink-compose = { path = "../crates/ink-compose" }
+ink-engine = { path = "../crates/ink-engine" }
+ink-export = { path = "../crates/ink-export" }
+ink-text = { path = "../crates/ink-text" }
+# Upstream rnote-engine 0.14.2 with default features (no cli, no ui/gtk4).
+# Needs Cairo, Pango and GLib, which the engine toolchain image provides.
+rnote-engine = { path = "../../crates/rnote-engine" }
+rnote-compose = { path = "../../crates/rnote-compose" }
+kurbo = "0.11.2"
+nalgebra = "0.34.0"
+parry2d-f64 = "0.25.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+rand = "0.10.0"
+
+[dev-dependencies]
+# PNG decoding for the cell-by-cell image comparison (no Cairo needed).
+png = "0.18.1"
+
+[profile.dev]
+opt-level = 1

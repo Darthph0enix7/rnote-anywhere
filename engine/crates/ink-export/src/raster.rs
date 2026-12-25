@@ -12,9 +12,7 @@ use piet::{LineCap, LineJoin, StrokeStyle};
 use tiny_skia::{FillRule, Mask, Paint, Pixmap, PixmapPaint, Transform};
 
 use crate::export::{self as shared, ItemOutcome};
-use crate::{
-    Area, Error, ExportReport, Item, JpegOptions, Page, PngOptions, RasterOutput, Result,
-};
+use crate::{Area, Error, ExportReport, Item, JpegOptions, Page, PngOptions, RasterOutput, Result};
 
 /// Rounds a length in document units up to a pixel count, checked.
 fn checked_ceil(v: f64, dim: &str, what: &str) -> Result<u32> {
@@ -57,12 +55,16 @@ fn checked_pixels(w: u32, h: u32) -> Result<(u32, u32)> {
 }
 
 /// Draws the page into a premultiplied RGBA8 bitmap of `width`×`height`
-/// pixels, covering `area` (document units) scaled to fill it.
+/// pixels, starting at the top left of `area` (document units).
+///
+/// The scale is used exactly. Stretching the area to whole pixels instead would move content by up
+/// to half a pixel towards the bottom right.
 pub(crate) fn render(
     page: &Page,
     area: Option<Area>,
     width: u32,
     height: u32,
+    scale: f64,
     fonts: &crate::Fonts,
 ) -> Result<(Vec<u8>, ExportReport)> {
     shared::check_page(page)?;
@@ -92,11 +94,7 @@ pub(crate) fn render(
     let (items, issues) = page.checked_items();
     report.issues.extend(issues);
 
-    // The area is mapped onto the bitmap.
-    let base = Affine::translate((-area.x, -area.y)).then_scale_non_uniform(
-        width as f64 / area.width,
-        height as f64 / area.height,
-    );
+    let base = Affine::translate((-area.x, -area.y)).then_scale(scale);
 
     if let Some(bg) = page.background {
         pixmap.fill(straight_color(bg));
@@ -185,23 +183,63 @@ fn to_ts(a: Affine) -> Transform {
 
 fn to_path(path: &BezPath) -> Option<tiny_skia::Path> {
     let mut pb = tiny_skia::PathBuilder::new();
+    let mut last = kurbo::Point::ZERO;
     for el in path.elements() {
-        match el {
+        match *el {
             PathEl::MoveTo(p) => pb.move_to(p.x as f32, p.y as f32),
             PathEl::LineTo(p) => pb.line_to(p.x as f32, p.y as f32),
-            PathEl::QuadTo(a, b) => pb.quad_to(a.x as f32, a.y as f32, b.x as f32, b.y as f32),
-            PathEl::CurveTo(a, b, c) => pb.cubic_to(
-                a.x as f32,
-                a.y as f32,
-                b.x as f32,
-                b.y as f32,
-                c.x as f32,
-                c.y as f32,
-            ),
+            PathEl::QuadTo(a, b) => match turning_points(last, &[a, b]) {
+                Some(points) => line_through(&mut pb, &points, b),
+                None => pb.quad_to(a.x as f32, a.y as f32, b.x as f32, b.y as f32),
+            },
+            PathEl::CurveTo(a, b, c) => match turning_points(last, &[a, b, c]) {
+                Some(points) => line_through(&mut pb, &points, c),
+                None => pb.cubic_to(
+                    a.x as f32, a.y as f32, b.x as f32, b.y as f32, c.x as f32, c.y as f32,
+                ),
+            },
             PathEl::ClosePath => pb.close(),
+        }
+        if let Some(end) = el.end_point() {
+            last = end;
         }
     }
     pb.finish()
+}
+
+/// Where a curve turns back, if all of its points lie on one line. None for real curves.
+///
+/// The rasteriser loses the part of such a curve that runs past its end, so it is drawn as lines.
+fn turning_points(start: kurbo::Point, rest: &[kurbo::Point]) -> Option<Vec<kurbo::Point>> {
+    use kurbo::{CubicBez, ParamCurve, ParamCurveExtrema, QuadBez};
+    const TOLERANCE: f64 = 1e-6;
+    let farthest =
+        (rest.iter().copied()).max_by(|a, b| start.distance(*a).total_cmp(&start.distance(*b)))?;
+    let direction = farthest - start;
+    let length = direction.hypot();
+    let is_straight = length > 0.0
+        && (rest.iter()).all(|p| (direction.cross(*p - start) / length).abs() < TOLERANCE);
+    if !is_straight {
+        return None;
+    }
+    // Both axes turn at the same place on a line. Rounding can report it twice, which is harmless.
+    Some(match *rest {
+        [a, b] => {
+            let curve = QuadBez::new(start, a, b);
+            curve.extrema().iter().map(|&t| curve.eval(t)).collect()
+        }
+        [a, b, c] => {
+            let curve = CubicBez::new(start, a, b, c);
+            curve.extrema().iter().map(|&t| curve.eval(t)).collect()
+        }
+        _ => return None,
+    })
+}
+
+fn line_through(pb: &mut tiny_skia::PathBuilder, points: &[kurbo::Point], end: kurbo::Point) {
+    for p in points.iter().chain([&end]) {
+        pb.line_to(p.x as f32, p.y as f32);
+    }
 }
 
 fn stroke_of(width: f64, style: &StrokeStyle) -> tiny_skia::Stroke {
@@ -310,7 +348,11 @@ fn draw_commands(
                     intersect(mask, path, to_ts(total), false);
                 }
             }
-            DrawCmd::Fill { path, rgba, even_odd } => {
+            DrawCmd::Fill {
+                path,
+                rgba,
+                even_odd,
+            } => {
                 if rgba & 0xff == 0 || path.is_empty() {
                     continue;
                 }
@@ -318,7 +360,9 @@ fn draw_commands(
                     return Err("frame stack is empty".to_string());
                 };
                 let total = base * top.transform;
-                let Some(ts_path) = to_path(path) else { continue };
+                let Some(ts_path) = to_path(path) else {
+                    continue;
+                };
                 let mut paint = solid_paint(*rgba);
                 paint.anti_alias = true;
                 let rule = if *even_odd {
@@ -326,15 +370,14 @@ fn draw_commands(
                 } else {
                     FillRule::Winding
                 };
-                pixmap.fill_path(
-                    &ts_path,
-                    &paint,
-                    rule,
-                    to_ts(total),
-                    top.clip.as_ref(),
-                );
+                pixmap.fill_path(&ts_path, &paint, rule, to_ts(total), top.clip.as_ref());
             }
-            DrawCmd::Stroke { path, rgba, width, style } => {
+            DrawCmd::Stroke {
+                path,
+                rgba,
+                width,
+                style,
+            } => {
                 if rgba & 0xff == 0 || path.is_empty() || *width <= 0.0 {
                     continue;
                 }
@@ -342,17 +385,13 @@ fn draw_commands(
                     return Err("frame stack is empty".to_string());
                 };
                 let total = base * top.transform;
-                let Some(ts_path) = to_path(path) else { continue };
+                let Some(ts_path) = to_path(path) else {
+                    continue;
+                };
                 let mut paint = solid_paint(*rgba);
                 paint.anti_alias = true;
                 let stroke = stroke_of(*width, style);
-                pixmap.stroke_path(
-                    &ts_path,
-                    &paint,
-                    &stroke,
-                    to_ts(total),
-                    top.clip.as_ref(),
-                );
+                pixmap.stroke_path(&ts_path, &paint, &stroke, to_ts(total), top.clip.as_ref());
             }
         }
     }
@@ -435,9 +474,9 @@ fn composite_on_white(data: &[u8]) -> Vec<u8> {
 
 fn resolve_area(page: &Page, area: Option<Area>) -> Result<Area> {
     match area {
-        Some(area) => area
-            .clip_to(page)?
-            .ok_or_else(|| Error::InvalidOption("export area does not overlap the page".to_string())),
+        Some(area) => area.clip_to(page)?.ok_or_else(|| {
+            Error::InvalidOption("export area does not overlap the page".to_string())
+        }),
         None => Ok(Area::of_page(page)),
     }
 }
@@ -447,7 +486,7 @@ pub(crate) fn export_png(page: &Page, options: &PngOptions) -> Result<RasterOutp
     shared::check_page(page)?;
     let area = resolve_area(page, options.area)?;
     let (w, h) = pixel_size(&area, options.scale, "PNG")?;
-    let (data, report) = render(page, Some(area), w, h, &options.fonts)?;
+    let (data, report) = render(page, Some(area), w, h, options.scale, &options.fonts)?;
     let bytes = encode_png(&data, w, h)?;
     Ok(RasterOutput {
         bytes,
@@ -468,7 +507,7 @@ pub(crate) fn export_jpeg(page: &Page, options: &JpegOptions) -> Result<RasterOu
     }
     let area = resolve_area(page, options.area)?;
     let (w, h) = pixel_size(&area, options.scale, "JPEG")?;
-    let (data, report) = render(page, Some(area), w, h, &options.fonts)?;
+    let (data, report) = render(page, Some(area), w, h, options.scale, &options.fonts)?;
     if w > u16::MAX as u32 || h > u16::MAX as u32 {
         return Err(Error::TooLarge(format!(
             "{w}x{h} is larger than the JPEG limit of 65535 pixels per side"

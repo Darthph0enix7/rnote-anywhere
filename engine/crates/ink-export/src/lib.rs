@@ -165,18 +165,29 @@ impl Fonts {
         }
         if !db.is_empty() {
             // Map the generic families to the bundled faces when present.
-            let mut map = |generic: fn(&mut usvg::fontdb::Database, String),
-                           names: &[&str]| {
+            let mut map = |generic: fn(&mut usvg::fontdb::Database, String), names: &[&str]| {
                 for name in names {
-                    if db.faces().any(|f| f.families.iter().any(|(fam, _)| fam == name)) {
+                    if db
+                        .faces()
+                        .any(|f| f.families.iter().any(|(fam, _)| fam == name))
+                    {
                         generic(&mut db, (*name).to_string());
                         break;
                     }
                 }
             };
-            map(usvg::fontdb::Database::set_serif_family, &["Source Serif 4", "Source Serif"]);
-            map(usvg::fontdb::Database::set_sans_serif_family, &["Source Sans 3", "Source Sans Pro"]);
-            map(usvg::fontdb::Database::set_monospace_family, &["Source Code Pro"]);
+            map(
+                usvg::fontdb::Database::set_serif_family,
+                &["Source Serif 4", "Source Serif"],
+            );
+            map(
+                usvg::fontdb::Database::set_sans_serif_family,
+                &["Source Sans 3", "Source Sans Pro"],
+            );
+            map(
+                usvg::fontdb::Database::set_monospace_family,
+                &["Source Code Pro"],
+            );
         }
         Self {
             db: std::sync::Arc::new(db),
