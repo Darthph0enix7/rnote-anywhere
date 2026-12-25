@@ -496,6 +496,13 @@ impl WebEngine {
         ink_engine::fonts::family_names()
     }
 
+    /// Font files for Chinese, Japanese and Korean that the document needs, to be loaded with
+    /// `add_font`. SVG images only need them for exports.
+    pub fn cjk_files(&self, with_images: bool) -> Vec<String> {
+        let files = self.inner.cjk_files(with_images);
+        files.into_iter().map(String::from).collect()
+    }
+
     pub fn accepts_text(&self) -> bool {
         self.inner.accepts_text()
     }
@@ -832,4 +839,11 @@ pub enum StrokeKind {
     Commands = 0,
     Svg = 2,
     Bitmap = 3,
+}
+
+/// The same for a text.
+#[wasm_bindgen]
+pub fn cjk_files_for(text: &str) -> Vec<String> {
+    let files = ink_engine::fonts::cjk_files_for(text);
+    files.into_iter().map(String::from).collect()
 }

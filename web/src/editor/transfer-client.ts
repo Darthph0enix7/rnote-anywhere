@@ -1,7 +1,7 @@
 // Import and export through a worker. Every operation gets a new worker, so that a crash or a
 // cancelled operation can never affect another one.
 
-import type { WebEngine } from '../engine-pkg/ink_web';
+import { cjk_files_for, type WebEngine } from '../engine-pkg/ink_web';
 import type { Actions, Output, Picture, Reply, Request } from './transfer-worker';
 import {
   TransferError,
@@ -19,6 +19,8 @@ import {
 export interface TransferHost {
   engine: WebEngine;
   fontUrls: string[];
+  /** Large fonts by file name, which the worker only loads when they are needed. */
+  cjkUrls: Record<string, string>;
   /** Fonts the user added. */
   extraFonts: Uint8Array[];
   /** Position in the document for a position in the drawing area. */
@@ -105,7 +107,7 @@ export class TransferClient implements Transfer {
     signal?.throwIfAborted();
     const session = new Session();
     signal?.addEventListener('abort', () => session.end(signal.reason), { once: true });
-    await session.call('start', [this.host.fontUrls, this.host.extraFonts]);
+    await session.call('start', [this.host.fontUrls, this.host.extraFonts, this.host.cjkUrls]);
     return session;
   }
 
@@ -119,6 +121,7 @@ export class TransferClient implements Transfer {
   }
 
   private async openDocument(session: Session): Promise<void> {
+    await session.call('needFonts', [this.host.engine.cjk_files(true)]);
     const bytes = this.host.engine.save_for_transfer();
     await session.call('openDocument', [bytes], [bytes.buffer as ArrayBuffer]);
   }
@@ -150,14 +153,18 @@ export class TransferClient implements Transfer {
   async exportSelection(prefs: SelectionExportPrefs): Promise<ExportResult> {
     const content = this.host.engine.selection_for_export();
     if (content === undefined) throw new TransferError('nothing-to-export', MESSAGES['nothing-to-export']);
-    return this.run(async (session) =>
-      collect([await session.call('exportSelection', [content, JSON.stringify(prefs)])], prefs.export_format),
-    );
+    return this.run(async (session) => {
+      await session.call('needFonts', [this.host.engine.cjk_files(true)]);
+      return collect([await session.call('exportSelection', [content, JSON.stringify(prefs)])], prefs.export_format);
+    });
   }
 
   async insertImage(file: { bytes: Uint8Array; name: string }, at?: { x: number; y: number }): Promise<void> {
     const svg = /\.svgz?$/i.test(file.name) || /^\s*<(\?xml|!doctype svg|!--|svg)/i.test(new TextDecoder().decode(file.bytes.subarray(0, 200)));
-    const picture = await this.run((session) => session.call(svg ? 'readSvg' : 'readImage', [file.bytes]));
+    const picture = await this.run(async (session) => {
+      if (svg) await session.call('needFonts', [cjk_files_for(new TextDecoder().decode(file.bytes))]);
+      return session.call(svg ? 'readSvg' : 'readImage', [file.bytes]);
+    });
     const { engine } = this.host;
     const [x, y] = this.position(at);
     const ratio = engine.fit_ratio(picture.width, picture.height, x, y);

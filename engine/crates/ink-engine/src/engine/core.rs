@@ -187,6 +187,27 @@ impl Engine {
         widget_flags
     }
 
+    /// The font files for Chinese, Japanese and Korean that the document needs. SVG images only need
+    /// them when they are exported.
+    pub fn cjk_files(&self, with_images: bool) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for key in self.store.keys_unordered() {
+            let files = match self.store.get_stroke_ref(key) {
+                Some(Stroke::TextStroke(text)) => crate::fonts::cjk_files_for(&text.text),
+                Some(Stroke::VectorImage(image)) if with_images => {
+                    crate::fonts::cjk_files_for(&image.svg_data)
+                }
+                _ => continue,
+            };
+            for file in files {
+                if !out.contains(&file) {
+                    out.push(file);
+                }
+            }
+        }
+        out
+    }
+
     // Pen input, in document coordinates
 
     /// Whether the pen touches the surface.

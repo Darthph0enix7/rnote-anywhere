@@ -473,11 +473,11 @@ fn build_parley(
     }
     // Phase 1: resolve family name lists and Pango line heights for every style segment while
     // the font context is not yet borrowed by the builder.
-    let base_names = fdb.family_names_for(&style.font_family);
+    let base_names = fdb.family_names_for(&style.font_family, text);
     let mut ranged_names: Vec<Vec<String>> = Vec::with_capacity(ranged.len());
     for r in ranged {
         if let TextAttr::Family(f) = &r.attr {
-            ranged_names.push(fdb.family_names_for(f));
+            ranged_names.push(fdb.family_names_for(f, text));
         } else {
             ranged_names.push(Vec::new());
         }
@@ -491,7 +491,7 @@ fn build_parley(
         let names = if fam == &style.font_family {
             base_names.clone()
         } else {
-            fdb.family_names_for(fam)
+            fdb.family_names_for(fam, text)
         };
         let h = fdb.pango_line_height(&names, *sz, *w, *it);
         segment_heights.push((*a, *b, h));
@@ -775,7 +775,7 @@ pub fn layout(
 /// descent and leading at the base size. Without any font, 0.8 and 0.2 of the size
 /// (parley's default metrics).
 fn base_line_metrics(fdb: &mut FontDb, style: &TextStyle) -> (f64, f64) {
-    let names = fdb.family_names_for(&style.font_family);
+    let names = fdb.family_names_for(&style.font_family, "");
     match fdb.line_metrics(&names, style.font_size, style.font_weight, style.italic) {
         Some((ascent, descent, _leading)) => (ascent.ceil() + descent.ceil(), ascent.ceil()),
         None => {

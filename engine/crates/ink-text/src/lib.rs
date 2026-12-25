@@ -34,11 +34,13 @@
 #![warn(missing_debug_implementations)]
 #![warn(missing_docs)]
 
+pub mod cjk;
 pub mod color;
 pub mod draw;
 pub mod fonts;
 pub mod layout;
 
+pub use cjk::{needed_scripts, CjkScript};
 pub use color::Rgba8;
 pub use draw::DrawCache;
 pub use fonts::{AddedFont, FontDb, FontOverride, Generic};

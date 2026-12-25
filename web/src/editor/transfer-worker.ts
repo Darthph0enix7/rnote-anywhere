@@ -39,9 +39,13 @@ function opened<T>(value: T | null): T {
 
 const output = (o: { bytes: Uint8Array; problems: string[] }): Output => ({ bytes: o.bytes, problems: o.problems });
 
+/** Large fonts by file name, until they are loaded. */
+const cjkUrls = new Map<string, string>();
+
 const actions = {
-  async start(fontUrls: string[], fonts: Uint8Array[]): Promise<void> {
+  async start(fontUrls: string[], fonts: Uint8Array[], largeFonts: Record<string, string>): Promise<void> {
     await init({ module_or_path: wasmUrl });
+    for (const [file, url] of Object.entries(largeFonts)) cjkUrls.set(file, url);
     const files = await Promise.allSettled(
       fontUrls.map(async (url) => {
         const response = await fetch(url);
@@ -51,6 +55,21 @@ const actions = {
     );
     for (const file of files) if (file.status === 'fulfilled') add_font(file.value);
     for (const font of fonts) add_font(font);
+  },
+  /** Without the font, the export goes on and has boxes. */
+  async needFonts(files: string[]): Promise<void> {
+    for (const file of files) {
+      const url = cjkUrls.get(file);
+      if (!url) continue;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${response.status}`);
+        add_font(new Uint8Array(await response.arrayBuffer()));
+        cjkUrls.delete(file);
+      } catch (error) {
+        console.warn(`The font ${file} could not be loaded.`, error);
+      }
+    }
   },
   openDocument(bytes: Uint8Array): void {
     exporter = new Exporter(bytes);

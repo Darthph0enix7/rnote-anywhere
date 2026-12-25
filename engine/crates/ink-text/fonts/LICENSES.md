@@ -53,4 +53,12 @@ License: SIL Open Font License 1.1 (google/fonts METADATA.pb license: "OFL", OFL
 **Virgil - official source check**
 https://github.com/excalidraw/virgil : LICENSE.md is SIL OFL 1.1; the only font file Virgil.woff2 (CFF/OTTO) has the same name-table text "Freeware for personal use!" as Virgil.ttf. Metrics (hhea 886/-374/5, upem 1000), cmap, hmtx and all 534 outlines are identical to the bundled TTF; the bundled TTF is kept.
 
+**Noto Sans CJK SC / JP / KR (subsets)**
+Source: https://github.com/notofonts/noto-cjk, tag Sans2.004. License: SIL Open Font License 1.1 (LICENSE of that tag, and name ID 13 of the fonts).
+Copyright in the files: © 2014-2021 Adobe (http://www.adobe.com/).
+Changed by tools/fonts/make-cjk.py: no hints, no vertical or proportional variants, and only the characters listed there. The files say so in name ID 10. They have CFF outlines in spite of the .ttf ending.
+- NotoSansCJKsc-Regular.ttf: 7439136 bytes, sha256 c821fb4365ab5bead5df5cc89755a9659f644f8891d223b8ac733e82484cfbf2; made from NotoSansCJKsc-Regular.otf, sha256 2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b
+- NotoSansCJKjp-Regular.ttf: 7353152 bytes, sha256 9913bc1eeb848f9d74c8c93fae8ce17966d892038f09758b3bd5eadba4c20b3b; made from NotoSansCJKjp-Regular.otf, sha256 68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5
+- NotoSansCJKkr-Regular.ttf: 8636968 bytes, sha256 3f9948baa7a139bdf52674d3eef0148d6fd6d6bc86ae61ac2107fc14f1d710f9; made from NotoSansCJKkr-Regular.otf, sha256 6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a
+
 OFL-1.1 text: https://openfontlicense.org/open-font-license-official-text/

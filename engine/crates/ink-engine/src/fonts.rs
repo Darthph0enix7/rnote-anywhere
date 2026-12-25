@@ -36,6 +36,13 @@ pub fn add(files: impl IntoIterator<Item = Vec<u8>>) -> Vec<String> {
     names
 }
 
+/// The font files for Chinese, Japanese and Korean that the text needs. They are not part of the
+/// fonts added at the start, because they are large.
+pub fn cjk_files_for(text: &str) -> Vec<&'static str> {
+    let scripts = ink_text::needed_scripts(text);
+    scripts.into_iter().map(|script| script.file()).collect()
+}
+
 pub fn family_names() -> Vec<String> {
     lock().family_names()
 }

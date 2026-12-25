@@ -234,7 +234,8 @@ impl FontDb {
     /// * `emoji`: Noto Emoji (monochrome outlines), then Noto Color Emoji if present
     ///
     /// Each text generic also ends with the fallback family so that it never resolves to
-    /// nothing when none of its own families are present.
+    /// nothing when none of its own families are present. The fonts of [`crate::cjk`] are added
+    /// for each text, because their order depends on it.
     pub fn apply_default_generics(&mut self) {
         self.generics_applied = true;
         self.apply_generics();
@@ -274,6 +275,18 @@ impl FontDb {
         }
     }
 
+    /// Appends the fonts for Chinese, Japanese and Korean that are present, best one for the text
+    /// first. A family that was asked for by name stays in front.
+    fn with_cjk(&mut self, mut names: Vec<String>, text: &str) -> Vec<String> {
+        for script in crate::cjk::font_order(text) {
+            let name = script.family();
+            if self.fcx.collection.family_id(name).is_some() && !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
+
     fn fallback_ids(&mut self) -> Vec<fontique::FamilyId> {
         for name in ["Virgil", "Grape Nuts", "OpenDyslexic", "TT2020 Base"] {
             if let Some(f) = self.fcx.collection.family_by_name(name) {
@@ -309,7 +322,7 @@ impl FontDb {
     /// Family names to try, in order, for a requested family list: known names as given,
     /// generic names expanded through the collection, unknown names skipped, and the fallback
     /// family appended last. Empty when no fonts are registered.
-    pub(crate) fn family_names_for(&mut self, request: &str) -> Vec<String> {
+    pub(crate) fn family_names_for(&mut self, request: &str, text: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let request = request.trim();
         let parts: Vec<&str> = if request.is_empty() {
@@ -366,7 +379,7 @@ impl FontDb {
                 }
             }
         }
-        out
+        self.with_cjk(out, text)
     }
 
     fn case_insensitive_family(&mut self, name: &str) -> Option<String> {

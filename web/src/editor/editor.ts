@@ -1,8 +1,9 @@
 // Connects engine, renderer and input. The user interface only talks to this class.
 
-import init, { WebEngine } from '../engine-pkg/ink_web';
+import init, { cjk_files_for, WebEngine } from '../engine-pkg/ink_web';
 import wasmUrl from '../engine-pkg/ink_web_bg.wasm?url';
 import type { Color, DocumentConfig } from './background';
+import { CJK_URLS, loadCjkFont } from './cjk';
 import type { BrushConfig, EngineConfig, EraserConfig, PenStyle, ShortcutKey, TextAlignment, TextAttribute } from './config';
 import { readDocument, writeDocument, type ReadDocument } from './document-client';
 import { putParts, takeParts } from './document-worker';
@@ -36,9 +37,13 @@ const TEXT_SHORTCUTS: Record<string, TextAttribute> = {
   u: { underline: true },
 };
 
-const FONT_URLS = Object.values(
-  import.meta.glob<string>('../engine-pkg/fonts/*.ttf', { query: '?url', import: 'default', eager: true }),
-);
+// The glob keys keep the original file names; the URLs are hashed in a production build, so
+// filter the keys, not the URLs.
+const FONT_FILES = import.meta.glob<string>('../engine-pkg/fonts/*.ttf', { query: '?url', import: 'default', eager: true });
+/** All but the large ones in cjk.ts, which are only loaded when a text needs them. */
+const SMALL_FONT_URLS = Object.entries(FONT_FILES)
+  .filter(([path]) => !/\/NotoSansCJK[A-Za-z]+-Regular\.ttf$/.test(path))
+  .map(([, url]) => url);
 
 /** Fonts belong to all documents, so they are loaded once and shared. */
 let bundledFonts: Promise<void> | null = null;
@@ -50,7 +55,7 @@ let copiedStrokes: string | null = null;
 
 async function loadBundledFonts(): Promise<void> {
   const files = await Promise.allSettled(
-    FONT_URLS.map(async (url) => {
+    SMALL_FONT_URLS.map(async (url) => {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${url}: ${response.status}`);
       return new Uint8Array(await response.arrayBuffer());
@@ -149,7 +154,8 @@ export class Editor implements InputTarget, TextTarget {
     this.fontsLoaded = this.loadFonts();
     this.transfer = new TransferClient({
       engine,
-      fontUrls: FONT_URLS,
+      fontUrls: SMALL_FONT_URLS,
+      cjkUrls: CJK_URLS,
       extraFonts,
       toDocument: (x, y) => {
         const [ox, oy, zoom] = engine.view() as unknown as [number, number, number];
@@ -463,6 +469,7 @@ export class Editor implements InputTarget, TextTarget {
     this.renderer.settleZoom();
     this.syncText();
     this.saved();
+    this.loadMissingFonts();
   }
 
   // Tools and settings
@@ -514,6 +521,19 @@ export class Editor implements InputTarget, TextTarget {
     return names;
   }
 
+  /** Load missing fonts for Chinese, Japanese and Korean. Until they arrive, boxes are shown. */
+  private loadMissingFonts(): void {
+    for (const file of this.engine.cjk_files(false)) {
+      void loadCjkFont(file, (bytes) => {
+        // This note can be closed by now, but the fonts belong to all of them
+        const engine = new WebEngine();
+        engine.add_font(bytes);
+        engine.free();
+        for (const editor of editors) editor.apply(editor.engine.fonts_changed());
+      });
+    }
+  }
+
   get fontFamilies(): string[] {
     return this.engine.font_families();
   }
@@ -542,6 +562,7 @@ export class Editor implements InputTarget, TextTarget {
     if (insert) bits |= this.engine.text_input(insert, now);
     if (this.sounds) penSounds.key(insert ? null : 'Backspace');
     this.apply(bits);
+    if (cjk_files_for(insert).length > 0) this.loadMissingFonts();
   }
 
   /** Insert text at the cursor, or as a new text on the visible part of the page or at a position. */
@@ -552,6 +573,7 @@ export class Editor implements InputTarget, TextTarget {
       this.apply(this.engine.insert_text_at(clean, (ox + at.x) / zoom, (oy + at.y) / zoom, now));
     } else this.apply(this.engine.insert_text(clean, now));
     this.textInput.reset();
+    this.loadMissingFonts();
   }
 
   /** Format the selected text. Without a selection, the whole text and all new ones. */
@@ -608,6 +630,7 @@ export class Editor implements InputTarget, TextTarget {
   private pasteStrokes(strokes: string, at = { x: this.host.clientWidth * 0.25, y: this.host.clientHeight * 0.25 }): void {
     const [ox, oy, zoom] = this.engine.view() as unknown as [number, number, number];
     this.apply(this.engine.paste_strokes(strokes, (ox + at.x) / zoom, (oy + at.y) / zoom, false, performance.now()));
+    this.loadMissingFonts();
   }
 
   private readonly onCopy = (e: ClipboardEvent): void => {
