@@ -15,7 +15,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${HERE}/../.." && pwd)"
-PORT=8235
+PORT=8237
 OUT="${ROOT}/engine/target/compare"
 NODE="$(command -v node || echo "${HOME}/.nvm/versions/node/v22.22.3/bin/node")"
 
