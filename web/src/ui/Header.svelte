@@ -76,24 +76,24 @@
         data-testid="sidebar-toggle"
         onclick={() => toggleSidebar(ui.prefs.v.sidebarPage)}
       >
-        <Icon name="sidebar" size={20} />
+        <Icon name="sidebar-reveal" size={18} />
       </button>
     {/if}
     <button class="icon-btn" type="button" aria-label="New tab" title="New tab ({keyHint('Ctrl', 'T')})" data-testid="new-tab" onclick={onNewTab}>
-      <Icon name="plus" size={20} />
+      <Icon name="tab-new" size={18} />
     </button>
     <button class="icon-btn" type="button" aria-label="View open tabs" title="View open tabs ({keyHint('Ctrl', 'Shift', 'O')})" data-testid="overview-toggle" onclick={onOverview}>
-      <Icon name="overview" size={20} />
+      <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1" /><rect x="9" y="1" width="6" height="6" rx="1" /><rect x="1" y="9" width="6" height="6" rx="1" /><rect x="9" y="9" width="6" height="6" rx="1" /></svg>
     </button>
     <button class="icon-btn" class:on={focus} type="button" aria-label={focus ? 'Leave focus mode' : 'Focus mode'} aria-pressed={focus} title={focus ? 'Leave focus mode' : 'Focus mode'} data-testid="focus-toggle" onclick={toggleFocusMode}>
-      <Icon name="focus" size={20} />
+      <Icon name="focus-mode" size={18} />
     </button>
   </div>
 
   <div class="hb-title" data-testid="title-area">
     <div class="title-line">
       {#if dirty}<span class="unsaved-dot" aria-label="Unsaved changes" title="Unsaved changes" data-testid="unsaved-dot">•</span>{/if}
-      <h1 class="doc-title" data-testid="doc-title" title={title}>{title}</h1>
+      <h1 class={['doc-title', { unsaved: dirty }]} data-testid="doc-title" title={title}>{title}</h1>
     </div>
     <p class="doc-sub" data-testid="doc-sub" title={subtitle}>{subtitle}</p>
   </div>
@@ -111,7 +111,7 @@
       disabled={!canSave}
       onclick={onSave}
     >
-      <Icon name="save" size={20} />
+      <Icon name="save" size={18} />
     </button>
     <button
       class="icon-btn"
@@ -125,7 +125,7 @@
       data-testid="canvas-menu-toggle"
       onclick={() => canvasBtn && onCanvasMenu(canvasBtn)}
     >
-      <Icon name="dots" size={20} />
+      <Icon name="canvasmenu" size={18} />
     </button>
     <button
       class="icon-btn"
@@ -139,7 +139,7 @@
       data-testid="app-menu-toggle"
       onclick={() => appBtn && onAppMenu(appBtn)}
     >
-      <Icon name="menu" size={20} />
+      <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="14" height="2" /><rect x="1" y="7" width="14" height="2" /><rect x="1" y="12" width="14" height="2" /></svg>
     </button>
     {#if leftHanded}
       <button
@@ -152,7 +152,7 @@
         data-testid="sidebar-toggle-left"
         onclick={() => toggleSidebar(ui.prefs.v.sidebarPage)}
       >
-        <Icon name="sidebar" size={20} />
+        <Icon name="sidebar-reveal" size={18} />
       </button>
     {/if}
   </div>
@@ -193,6 +193,7 @@
     text-overflow: ellipsis;
     max-width: 100%;
   }
+  .doc-title.unsaved { font-style: italic; }
   .doc-sub {
     margin: 0;
     font-size: 0.72rem;

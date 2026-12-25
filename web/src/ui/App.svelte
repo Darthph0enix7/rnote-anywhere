@@ -524,9 +524,8 @@
         { id: 'cm-sounds', label: 'Pen Sounds', checked: config?.pen_sounds, run: () => changeConfig((c) => (c.pen_sounds = !c.pen_sounds)) },
         { id: 'cm-pinch', label: 'Block Pinch to Zoom', checked: ui.prefs.v.blockPinchZoom, run: () => setPref('blockPinchZoom', !ui.prefs.v.blockPinchZoom) },
         { id: 'sep-canvas', separator: true },
-        { id: 'cm-zoom', zoom: true, value: note?.state?.zoom ?? 1, onOut: () => zoomBy(1 / 1.1), onReset: () => editor?.zoomTo(1), onIn: () => zoomBy(1.1) },
+        { id: 'cm-zoom', zoom: true, value: note?.state?.zoom ?? 1, onOut: () => zoomBy(1 / 1.1), onReset: () => editor?.zoomTo(1), onIn: () => zoomBy(1.1), onFit: () => editor?.zoomToPageWidth() },
         { id: 'cm-pages', pages: true, enabled: fixedSize, onRemove: () => editor?.removePage(), onAdd: () => editor?.addPage(), onResize: () => editor?.resizeToFitContent() },
-        { id: 'cm-fit', label: 'Zoom to Page Width', icon: 'zoom', run: () => editor?.zoomToPageWidth() },
         { id: 'cm-origin', label: 'Return to Origin Page', icon: 'up', run: () => editor?.returnToOrigin() },
         { id: 'cm-clear', label: 'Clear Document', icon: 'trash', danger: true, run: clearDocument },
       ];

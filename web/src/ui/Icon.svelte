@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DESKTOP_ICONS } from './desktopicons';
   import { iconPath, type IconName } from './icons';
   import { PEN_ICON_PATHS } from './penicons';
 
@@ -12,9 +13,16 @@
 
   /** Upstream desktop icons are solid shapes in a 16x16 box. */
   const penPaths = $derived(PEN_ICON_PATHS[name] ?? null);
+  /** Complete drawings, for icons with transforms or faded parts. */
+  const desktop = $derived(DESKTOP_ICONS[name] ?? null);
 </script>
 
-{#if penPaths}
+{#if desktop}
+  <svg class="icon" viewBox={desktop.box} width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
+    <!-- Generated from files in this repository, never from user input -->
+    {@html desktop.svg}
+  </svg>
+{:else if penPaths}
   <svg
     class="icon icon-pen"
     viewBox="0 0 16 16"

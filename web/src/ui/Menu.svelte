@@ -32,6 +32,7 @@
     onOut: () => void;
     onReset: () => void;
     onIn: () => void;
+    onFit: () => void;
   }
   /** The desktop's fixed-size quick actions: Remove Page, Add Page, Resize Document to Fit Content. */
   export interface MenuPages {
@@ -126,13 +127,16 @@
       <div class="menu-quick" role="group" aria-label="Zoom">
         <div class="quick-zoom" role="group" aria-label="Zoom controls">
           <button class="quick-btn" type="button" aria-label="Zoom out" title="Zoom out" data-testid="cm-zoom-out" onclick={() => { onClose(); entry.onOut(); }}>
-            <Icon name="minus" size={16} />
+            <Icon name="zoom-out" size={16} />
           </button>
           <button class="quick-btn quick-zoom-reset" type="button" aria-label="Reset Zoom" title="Reset Zoom" data-testid="cm-zoom-reset" onclick={() => { onClose(); entry.onReset(); }}>
             {Math.round(100 * entry.value)}%
           </button>
           <button class="quick-btn" type="button" aria-label="Zoom in" title="Zoom in" data-testid="cm-zoom-in" onclick={() => { onClose(); entry.onIn(); }}>
-            <Icon name="plus" size={16} />
+            <Icon name="zoom-in" size={16} />
+          </button>
+          <button class="quick-btn" type="button" aria-label="Zoom to Page Width" title="Zoom to Page Width" data-testid="cm-fit" onclick={() => { onClose(); entry.onFit(); }}>
+            <Icon name="zoom-fit-width" size={16} />
           </button>
         </div>
       </div>
@@ -140,13 +144,13 @@
       <div class="menu-quick" role="group" aria-label="Document pages">
         <div class="quick-pages" role="group" aria-label="Page actions">
           <button class="quick-btn" type="button" aria-label="Remove Page" title="Remove Page" data-testid="cm-remove-page" disabled={!entry.enabled} onclick={() => { onClose(); entry.onRemove(); }}>
-            <Icon name="page" size={16} /><span class="quick-label">−</span>
+            <Icon name="remove-page" size={16} />
           </button>
           <button class="quick-btn" type="button" aria-label="Add Page" title="Add Page" data-testid="cm-add-page" disabled={!entry.enabled} onclick={() => { onClose(); entry.onAdd(); }}>
-            <Icon name="page" size={16} /><span class="quick-label">+</span>
+            <Icon name="add-page" size={16} />
           </button>
           <button class="quick-btn quick-fit" type="button" aria-label="Resize Document to Fit Content" title="Resize Document to Fit Content. Available in Fixed-Size Document Layout." data-testid="cm-resize-fit" disabled={!entry.enabled} onclick={() => { onClose(); entry.onResize(); }}>
-            <Icon name="expand" size={16} /><span class="quick-label">Fit</span>
+            <Icon name="resize-to-fit-content" size={16} />
           </button>
         </div>
       </div>
@@ -237,6 +241,5 @@
   .quick-btn:hover:not(:disabled), .quick-btn:focus-visible { background: var(--hover); }
   .quick-btn:disabled { opacity: 0.4; cursor: default; }
   .quick-zoom-reset { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; flex: 0 0 auto; }
-  .quick-label { font-size: 0.78rem; }
   @media (hover: none) and (pointer: coarse) { .menu-item { min-height: 46px; } .quick-btn { min-height: 44px; } }
 </style>
