@@ -462,8 +462,15 @@ test.describe('workspace browser', () => {
     await ensureSidebar(page);
     await id(page, 'sidebar-tab-workspace').click();
     await expect(id(page, 'workspace-browser')).toBeVisible();
+    // The desktop layout puts the folder actions behind the folder menu button.
+    const folderMenu = async () => {
+      await id(page, 'folder-menu-toggle').click();
+      await expect(id(page, 'workspace-folder-menu')).toBeVisible();
+    };
+    await folderMenu();
     await id(page, 'new-note').click();
     await expect(id(page, 'file-list')).toContainText('note.rnote');
+    await folderMenu();
     await id(page, 'new-folder').click();
     await id(page, 'new-folder-name').fill('Ideas');
     await id(page, 'new-folder-create').click();
@@ -472,30 +479,41 @@ test.describe('workspace browser', () => {
     await expect(id(page, 'folder-path')).toContainText('Ideas');
     await id(page, 'folder-up').click();
     await expect(id(page, 'folder-path')).not.toContainText('Ideas');
-    // Rename through the store's rename, keeping the name.
+    // Rename through the row menu, keeping the name.
+    const rowMenu = async (name: string) => {
+      await id(page, `entry-menu-${name}`).click();
+      await expect(id(page, 'notebook-row-menu')).toBeVisible();
+    };
+    await rowMenu('note.rnote');
     await id(page, 'entry-rename-note.rnote').click();
     await id(page, 'rename-input').fill('lecture.rnote');
     await id(page, 'rename-apply').click();
     await expect(id(page, 'file-list')).toContainText('lecture.rnote');
     // Duplicate.
+    await rowMenu('lecture.rnote');
     await id(page, 'entry-duplicate-lecture.rnote').click();
     await expect(id(page, 'file-list')).toContainText('lecture - 1.rnote');
     // Trash, then back from the trash.
+    await rowMenu('lecture - 1.rnote');
     await id(page, 'entry-trash-lecture - 1.rnote').click();
     await expect(id(page, 'file-list')).not.toContainText('lecture - 1.rnote');
+    await folderMenu();
     await id(page, 'open-trash').click();
     await expect(id(page, 'trash-list')).toContainText('lecture - 1.rnote');
     await id(page, 'trash-restore').first().click();
     await expect(id(page, 'trash-list')).not.toContainText('lecture - 1.rnote');
-    await id(page, 'open-trash').click();
-    await expect(id(page, 'file-list')).toContainText('lecture - 1.rnote');
     // Delete for good and empty the trash.
+    await id(page, 'trash-close').click();
+    await rowMenu('lecture - 1.rnote');
     await id(page, 'entry-trash-lecture - 1.rnote').click();
+    await expect(id(page, 'file-list')).not.toContainText('lecture - 1.rnote');
+    await folderMenu();
     await id(page, 'open-trash').click();
     await id(page, 'trash-delete').first().click();
     await expect(id(page, 'trash-list')).toContainText('The trash is empty');
-    await id(page, 'open-trash').click();
-    // Search.
+    await id(page, 'trash-close').click();
+    // Search: the toggle in the head opens the field.
+    await id(page, 'workspace-search-toggle').click();
     await id(page, 'workspace-search').fill('lect');
     await expect(id(page, 'search-results')).toContainText('lecture.rnote');
   });
@@ -506,21 +524,25 @@ test.describe('workspace browser', () => {
     await id(page, 'sidebar-tab-workspace').click();
     await id(page, 'workspace-add').click();
     await id(page, 'workspace-name-input').fill('College');
-    await id(page, 'workspace-color-input').fill('#e01b24');
+    // The colour now goes through the shared Colour dialog, as on desktop.
+    await id(page, 'workspace-color-button').click();
+    await id(page, 'color-dialog-input').fill('#e01b24');
+    await id(page, 'color-dialog-select').click();
     await id(page, 'workspace-apply').click();
-    await expect(id(page, 'workspace-list')).toContainText('College');
+    const book = (name: string) => page.locator(`[data-testid="workspace-list"] [role="option"][aria-label^="${name}"]`);
+    await expect(book('College')).toHaveCount(1);
     await id(page, 'workspace-edit').click();
     await id(page, 'workspace-name-input').fill('University');
     await id(page, 'workspace-apply').click();
-    await expect(id(page, 'workspace-list')).toContainText('University');
+    await expect(book('University')).toHaveCount(1);
     await id(page, 'workspace-up').click();
-    await expect(id(page, 'workspace-list').locator('[role="option"]').first()).toContainText('University');
+    await expect(id(page, 'workspace-list').locator('[role="option"]').first()).toHaveAttribute('aria-label', /University/);
     // Removing asks in a dialog, not window.confirm.
     await id(page, 'workspace-remove').click();
     await expect(page.locator('[data-dialog="remove-workspace-dialog"]')).toBeVisible();
     await expect(id(page, 'remove-workspace-text')).toContainText('University');
     await id(page, 'remove-workspace-confirm').click();
-    await expect(id(page, 'workspace-list')).not.toContainText('University');
+    await expect(book('University')).toHaveCount(0);
   });
 });
 
@@ -1560,6 +1582,7 @@ test.describe('drag from the notebook onto the page', () => {
     await start(page);
     await ensureSidebar(page);
     await id(page, 'sidebar-tab-workspace').click();
+    await id(page, 'folder-menu-toggle').click();
     await id(page, 'new-note').click();
     await expect(id(page, 'file-list')).toContainText('note.rnote');
     const row = (await id(page, 'entry-note.rnote').boundingBox())!;

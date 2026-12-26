@@ -8,7 +8,8 @@
 // workspace keeps a handle to the folder the user chose.
 
 import type { Workspace, WorkspaceIcon, WorkspaceKind } from './types';
-import { DEFAULT_WORKSPACE_COLOR, DEFAULT_WORKSPACE_ICON, WORKSPACE_ICONS } from './types';
+import { DEFAULT_WORKSPACE_COLOR } from './types';
+import { toNotebookIcon } from './notebook-icons';
 
 const DB_NAME = 'rnote-workspaces';
 const DB_VERSION = 1;
@@ -44,7 +45,8 @@ export function cleanColor(color: string): string {
 }
 
 export function cleanIcon(icon: string | undefined): WorkspaceIcon {
-  return (WORKSPACE_ICONS as readonly string[]).includes(icon ?? '') ? (icon as WorkspaceIcon) : DEFAULT_WORKSPACE_ICON;
+  // Old web builds saved other icon names; toNotebookIcon keeps them sensible.
+  return toNotebookIcon(icon);
 }
 
 export function isWorkspaceKind(value: unknown): value is WorkspaceKind {
