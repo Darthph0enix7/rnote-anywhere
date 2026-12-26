@@ -51,6 +51,31 @@ describe('notebook book label and names', () => {
     expect(splitForMiddle('lecture.rnote')).toEqual({ head: 'lecture', tail: '.rnote' });
     expect(splitForMiddle('.hidden')).toEqual({ head: '.hidden', tail: '' });
   });
+  it('keeps a useful end: the extension and the time-like part before it', () => {
+    // The pdf name from the screenshot: the head gives way, the end keeps the
+    // date-like tokens and the extension.
+    const pdf = splitForMiddle('KGÜ4_Mo_1230_H2_475_XP_30_ST8_Di_1830.pdf');
+    expect(pdf.head + pdf.tail).toBe('KGÜ4_Mo_1230_H2_475_XP_30_ST8_Di_1830.pdf');
+    expect(pdf.tail.endsWith('.pdf')).toBe(true);
+    expect(pdf.tail).toContain('1830.pdf');
+    expect(pdf.head.startsWith('KGÜ4_Mo')).toBe(true);
+    expect(pdf.tail.length).toBeLessThanOrEqual(18);
+    // A long folder name keeps its last part; no extension is invented.
+    const folder = splitForMiddle('A folder with a really quite long name');
+    expect(folder.head + folder.tail).toBe('A folder with a really quite long name');
+    expect(folder.tail).toBe('quite long name');
+    // A note keeps .rnote and the last tokens of its name.
+    const note = splitForMiddle('a very long lecture about mathematics.rnote');
+    expect(note.head + note.tail).toBe('a very long lecture about mathematics.rnote');
+    expect(note.tail.endsWith('mathematics.rnote')).toBe(true);
+    expect(note.tail.length).toBeLessThanOrEqual(18);
+    // A plain name with no separator keeps its last few characters.
+    const plain = splitForMiddle('abcdefghijklmnop');
+    expect(plain.head + plain.tail).toBe('abcdefghijklmnop');
+    expect(plain.tail.length).toBeGreaterThanOrEqual(3);
+    // A short name is not split at all.
+    expect(splitForMiddle('Ideas')).toEqual({ head: 'Ideas', tail: '' });
+  });
   it('shows the folder path relative to the notebook', () => {
     expect(folderPath([])).toBe('./');
     expect(folderPath(['notes', 'Mathe 3'])).toBe('./notes/Mathe 3');

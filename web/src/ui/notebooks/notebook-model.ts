@@ -117,17 +117,54 @@ export function firstTwoLetters(name: string): string {
 }
 
 /**
- * Splits a name so it can be shortened in the middle: the head keeps the start
- * of the name and the tail keeps the end (the extension of a note, or the last
- * few letters of a folder name). The two together spell exactly `name`.
+ * Splits a name so it can be shortened in the middle. The head keeps the start
+ * of the name and gives way first; the tail keeps a useful end and stays whole:
+ * for a name with an extension, the extension and the time-like part just
+ * before it ("… 30_ST8_Di_1830.pdf"), otherwise the last part after an
+ * underscore, dash or space. The two together are the name minus the middle
+ * that the ellipsis stands for: head + tail is always a prefix and a suffix of
+ * the name, and nothing is added.
  */
 export function splitForMiddle(name: string): { head: string; tail: string } {
-  const dot = name.lastIndexOf('.');
-  if (dot > 0 && dot < name.length - 1) return { head: name.slice(0, dot), tail: name.slice(dot) };
   const chars = Array.from(name);
   if (chars.length <= 8) return { head: name, tail: '' };
-  const keep = Math.min(6, Math.floor(chars.length / 3));
-  return { head: chars.slice(0, chars.length - keep).join(''), tail: chars.slice(chars.length - keep).join('') };
+  const dot = name.lastIndexOf('.');
+  const hasExt = dot > 0 && dot < name.length - 1 && dot > name.lastIndexOf('/');
+  const stem = hasExt ? name.slice(0, dot) : name;
+  const ext = hasExt ? name.slice(dot) : '';
+  const tailMax = Math.max(4, Math.min(18, Math.floor(chars.length / 2)));
+  const tailStemMax = tailMax - ext.length;
+  let tailStem = '';
+  if (hasExt) {
+    // A file: the extension and the tokens before it up to the limit, on a
+    // token start; a short name keeps its whole stem as the head.
+    const tokens = stem.split(/(?<=[_\-\s.])/);
+    for (let i = tokens.length - 1; i >= 0; i -= 1) {
+      const candidate = tokens[i]! + tailStem;
+      if (candidate.length > tailStemMax || candidate.trim().length === 0) break;
+      tailStem = candidate;
+    }
+    // The head must keep at least half of the stem where possible.
+    if (Array.from(stem).length - Array.from(tailStem).length < 3) {
+      const keep = Math.min(6, Array.from(stem).length);
+      tailStem = Array.from(stem).slice(-keep).join('');
+    }
+  } else {
+    // A folder or a plain name: the last tokens that make a useful end.
+    const tokens = stem.split(/(?<=[_\-\s.])/);
+    const want = tailStemMax;
+    for (let i = tokens.length - 1; i >= 0 && tailStem.length < want && i > 0; i -= 1) {
+      const candidate = tokens[i]!.trim();
+      if (tailStem.length + candidate.length + 1 > want) break;
+      tailStem = tailStem ? tokens[i]! + tailStem : candidate;
+    }
+    if (tailStem.length === 0) {
+      tailStem = Array.from(stem).slice(-Math.max(3, Math.min(6, Math.floor(Array.from(stem).length / 3)))).join('');
+    }
+  }
+  const tail = tailStem + ext;
+  const head = name.slice(0, name.length - tail.length);
+  return { head, tail };
 }
 
 export interface OpenNoteRef { workspace: string; segments: string[]; name: string }

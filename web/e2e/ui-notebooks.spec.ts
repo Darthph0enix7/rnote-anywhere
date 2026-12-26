@@ -80,15 +80,23 @@ test.describe('workspace page: the desktop layout', () => {
     await id(page, 'new-folder-name').fill('Ideas');
     await id(page, 'new-folder-create').click();
     await expect(id(page, 'file-list')).toContainText('Ideas');
-    // Folders first, then notes.
+    // Folders first, then notes, with a thin separator line between the groups.
     const rows = page.locator('[data-testid="file-list"] [role="listitem"]');
     await expect(rows).toHaveCount(2);
     expect(await rows.nth(0).getAttribute('data-testid')).toBe('entry-row-Ideas');
     expect(await rows.nth(1).getAttribute('data-testid')).toBe('entry-row-note.rnote');
+    await expect(page.locator('[data-testid="file-list"] [role="separator"]')).toHaveCount(1);
     const a = (await id(page, 'entry-row-Ideas').boundingBox())!;
     const b = (await id(page, 'entry-row-note.rnote').boundingBox())!;
-    expect(Math.round(b.y - a.y)).toBeGreaterThanOrEqual(44);
-    expect(Math.round(b.y - a.y)).toBeLessThanOrEqual(46);
+    expect(b.y - (a.y + a.height)).toBeGreaterThan(0);
+    // Two notes in the same group sit 44 px apart.
+    await openFolderMenu(page);
+    await id(page, 'new-note').click();
+    await expect(id(page, 'entry-row-note - 1.rnote')).toBeVisible();
+    const n1 = (await id(page, 'entry-row-note - 1.rnote').boundingBox())!;
+    const n2 = (await id(page, 'entry-row-note.rnote').boundingBox())!;
+    expect(Math.round(Math.abs(n2.y - n1.y))).toBeGreaterThanOrEqual(44);
+    expect(Math.round(Math.abs(n2.y - n1.y))).toBeLessThanOrEqual(48);
     // The row has the icon, the whole name with its extension and the round menu button.
     await expect(id(page, 'entry-Ideas')).toContainText('Ideas');
     await expect(id(page, 'entry-note.rnote')).toContainText('note.rnote');
@@ -143,14 +151,14 @@ test.describe('workspace page: the desktop layout', () => {
         return out;
       });
       expect(overflow, `nothing past the page at ${width}px`).toEqual([]);
-      // The long note name is shortened in the middle: its head is cut with an
-      // ellipsis and its extension stays whole at the end.
+      // The long note name is shortened in the middle: the head keeps the start
+      // and gives way first, the tail keeps a useful end and the extension.
       const head = page.locator('[data-testid="entry-a very long lecture about mathematics.rnote"] .name-head');
       const tail = page.locator('[data-testid="entry-a very long lecture about mathematics.rnote"] .name-tail');
       const headCut = await head.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
       if (width === 280) expect(headCut, 'head cut at 280px').toBe(true);
-      else expect(await head.innerText()).toBe('a very long lecture about mathematics');
-      await expect(tail).toHaveText('.rnote');
+      else expect(await head.innerText()).toBe('a very long lecture about');
+      await expect(tail).toHaveText(' mathematics.rnote');
       const tailBox = (await tail.boundingBox())!;
       const rowBox = (await id(page, 'entry-a very long lecture about mathematics.rnote').boundingBox())!;
       // The tail stays inside its row and does not run under the menu button.
@@ -286,9 +294,15 @@ test.describe('workspace page: notebooks', () => {
       await id(page, 'color-dialog-plus').click();
       await id(page, 'color-dialog-input').fill(color);
       await id(page, 'color-dialog-select').click();
-      await expect(id(page, 'workspace-color-button')).toContainText(color);
+      // The colour button is a swatch: no hex text, the colour is its style.
+      expect(await id(page, 'workspace-color-button').locator('.ws-swatch').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(`rgb(${parseInt(color.slice(1, 3), 16)}, ${parseInt(color.slice(3, 5), 16)}, ${parseInt(color.slice(5, 7), 16)})`);
+      // The icons live in a popover opened from the icon button.
+      await id(page, 'workspace-icon-button').click();
+      const pop = id(page, 'workspace-icon-popover');
+      await expect(pop).toBeVisible();
       await id(page, `workspace-icon-${icon}`).click();
-      await expect(id(page, `workspace-icon-${icon}`)).toHaveAttribute('aria-pressed', 'true');
+      await expect(pop).toHaveCount(0);
+      await expect(id(page, 'workspace-icon-button').locator('svg')).toHaveCount(1);
       await id(page, 'workspace-apply').click();
       await expect(dialog).toHaveCount(0);
       await expect(page.locator(`[data-testid="workspace-list"] [role="option"][aria-label^="${name}"]`)).toHaveCount(1);
@@ -329,19 +343,24 @@ test.describe('workspace page: notebooks', () => {
     await id(page, 'workspace-edit').click();
     const edit = page.locator('[data-dialog="workspace-dialog"]');
     await expect(edit).toBeVisible();
-    await expect(edit.locator('.nb-preview-name')).toHaveText('College');
+    await expect(edit.locator('.ws-book-name')).toHaveText('Co');
     await id(page, 'workspace-name-input').fill('University');
-    await expect(edit.locator('.nb-preview-name')).toHaveText('University');
-    await expect(edit.locator('.nb-book-name')).toHaveText('Un');
-    // The icon picker offers all 51 desktop icons, each with its name.
-    await expect(edit.locator('.icon-grid button')).toHaveCount(51);
+    await expect(edit.locator('.ws-book-name')).toHaveText('Un');
+    // The icon popover offers all 51 desktop icons, each with its name, and
+    // shows the name of the picked icon below the grid.
+    await id(page, 'workspace-icon-button').click();
+    const pop = id(page, 'workspace-icon-popover');
+    await expect(pop).toBeVisible();
+    await expect(pop.locator('.icon-pop-grid button')).toHaveCount(51);
     for (const [key, label] of [['open-book', 'Open Book'], ['speechbubble', 'Speech Bubble'], ['musicnote', 'Musical Note'], ['math', 'Mathematics']] as const) {
-      const btn = edit.locator(`[data-testid="workspace-icon-${key}"]`);
+      const btn = pop.locator(`[data-testid="workspace-icon-${key}"]`);
       await expect(btn).toHaveAttribute('aria-label', label);
       await expect(btn).toHaveAttribute('title', label);
     }
     // Pick an icon and apply: the book shows it.
     await id(page, 'workspace-icon-speedometer').click();
+    await expect(pop).toHaveCount(0);
+    await expect(id(page, 'workspace-icon-name')).toHaveCount(0);
     await id(page, 'workspace-apply').click();
     await expect(edit).toHaveCount(0);
     await expect(page.locator('[data-testid="workspace-list"] [role="option"][aria-label^="University"]')).toHaveCount(1);
@@ -388,9 +407,9 @@ test.describe('workspace page: notebooks', () => {
     await id(page, 'folder-menu-toggle').focus();
     await page.keyboard.press('Enter');
     await expect(id(page, 'workspace-folder-menu')).toBeVisible();
-    await expect(id(page, 'new-note')).toBeFocused();
-    await page.keyboard.press('ArrowDown');
     await expect(id(page, 'new-folder')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(id(page, 'open-workspace-folder')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(id(page, 'workspace-folder-menu')).toHaveCount(0);
     await expect(id(page, 'folder-menu-toggle')).toBeFocused();
@@ -423,16 +442,20 @@ test.describe('workspace page: a real folder on the computer', () => {
       localStorage.setItem('folder-perm', 'prompt');
     });
     const problems = await openWorkspace(page);
-    // Adding offers both places, with one plain sentence where the notes go.
+    // Adding starts private (the directory row says so) and the folder button
+    // picks a folder on the computer; the picked folder's name fills an
+    // untouched name field.
     await id(page, 'workspace-add').click();
-    await expect(id(page, 'workspace-kind-private')).toHaveAttribute('aria-pressed', 'true');
-    await expect(id(page, 'workspace-kind-folder')).toBeEnabled();
-    await expect(id(page, 'workspace-storage-sentence')).toContainText('browser');
-    await id(page, 'workspace-kind-folder').click();
-    await expect(id(page, 'workspace-kind-folder')).toHaveAttribute('aria-pressed', 'true');
-    await expect(id(page, 'workspace-storage-sentence')).toContainText('folder on this computer');
+    const addDialog = page.locator('[data-dialog="add-notebook-dialog"]');
+    await expect(addDialog).toBeVisible();
+    await expect(id(page, 'workspace-directory')).toHaveText('In this browser');
+    await expect(id(page, 'workspace-directory-button')).toBeEnabled();
+    await id(page, 'workspace-directory-button').click();
+    await expect(id(page, 'workspace-directory')).toHaveText('Computer Notes');
+    // Desktop fills the name with the folder's name; typing replaces it.
     await id(page, 'workspace-name-input').fill('Computer Notes');
     await id(page, 'workspace-apply').click();
+    await expect(addDialog).toHaveCount(0);
     const made = page.locator('[data-testid="workspace-list"] [role="option"][aria-label^="Computer Notes"]');
     await expect(made).toHaveCount(1);
     // A note in the real folder is an ordinary file there.

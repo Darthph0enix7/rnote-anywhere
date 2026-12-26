@@ -23,6 +23,7 @@ import { opfsHooks, privateRoot, removeWorkspaceDirectory } from './private-back
 import { fsaHooks } from './fsa-hooks';
 import {
   checkName,
+  children,
   copyEntryAs,
   copyEntryTo,
   countUnder,
@@ -331,8 +332,7 @@ export class WorkspaceStore {
    * a workspace later only forgets it; nothing in the folder is deleted.
    */
   async addFolderWorkspace(handle?: FileSystemDirectoryHandle, fields: WorkspaceFields = {}): Promise<Workspace> {
-    let chosen = handle;
-    if (!chosen) chosen = await this.pickFolder();
+    const chosen = handle ?? (await this.pickFolder());
     let permission: PermissionState = 'prompt';
     try {
       permission = await requestPermission(chosen);
@@ -358,9 +358,115 @@ export class WorkspaceStore {
     return workspace;
   }
 
+  /**
+   * Asks the user to pick a folder on the computer, without adding it as a
+   * workspace. `cancelled` when the user closes the picker; `unsupported` when
+   * the browser has no folder picker here. Must be called from a user action.
+   */
+  async chooseFolder(): Promise<FileSystemDirectoryHandle> {
+    return this.pickFolder();
+  }
+
+  /**
+   * The folder workspace that already holds `handle`, if any, comparing the
+   * handles with isSameEntry: the same folder picked twice is the same folder.
+   */
+  async workspaceForFolder(handle: FileSystemDirectoryHandle): Promise<Workspace | null> {
+    for (const record of this.records) {
+      if (record.kind !== 'folder' || !record.handle) continue;
+      if (record.handle === handle) return this.describe(record);
+      try {
+        if (typeof record.handle.isSameEntry === 'function' && (await record.handle.isSameEntry(handle))) {
+          return this.describe(record);
+        }
+      } catch {
+        // A handle that can not be compared is not the same.
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether a private workspace holds nothing that could be left behind:
+   * nothing in its root (no notes, files or folders, even empty ones) and an
+   * empty trash or none. The trash is a folder in the root itself, so its
+   * children are inspected directly rather than through the visible listing.
+   */
+  async isEmptyWorkspace(id: string): Promise<boolean> {
+    const record = this.find(id);
+    let root: DirHandle;
+    try {
+      root = await this.dirAt(record, [], false);
+    } catch (error) {
+      if (error instanceof WorkspaceError && error.code === 'workspace-not-found') return true;
+      throw error;
+    }
+    try {
+      for (const child of await children(root)) {
+        if (child.name === TRASH) {
+          // An empty trash holds nothing; anything left in it would be orphaned.
+          if (child.kind === 'directory' && (await children(child)).length > 0) return false;
+          continue;
+        }
+        if (child.name.startsWith('.rnote-tmp-')) continue;
+        // Any other entry at all, hidden or not: notes, files, folders.
+        return false;
+      }
+      return true;
+    } catch (error) {
+      throw translate(error, 'check the workspace');
+    }
+  }
+
+  /**
+   * Switches a workspace to a real folder on the computer: the workspace keeps
+   * its id, name, colour and icon and from then on keeps its notes in that
+   * folder. Only a workspace with nothing stored in it may be switched: a
+   * private workspace with notes would lose them, since its private directory
+   * would no longer be looked at. A workspace that already is a folder keeps
+   * its notes wherever they are (it only points at another folder). The old
+   * private directory is removed to leave nothing behind.
+   */
+  async setWorkspaceFolder(id: string, handle: FileSystemDirectoryHandle): Promise<Workspace> {
+    const record = this.find(id);
+    if (record.kind === 'private') {
+      if (!(await this.isEmptyWorkspace(id))) {
+        throw wsError('not-empty', `"${record.name}" has notes in it, so its folder can not be changed. Make a new workspace for a folder on this computer instead.`);
+      }
+    }
+    try {
+      await requestPermission(handle);
+    } catch {
+      // The list is saved; the caller can ask for permission from a click.
+    }
+    const previous: WorkspaceRecord = { ...record };
+    record.kind = 'folder';
+    record.handle = handle;
+    record.folderName = folderName(handle);
+    await this.save();
+    if (previous.kind === 'private') {
+      // The private directory is empty; removing it keeps nothing behind to
+      // be orphaned. A failure here does not undo the switch.
+      await this.backend.deleteWorkspace(previous).catch(() => undefined);
+    }
+    const workspace = await this.describe(record);
+    this.emit({ workspace: id, segments: [], action: 'workspaces' });
+    return workspace;
+  }
+
+  /**
+   * The name of a workspace's folder on the computer, for display: the
+   * folder's own name when the handle is gone. Null for a private workspace.
+   */
+  folderNameOf(id: string): string | null {
+    const record = this.find(id);
+    if (record.kind !== 'folder') return null;
+    return record.folderName ?? (record.handle ? folderName(record.handle) : null);
+  }
+
   private async pickFolder(): Promise<FileSystemDirectoryHandle> {
     const picker = (window as { showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
-    if (!picker) throw wsError('unsupported', 'This browser can not open a folder from your computer. Use private storage instead.');
+    if (!picker) throw wsError('unsupported', 'This browser can not open a folder from your computer. Use Chrome, Edge or Brave.');
     try {
       return await picker.call(window, { mode: 'readwrite' });
     } catch (error) {

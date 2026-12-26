@@ -114,11 +114,17 @@
 </div>
 
 <style>
+  /* A GtkListView row as the desktop lays it out (crates/rnote-ui/data/ui/filerow.ui):
+     the icon (margin-end 12), the label ellipsized in the middle, and the round
+     flat menu button at the right; the row itself is about 44 px tall (GtkListView
+     rows: 2 px margin, 1 px top and bottom on the RnFileRow, icon 16 px with a
+     little padding). On touch it keeps at least 44 px. */
   .file-row {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 0;
     min-height: 44px;
+    flex: 0 0 auto;
     border-radius: 6px;
     transition: background var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
   }
@@ -129,7 +135,7 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 0;
     flex: 1;
     min-width: 0;
     min-height: 44px;
@@ -139,16 +145,18 @@
     background: transparent;
     color: var(--text);
     font: inherit;
+    font-size: 0.94rem;
     text-align: left;
     cursor: pointer;
   }
   .row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
-  .row-ic { display: inline-flex; color: var(--text); flex: 0 0 auto; }
+  .row-ic { display: inline-flex; color: var(--text); flex: 0 0 auto; margin-right: 12px; }
   .row-name {
     display: flex;
     min-width: 0;
     flex: 1 1 auto;
-    font-size: 0.9rem;
+    font-size: 0.94rem;
+    line-height: 1.25;
     white-space: nowrap;
     overflow: hidden;
   }
