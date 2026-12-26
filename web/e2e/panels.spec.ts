@@ -1455,44 +1455,65 @@ test.describe('developer mode and donate', () => {
 // ---- Overview pictures (TAB-07, TAB-08) ----------------------------------------------
 
 test.describe('overview pictures', () => {
-  test('every note with content shows a small picture; an empty note keeps its icon', async ({ page }) => {
+  test('every note shows a picture of its page, taken sharp at the card size; an empty note shows its page too', async ({ page }) => {
     const problems = await start(page);
-    await draw(page);
+    const shot = async (name: string) => {
+      // Each note is open (and so pictured) once: the first note, then the second one.
+      await expect(page.locator('[data-active="true"][data-ready="true"]')).toHaveCount(1);
+      if (name === 'second') await draw(page, 40, 60);
+      else await draw(page);
+      // Wait until the drawing has reached the page and overlay canvases of the note's view
+      await page.waitForFunction(() => document.querySelector('[data-active="true"]')?.getAttribute('data-ready') === 'true');
+      await page.waitForTimeout(150);
+    };
+    await shot('first');
     await makeTabs(page, 1);
-    await draw(page, 40, 60);
+    await shot('second');
     await id(page, 'overview-toggle').click();
     await expect(id(page, 'overview')).toBeVisible();
     const cards = await page.locator('[data-testid^="overview-card-"]').count();
     expect(cards).toBe(2);
-    const pics = await page.locator('[data-testid^="overview-thumb-"] canvas').count();
-    expect(pics, 'a picture for every note with content').toBe(2);
+    // Both cards show a picture: the active one (taken right away) and the one kept from when it was open.
+    await expect(page.locator('[data-testid^="overview-thumb-"] canvas')).toHaveCount(2, { timeout: 2000 });
+    // The opening animation scales the active card from the page into its card: measure once it has settled
+    await page.waitForTimeout(600);
     const sizes = await page.locator('[data-testid^="overview-thumb-"] canvas').evaluateAll((els) =>
       els.map((c) => {
         const canvas = c as HTMLCanvasElement;
         const r = canvas.getBoundingClientRect();
+        const card = canvas.closest('.ov-thumb')!.getBoundingClientRect();
         // The picture has drawn something: not all pixels the same.
         const ctx = canvas.getContext('2d')!;
         const { data } = ctx.getImageData(0, 0, Math.min(canvas.width, 60), Math.min(canvas.height, 60));
         const seen = new Set<number>();
         for (let i = 0; i < data.length; i += 4) seen.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
-        return { w: canvas.width, h: canvas.height, cw: r.width, ch: r.height, colours: seen.size };
+        // How many pixels per CSS pixel of the card the picture's pixels go to (1 at devicePixelRatio 1)
+        const scale = r.width / card.width;
+        return { w: canvas.width, h: canvas.height, cw: r.width, ch: r.height, cardW: card.width, cardH: card.height, scale, colours: seen.size };
       }),
     );
     for (const s of sizes) {
       expect(s.w).toBeGreaterThan(10);
       expect(s.h).toBeGreaterThan(10);
-      expect(s.cw).toBeGreaterThan(10);
-      expect(s.ch).toBeGreaterThan(10);
       expect(s.colours).toBeGreaterThan(1);
+      // Sharp: the picture has at least as many pixels as the card has device pixels, and fills the card (cropped, no inner frame).
+      const dpr = await page.evaluate(() => devicePixelRatio);
+      const cardPxW = s.cardW * Math.max(1, dpr);
+      const cardPxH = s.cardH * Math.max(1, dpr);
+      expect(s.w).toBeGreaterThanOrEqual(Math.floor(cardPxW) - 1);
+      expect(s.h).toBeGreaterThanOrEqual(Math.floor(cardPxH) - 1);
+      expect(s.scale).toBeGreaterThanOrEqual(0.999);
+      expect(s.scale).toBeLessThanOrEqual(Math.max(1, dpr) + 0.01);
+      expect(s.cw).toBeGreaterThanOrEqual(s.cardW - 1);
+      expect(s.ch).toBeGreaterThanOrEqual(s.cardH - 1);
     }
-    // A new empty note from the overview has no picture: it keeps its icon, and the
-    // two notes with content keep their pictures.
+    // A new empty note from the overview is shown as its page too: it becomes the active note and its picture is there at once.
     await id(page, 'overview-new').click();
     await expect(id(page, 'overview')).toHaveCount(0);
     await id(page, 'overview-toggle').click();
     await expect(id(page, 'overview')).toBeVisible();
     expect(await page.locator('[data-testid^="overview-card-"]').count()).toBe(3);
-    expect(await page.locator('[data-testid^="overview-thumb-"] canvas').count()).toBe(2);
+    await expect(page.locator('[data-testid^="overview-thumb-"] canvas')).toHaveCount(3, { timeout: 2000 });
     expect(problems).toEqual([]);
   });
 });

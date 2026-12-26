@@ -332,16 +332,33 @@ export class Renderer {
     lines.forEach((line, i) => ctx.fillText(line, right - 10, margin + 10 + i * 17));
   }
 
-  /** A small picture of what is shown at the moment. */
-  thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
-    const { width, height } = this.page;
-    const factor = Math.min(1, maxWidth / width, maxHeight / height);
+  /**
+   * A picture of what is shown at the moment, in the given pixel size
+   * (width and height may differ in aspect). The page canvas is larger than
+   * a thumbnail on high density screens, so a big step down is done in
+   * halves, which keeps thin lines sharp instead of grey.
+   */
+  thumbnail(width: number, height: number): HTMLCanvasElement {
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    const src = this.page;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(width * factor));
-    canvas.height = Math.max(1, Math.round(height * factor));
+    canvas.width = w;
+    canvas.height = h;
+    if (src.width <= 1 || src.height <= 1) return canvas;
     const ctx = context(canvas);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(this.page, 0, 0, canvas.width, canvas.height);
+    let from: HTMLCanvasElement = src;
+    while (from.width >= w * 2 && from.height >= h * 2) {
+      const half = document.createElement('canvas');
+      half.width = Math.max(w, Math.floor(from.width / 2));
+      half.height = Math.max(h, Math.floor(from.height / 2));
+      const hc = context(half);
+      hc.imageSmoothingQuality = 'high';
+      hc.drawImage(from, 0, 0, half.width, half.height);
+      from = half;
+    }
+    ctx.drawImage(from, 0, 0, w, h);
     return canvas;
   }
 

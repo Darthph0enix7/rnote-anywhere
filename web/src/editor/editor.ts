@@ -270,9 +270,9 @@ export class Editor implements InputTarget, TextTarget {
     return this.input.onPointerDown(listener);
   }
 
-  /** A small picture of what the note shows, not larger than the given size in pixels. */
-  thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
-    return this.renderer.thumbnail(maxWidth, maxHeight);
+  /** A picture of what the note shows at the moment, in the given pixel size. */
+  thumbnail(width: number, height: number): HTMLCanvasElement {
+    return this.renderer.thumbnail(width, height);
   }
 
   /** Whether bounds, hitboxes, positions and statistics are shown. */
