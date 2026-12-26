@@ -85,9 +85,9 @@
   </div>
   <div class="sb-page">
     {#if page === 'workspace'}
-      <div class="sb-fill" in:fade={{ duration: duration(150) }}><WorkspaceBrowser {store} {onOpenNote} {onFollowMove} {onForgetEntry} {onNewNote} {onCreateNote} {openNote} /></div>
+      <div class="sb-fill sb-in"><WorkspaceBrowser {store} {onOpenNote} {onFollowMove} {onForgetEntry} {onNewNote} {onCreateNote} {openNote} /></div>
     {:else}
-      <div in:fade={{ duration: duration(150) }}><SettingsPanel {config} {fonts} {onChangeConfig} /></div>
+      <div class="sb-in"><SettingsPanel {config} {fonts} {onChangeConfig} /></div>
     {/if}
   </div>
 </aside>
@@ -135,4 +135,7 @@
   .sb-tab[aria-selected='true'] { background: var(--selected); }
   .sb-page { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .sb-fill { height: 100%; }
+  /* Not a Svelte transition: that reads the style of the page, which costs a layout of all its rows */
+  .sb-in { animation: sb-in var(--fast) var(--ease); }
+  @keyframes sb-in { from { opacity: 0; } }
 </style>
