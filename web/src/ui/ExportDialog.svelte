@@ -1,8 +1,15 @@
 <script lang="ts">
-  // Exporting a note, its pages or the selection. The options match
-  // editor/transfer.ts. Progress is shown while the exporter works and can be
-  // cancelled; several files are downloaded one after the other; things that
-  // could not be exported are shown in plain words.
+  // Exporting a note, its pages or the selection, laid out like the desktop's
+  // export dialogs (crates/rnote-ui/data/ui/dialogs/export.ui): the preview
+  // beside the options when the dialog is wide, above them when narrow; the
+  // options as AdwPreferencesGroups of rows in desktop order and wording
+  // (Export Preferences: With Background, With Pattern, Optimize for
+  // Printing, Export Format, Page Order, Bitmap Scale-Factor, Jpeg Quality,
+  // Margin), the page naming card and the stem name for pages.
+  //
+  // Progress is shown while the exporter works and can be cancelled; several
+  // files are downloaded one after the other; things that could not be
+  // exported are shown in plain words.
   import Dialog from './Dialog.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import { onDestroy, onMount } from 'svelte';
@@ -21,7 +28,10 @@
   }
   let { which, title, hasSelection, transfer, onClose }: Props = $props();
 
-  const heading = which === 'document' ? 'Export Document' : which === 'pages' ? 'Export Document Pages' : 'Export Selection';
+  // Derived: App swaps one export dialog for another in the same slot, so the
+  // title must follow the `which` prop.
+  const heading = $derived(which === 'document' ? 'Export Document' : which === 'pages' ? 'Export Document Pages' : 'Export Selection');
+  // svelte-ignore state_referenced_locally
   const defaults = which === 'document' ? DOC_EXPORT_DEFAULTS : which === 'pages' ? DOC_PAGES_EXPORT_DEFAULTS : SELECTION_EXPORT_DEFAULTS;
 
   let withBackground = $state(defaults.with_background);
@@ -211,107 +221,166 @@
   }
 </script>
 
-<Dialog id="export-dialog" title={heading} subtitle={title} onEscape={close}>
-  {#if !transfer}
-    <p class="notice" data-testid="export-unavailable">Exporting is not available in this version yet.</p>
-  {/if}
-  <PreviewPane
-    page={previewCount > 0 ? previewPage + 1 : 1}
-    count={previewCount}
-    src={previewUrls[previewPage] ?? null}
-    busy={previewBusy}
-    error={previewError}
-    onPage={(n) => { previewPage = Math.min(Math.max(n - 1, 0), Math.max(0, previewCount - 1)); }}
-  />
-  {#if which === 'pages'}
-    <div class="field-row">
-      <label class="field-label" for="export-stem">Export Files Stem Name</label>
-      <input id="export-stem" class="input" type="text" data-autofocus bind:value={stem} data-testid="export-stem" oninput={touch} />
+<Dialog id="export-dialog" title={heading} subtitle={title} wide onEscape={close}>
+  <div class="exp" data-testid="export-layout">
+    <div class="exp-preview">
+      <PreviewPane
+        page={previewCount > 0 ? previewPage + 1 : 1}
+        count={previewCount}
+        src={previewUrls[previewPage] ?? null}
+        busy={previewBusy}
+        error={previewError}
+        onPage={(n) => { previewPage = Math.min(Math.max(n - 1, 0), Math.max(0, previewCount - 1)); }}
+      />
     </div>
-    <p class="hint">Files are named {stem || 'Rnote'} - Page 01.{format}, {stem || 'Rnote'} - Page 02.{format} and so on.</p>
-  {/if}
+    <div class="exp-options">
+      {#if !transfer}
+        <p class="notice" data-testid="export-unavailable">Exporting is not available in this version yet.</p>
+      {/if}
 
-  <label class="switch-row"><span class="switch-name">With Background</span>
-    <input type="checkbox" role="switch" checked={withBackground} data-testid="export-background" onchange={(e) => { withBackground = (e.currentTarget as HTMLInputElement).checked; touch(); }} /></label>
-  <label class="switch-row"><span class="switch-name">With Pattern</span>
-    <input type="checkbox" role="switch" checked={withPattern} disabled={!withBackground} data-testid="export-pattern" onchange={(e) => { withPattern = (e.currentTarget as HTMLInputElement).checked; touch(); }} /></label>
-  <label class="switch-row"><span class="switch-name">Optimize for Printing</span>
-    <input type="checkbox" role="switch" checked={optimizePrinting} data-testid="export-printing" onchange={(e) => { optimizePrinting = (e.currentTarget as HTMLInputElement).checked; touch(); }} /></label>
+      {#if which === 'pages'}
+        <section class="group">
+          <div class="boxed">
+            <div class="boxed-row exp-naming">
+              <span class="title">Page Files Naming:</span>
+              <code class="exp-naming-info" data-testid="export-naming">{stem || 'Rnote'} - Page 01.{format}, {stem || 'Rnote'} - Page 02.{format}…</code>
+            </div>
+            <div class="boxed-row exp-stem-row">
+              <label class="texts" for="export-stem">
+                <span class="title">Export Files Stem Name</span>
+              </label>
+              <input id="export-stem" class="input exp-stem" type="text" data-autofocus bind:value={stem} data-testid="export-stem" oninput={touch} />
+            </div>
+          </div>
+        </section>
+      {/if}
 
-  <div class="field-row">
-    <label class="field-label" for="export-format">Export Format</label>
-    <select id="export-format" class="input" value={format} data-testid="export-format" onchange={(e) => changeFormat((e.currentTarget as HTMLSelectElement).value)}>
-      {#each formats as f (f)}
-        <option value={f}>{f === 'svg' ? 'Svg' : f === 'pdf' ? 'Pdf' : f === 'png' ? 'Png' : f === 'jpeg' ? 'Jpeg' : 'Xopp'}</option>
-      {/each}
-    </select>
+      <section class="group" aria-labelledby="export-prefs-title">
+        <h3 class="group-title" id="export-prefs-title">Export Preferences</h3>
+        <div class="boxed">
+          <label class="boxed-row">
+            <span class="texts">
+              <span class="title">With Background</span>
+              <span class="subtitle">Set whether the background should be exported</span>
+            </span>
+            <input class="switch" type="checkbox" role="switch" checked={withBackground} data-testid="export-background" onchange={(e) => { withBackground = (e.currentTarget as HTMLInputElement).checked; touch(); }} />
+          </label>
+          <label class="boxed-row">
+            <span class="texts">
+              <span class="title">With Pattern</span>
+              <span class="subtitle">Set whether the background pattern should be exported</span>
+            </span>
+            <input class="switch" type="checkbox" role="switch" checked={withPattern} disabled={!withBackground} data-testid="export-pattern" onchange={(e) => { withPattern = (e.currentTarget as HTMLInputElement).checked; touch(); }} />
+          </label>
+          <label class="boxed-row">
+            <span class="texts">
+              <span class="title">Optimize for Printing</span>
+              <span class="subtitle">Set whether the content should be optimized for printing</span>
+            </span>
+            <input class="switch" type="checkbox" role="switch" checked={optimizePrinting} data-testid="export-printing" onchange={(e) => { optimizePrinting = (e.currentTarget as HTMLInputElement).checked; touch(); }} />
+          </label>
+          <div class="boxed-row">
+            <label class="texts" for="export-format">
+              <span class="title">Export Format</span>
+              <span class="subtitle">{which === 'document' ? 'The export format' : 'The export image format'}</span>
+            </label>
+            <select id="export-format" class="input exp-select" value={format} data-testid="export-format" onchange={(e) => changeFormat((e.currentTarget as HTMLSelectElement).value)}>
+              {#each formats as f (f)}
+                <option value={f}>{f === 'svg' ? 'Svg' : f === 'pdf' ? 'Pdf' : f === 'png' ? 'Png' : f === 'jpeg' ? 'Jpeg' : 'Xopp'}</option>
+              {/each}
+            </select>
+          </div>
+          {#if which !== 'selection'}
+            <div class="boxed-row">
+              <label class="texts" for="export-order">
+                <span class="title">Page Order</span>
+                <span class="subtitle">The page order when documents with layouts that expand in horizontal and vertical directions are cut into pages</span>
+              </label>
+              <select id="export-order" class="input exp-select" value={pageOrder} data-testid="export-order" onchange={(e) => { pageOrder = (e.currentTarget as HTMLSelectElement).value as 'row_major' | 'column_major'; touch(); }}>
+                <option value="row_major">Horizontal First</option>
+                <option value="column_major">Vertical First</option>
+              </select>
+            </div>
+          {/if}
+          {#if which !== 'document'}
+            <div class="boxed-row">
+              <label class="texts" for="export-scale">
+                <span class="title">Bitmap Scale-Factor</span>
+                <span class="subtitle">Set the bitmap scale factor in relation to the actual size on the document</span>
+              </label>
+              <span class="spin">
+                <input id="export-scale" class="input input-num" type="number" min="0.1" max="10" step="0.1" value={scaleFactor} disabled={!bitmap} data-testid="export-scale" onchange={(e) => { scaleFactor = readNumber((e.currentTarget as HTMLInputElement).value, scaleFactor, 0.1, 10, false); touch(); }} />
+              </span>
+            </div>
+            <div class="boxed-row">
+              <label class="texts" for="export-quality">
+                <span class="title">Jpeg Quality</span>
+                <span class="subtitle">Set the quality of the Jpeg image (1 - 100)</span>
+              </label>
+              <span class="spin">
+                <input id="export-quality" class="input input-num" type="number" min="1" max="100" step="1" value={jpgQuality} disabled={!jpeg} data-testid="export-quality" onchange={(e) => { jpgQuality = readNumber((e.currentTarget as HTMLInputElement).value, jpgQuality, 1, 100, true); touch(); }} />
+              </span>
+            </div>
+          {/if}
+          {#if which === 'selection'}
+            <div class="boxed-row">
+              <label class="texts" for="export-margin">
+                <span class="title">Margin</span>
+                <span class="subtitle">Set the margin around the selected area</span>
+              </label>
+              <span class="spin">
+                <input id="export-margin" class="input input-num" type="number" min="0" max="1000" step="1" value={margin} data-testid="export-margin" onchange={(e) => { margin = readNumber((e.currentTarget as HTMLInputElement).value, margin, 0, 1000, true); touch(); }} />
+              </span>
+            </div>
+          {/if}
+        </div>
+      </section>
+
+      {#if running}
+        <div class="progress" role="status" aria-live="polite" data-testid="export-progress">
+          <div class="pbar"><span class="pfill" style="width: {(progress && progress.total > 0) ? Math.round((progress.done / progress.total) * 100) : 5}%"></span></div>
+          <span class="pmsg">{progress && progress.total > 0 ? `${progress.done} of ${progress.total} done` : 'Exporting…'}</span>
+        </div>
+      {/if}
+      {#if error}<p class="form-error" role="alert" data-testid="export-error">{error}</p>{/if}
+      {#if finished}
+        <p class="form-ok" role="status" data-testid="export-done">Saved. Check your Downloads.</p>
+      {/if}
+      {#if problems.length > 0}
+        <div class="problems" role="status" data-testid="export-problems">
+          <p class="problems-head">Some things could not be exported:</p>
+          <ul>{#each problems as p (p)}<li>{p}</li>{/each}</ul>
+        </div>
+      {/if}
+    </div>
   </div>
-  {#if which !== 'selection'}
-    <div class="field-row">
-      <label class="field-label" for="export-order">Page Order</label>
-      <select id="export-order" class="input" value={pageOrder} data-testid="export-order" onchange={(e) => { pageOrder = (e.currentTarget as HTMLSelectElement).value as 'row_major' | 'column_major'; touch(); }}>
-        <option value="row_major">Horizontal First</option>
-        <option value="column_major">Vertical First</option>
-      </select>
-    </div>
-  {/if}
-  {#if which !== 'document'}
-    <div class="field-row">
-      <label class="field-label" for="export-scale">Bitmap Scale-Factor</label>
-      <input id="export-scale" class="input input-num" type="number" min="0.1" max="10" step="0.1" value={scaleFactor} disabled={!bitmap} data-testid="export-scale" onchange={(e) => { scaleFactor = readNumber((e.currentTarget as HTMLInputElement).value, scaleFactor, 0.1, 10, false); touch(); }} />
-    </div>
-  {/if}
-  {#if which !== 'document'}
-    <div class="field-row">
-      <label class="field-label" for="export-quality">Jpeg Quality</label>
-      <input id="export-quality" class="input input-num" type="number" min="1" max="100" step="1" value={jpgQuality} disabled={!jpeg} data-testid="export-quality" onchange={(e) => { jpgQuality = readNumber((e.currentTarget as HTMLInputElement).value, jpgQuality, 1, 100, true); touch(); }} />
-    </div>
-  {/if}
-  {#if which === 'selection'}
-    <div class="field-row">
-      <label class="field-label" for="export-margin">Margin</label>
-      <input id="export-margin" class="input input-num" type="number" min="0" max="1000" step="1" value={margin} data-testid="export-margin" onchange={(e) => { margin = readNumber((e.currentTarget as HTMLInputElement).value, margin, 0, 1000, true); touch(); }} />
-    </div>
-  {/if}
-
-  {#if running}
-    <div class="progress" role="status" aria-live="polite" data-testid="export-progress">
-      <div class="pbar"><span class="pfill" style="width: {(progress && progress.total > 0) ? Math.round((progress.done / progress.total) * 100) : 5}%"></span></div>
-      <span class="pmsg">{progress && progress.total > 0 ? `${progress.done} of ${progress.total} done` : 'Exporting…'}</span>
-    </div>
-  {/if}
-  {#if error}<p class="form-error" role="alert" data-testid="export-error">{error}</p>{/if}
-  {#if finished}
-    <p class="form-ok" role="status" data-testid="export-done">Saved. Check your Downloads.</p>
-  {/if}
-  {#if problems.length > 0}
-    <div class="problems" role="status" data-testid="export-problems">
-      <p class="problems-head">Some things could not be exported:</p>
-      <ul>{#each problems as p (p)}<li>{p}</li>{/each}</ul>
-    </div>
-  {/if}
 
   {#snippet actions()}
     {#if running}
-      <button class="btn" type="button" data-testid="export-cancel" onclick={cancelRun}>Cancel</button>
+      <button class="pill" type="button" data-testid="export-cancel" onclick={cancelRun}>Cancel</button>
     {:else}
-      <button class="btn" type="button" onclick={onClose}>Close</button>
+      <button class="pill" type="button" onclick={onClose}>Cancel</button>
     {/if}
-    <button class="btn btn-primary" type="button" data-testid="export-go" disabled={!canGo || running} onclick={() => void run()}>Export</button>
+    <button class="pill suggested" type="button" data-testid="export-go" disabled={!canGo || running} onclick={() => void run()}>Export</button>
   {/snippet}
 </Dialog>
 
 <style>
-  .field-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
-  .field-label { font-size: 0.86rem; color: var(--text-dim); }
-  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 4px 2px; }
-  .switch-name { font-size: 0.88rem; }
-  .switch-row input[type='checkbox'] { position: relative; width: 40px; height: 24px; min-width: 40px; appearance: none; -webkit-appearance: none; background: var(--switch-bg); border-radius: 999px; cursor: pointer; margin: 0; }
-  .switch-row input[type='checkbox']::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
-  .switch-row input[type='checkbox']:checked { background: var(--accent); }
-  .switch-row input[type='checkbox']:checked::after { transform: translateX(16px); }
-  .switch-row input[type='checkbox']:disabled { opacity: 0.45; }
-  .input-num { width: 96px; text-align: center; }
+  /* Preview beside the options when the dialog is wide, above them when narrow. */
+  .exp { display: grid; grid-template-columns: 1fr; gap: 14px; min-height: 0; }
+  @media (min-width: 700px) {
+    .exp { grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr); align-items: start; }
+    .exp-preview { position: sticky; top: 0; }
+  }
+  .exp-preview, .exp-options { min-width: 0; }
+  .exp-options { display: flex; flex-direction: column; gap: 14px; }
+  .exp-naming { flex-wrap: wrap; gap: 4px 10px; }
+  .exp-naming-info { font-size: 0.78rem; color: var(--text-dim); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  .exp-stem-row { gap: 10px; }
+  .exp-stem { flex: 1 1 140px; min-width: 0; width: auto; text-align: left; }
+  .exp-select { flex: 0 1 190px; min-width: 0; max-width: 60%; }
+  .exp-options .spin input { width: 8ch; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-align: center; }
+  .exp-options .spin input:disabled { opacity: 0.45; }
   .notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 0.86rem; }
   .form-error { margin: 0; color: var(--danger); font-size: 0.86rem; }
   .form-ok { margin: 0; color: var(--accent-strong); font-size: 0.86rem; }
@@ -323,5 +392,4 @@
   .pfill { display: block; height: 100%; background: var(--accent); transition: width 160ms ease; }
   .pmsg { font-size: 0.8rem; color: var(--text-dim); }
   @media (prefers-reduced-motion: reduce) { .pfill { transition: none; } }
-  @media (hover: none) and (pointer: coarse) { .switch-row input[type='checkbox'] { width: 44px; height: 28px; } .switch-row input[type='checkbox']::after { width: 22px; height: 22px; } .switch-row input[type='checkbox']:checked::after { transform: translateX(16px); } }
 </style>

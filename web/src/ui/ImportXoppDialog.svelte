@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Importing a Xournal++ file. It replaces the note, so it is offered in a
-  // fresh tab, as on the desktop.
+  // Importing a Xournal++ file, laid out like desktop's dialog
+  // (crates/rnote-ui/data/ui/dialogs/import.ui:197-265): a group
+  // "Xournal++ File Import Preferences" with the DPI row. It replaces the
+  // note, so it is offered in a fresh tab, as on the desktop.
   import Dialog from './Dialog.svelte';
   import { toast } from './state.svelte';
   import { TransferError, type Transfer } from '../editor/transfer';
@@ -40,21 +42,29 @@
   {#if !transfer}
     <p class="notice" role="alert" data-testid="xopp-unavailable">Importing Xournal++ files is not available in this version yet. It will come with the next update.</p>
   {/if}
-  <div class="field-row">
-    <label class="field-label" for="xopp-dpi">DPI</label>
-    <input id="xopp-dpi" class="input input-num" type="number" min="1" max="10000" step="1" data-autofocus value={dpi} data-testid="xopp-dpi" onchange={(e) => { dpi = Math.min(10000, Math.max(1, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 96))); }} />
-  </div>
+  <section class="group" aria-labelledby="xopp-prefs-title">
+    <h3 class="group-title" id="xopp-prefs-title">Xournal++ File Import Preferences</h3>
+    <div class="boxed">
+      <div class="boxed-row">
+        <label class="texts" for="xopp-dpi">
+          <span class="title">DPI</span>
+          <span class="subtitle">Set the preferred DPI for the Xournal++ file</span>
+        </label>
+        <span class="spin">
+          <input id="xopp-dpi" class="input input-num" type="number" min="1" max="10000" step="1" data-autofocus value={dpi} data-testid="xopp-dpi" onchange={(e) => { dpi = Math.min(10000, Math.max(1, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 96))); }} />
+        </span>
+      </div>
+    </div>
+  </section>
   {#if error}<p class="form-error" role="alert" data-testid="xopp-error">{error}</p>{/if}
   {#snippet actions()}
-    <button class="btn" type="button" onclick={onClose} disabled={running}>Cancel</button>
-    <button class="btn btn-primary" type="button" data-testid="xopp-import" disabled={!transfer || running} onclick={() => void run()}>{running ? 'Importing…' : 'Import'}</button>
+    <button class="pill" type="button" onclick={onClose} disabled={running}>Cancel</button>
+    <button class="pill suggested" type="button" data-testid="xopp-import" disabled={!transfer || running} onclick={() => void run()}>{running ? 'Importing…' : 'Import'}</button>
   {/snippet}
 </Dialog>
 
 <style>
-  .field-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
-  .field-label { font-size: 0.86rem; color: var(--text-dim); }
-  .input-num { width: 96px; text-align: center; }
+  .boxed-row .spin input { width: 8ch; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-align: center; }
   .notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 0.86rem; }
   .form-error { margin: 0; color: var(--danger); font-size: 0.86rem; }
 </style>

@@ -26,6 +26,93 @@ export const PALETTE_DEFAULTS: NamedColor[] = [
   { name: 'Red', color: solid(0.644, 0.113, 0.175) },
 ];
 
+// The GNOME palette of the desktop colour chooser (crates/rnote-compose/src/color.rs:267-346),
+// in the order the dialog shows it: nine columns of five shades, light to dark.
+// Blue first, then green, yellow, orange, red, purple, brown, white-to-grey and dark grey to black.
+// Each column is a swatch column of the desktop dialog; each shade a different colour.
+
+/** A column of the colour chooser: five shades from light to dark. */
+export interface GnomeColumn {
+  /** The colour name of the column, for the screen reader. */
+  name: string;
+  shades: [string, string, string, string, string];
+}
+
+export const GNOME_PALETTE: GnomeColumn[] = [
+  { name: 'Blue', shades: ['#99c1f1', '#62a0ea', '#3584e4', '#1c71d8', '#1a5fb4'] },
+  { name: 'Green', shades: ['#8ff0a4', '#57e389', '#33d17a', '#2ec27e', '#26a269'] },
+  { name: 'Yellow', shades: ['#f9f06b', '#f8e45c', '#f6d32d', '#f5c211', '#e5a50a'] },
+  { name: 'Orange', shades: ['#ffbe6f', '#ffa348', '#ff7800', '#e66100', '#c64600'] },
+  { name: 'Red', shades: ['#f66151', '#ed333b', '#e01b24', '#c01c28', '#a51d2d'] },
+  { name: 'Purple', shades: ['#dc8add', '#c061cb', '#9141ac', '#813d9c', '#613583'] },
+  { name: 'Brown', shades: ['#cdab8f', '#b5835a', '#986a44', '#865e3c', '#63452c'] },
+  { name: 'Light', shades: ['#ffffff', '#f6f5f4', '#deddda', '#c0bfbc', '#9a9996'] },
+  { name: 'Dark', shades: ['#77767b', '#5e5c64', '#3d3846', '#241f31', '#000000'] },
+];
+
+/** The shades of a column as colours. */
+export function gnomeColor(hex: string, a = 1): Color {
+  const c = parseHex(hex);
+  if (!c) return { r: 0, g: 0, b: 0, a };
+  return { r: c.r, g: c.g, b: c.b, a };
+}
+
+/** The hex value of a colour, with alpha when the colour is translucent. */
+export function toHexAlpha(c: Color): string {
+  const v = [c.r, c.g, c.b, c.a].map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0'));
+  if (Math.round(c.a * 255) === 255) return `#${v[0]}${v[1]}${v[2]}`;
+  return `#${v[0]}${v[1]}${v[2]}${v[3]}`;
+}
+
+/** Parse #rgb, #rgba, #rrggbb or #rrggbbaa. Returns null when the text is not a colour. */
+export function parseHexAlpha(text: string): Color | null {
+  const m = /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text.trim());
+  if (!m) return null;
+  let h = m[1]!;
+  if (h.length === 3 || h.length === 4) h = h.split('').map((c) => c + c).join('');
+  const byte = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
+  if (h.length === 6) return { r: byte(0), g: byte(2), b: byte(4), a: 1 };
+  if (h.length === 8) return { r: byte(0), g: byte(2), b: byte(4), a: byte(6) };
+  return null;
+}
+
+/** HSV with hue in degrees [0, 360), saturation and value [0, 1]. */
+export interface Hsv { h: number; s: number; v: number }
+
+export function rgbToHsv(c: Color): Hsv {
+  const r = Math.min(1, Math.max(0, c.r));
+  const g = Math.min(1, Math.max(0, c.g));
+  const b = Math.min(1, Math.max(0, c.b));
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = max === 0 ? 0 : d / max;
+  return { h, s, v: max };
+}
+
+export function hsvToRgb(h: number, s: number, v: number): { r: number; g: number; b: number } {
+  const hue = ((h % 360) + 360) % 360;
+  const c = v * s;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (hue < 60) { r = c; g = x; }
+  else if (hue < 120) { r = x; g = c; }
+  else if (hue < 180) { g = c; b = x; }
+  else if (hue < 240) { g = x; b = c; }
+  else if (hue < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  return { r: r + m, g: g + m, b: b + m };
+}
+
 /** Stroke and fill colour defaults of the desktop color picker: GNOME_DARKS[4] and GNOME_BLUES[1] (colorpicker/mod.rs). */
 export const STROKE_COLOR_DEFAULT: Color = { r: 0, g: 0, b: 0, a: 1 };
 export const FILL_COLOR_DEFAULT: Color = { r: 0x62 / 255, g: 0xa0 / 255, b: 0xea / 255, a: 1 };

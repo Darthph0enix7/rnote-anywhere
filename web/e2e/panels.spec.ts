@@ -2,7 +2,7 @@
 // every tool, the colour bar, the workspace browser with its trash, the
 // settings page, both kinds of import and all exports.
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -428,17 +428,18 @@ test.describe('colour bar', () => {
     c = await config(page);
     expect(c['pens_config'].shaper_config.smooth_options.fill_color.r).toBeCloseTo(0.644, 3);
     expect(c['pens_config'].typewriter_config.text_style.color.r).toBeCloseTo(0.597, 3);
-    // Custom colour with transparency.
+    // Custom colour with transparency: the colour dialog opens from the last button and its editor page mixes the colour.
     await id(page, 'color-custom').click();
-    await expect(id(page, 'color-popover')).toBeVisible();
-    await id(page, 'color-input').fill('#00ff00');
-    await id(page, 'color-alpha').fill('50');
+    const colorDialog = page.locator('[data-dialog="color-dialog"]');
+    await expect(colorDialog).toBeVisible();
+    await id(page, 'color-dialog-plus').click();
+    await id(page, 'color-dialog-input').fill('#00ff0080');
+    await id(page, 'color-dialog-select').click();
+    await expect(colorDialog).toHaveCount(0);
     c = await config(page);
     const fillColor = c['pens_config'].shaper_config.smooth_options.fill_color;
     expect(fillColor.g).toBe(1);
     expect(fillColor.a).toBeCloseTo(0.5, 1);
-    await page.keyboard.press('Escape');
-    await expect(id(page, 'color-popover')).toHaveCount(0);
 
     // With a selection the colour is applied to the selected strokes.
     const box = (await stage(page).boundingBox())!;
@@ -777,10 +778,21 @@ async function expectInside(page: Page, selector: string, label: string): Promis
   return r!;
 }
 
+/** Wait until a dialog has finished its opening animation (at most 400 ms; the animations are 200-250 ms). */
+async function waitForEnter(dialog: Locator): Promise<void> {
+  await dialog.evaluate((el) => Promise.race([
+    Promise.all(el.getAnimations({ subtree: false }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((r) => setTimeout(r, 400)),
+  ]));
+}
+
 /** Every dialog: centred, within the window, its title and buttons visible and on top, its body scrolls inside. */
 async function expectDialogFits(page: Page, label: string): Promise<void> {
   const dialog = page.locator('[data-testid="dialog"]');
   await expect(dialog, `${label} is open`).toBeVisible();
+  // The opening animation moves the card into place (it slides up on a phone):
+  // settle it first so the measurements are of where the dialog rests.
+  await waitForEnter(dialog);
   const info = await dialog.evaluate((el) => {
     const b = el.getBoundingClientRect();
     const head = el.querySelector('.dialog-head')!.getBoundingClientRect();
@@ -809,9 +821,16 @@ async function expectDialogFits(page: Page, label: string): Promise<void> {
   expect(info.left, `${label} left inside the window`).toBeGreaterThanOrEqual(-0.5);
   expect(info.right, `${label} right inside the window`).toBeLessThanOrEqual(info.vw + 0.5);
   expect(info.bottom, `${label} bottom inside the window`).toBeLessThanOrEqual(info.vh + 0.5);
-  // Centred in the window.
-  expect(Math.abs((info.top + info.bottom) / 2 - info.vh / 2), `${label} is centred vertically`).toBeLessThanOrEqual(1.5);
+  // Centred in the window; on a phone (below 620 px) a dialog is a bottom sheet:
+  // full width, sitting on the bottom edge like AdwDialog's bottom sheet.
   expect(Math.abs((info.left + info.right) / 2 - info.vw / 2), `${label} is centred horizontally`).toBeLessThanOrEqual(1.5);
+  if (info.vw < 620) {
+    expect(info.bottom, `${label} bottom edge of the sheet is the window bottom`).toBeGreaterThanOrEqual(info.vh - 1.5);
+    expect(info.left, `${label} sheet starts at the left edge`).toBeLessThanOrEqual(0.5);
+    expect(info.right, `${label} sheet ends at the right edge`).toBeGreaterThanOrEqual(info.vw - 0.5);
+  } else {
+    expect(Math.abs((info.top + info.bottom) / 2 - info.vh / 2), `${label} is centred vertically`).toBeLessThanOrEqual(1.5);
+  }
   expect(info.headOk, `${label} title is visible and on top`).toBe(true);
   expect(info.closeOk, `${label} close button is visible and on top`).toBe(true);
   expect(info.actionsOk, `${label} buttons are visible and on top`).toBe(true);
@@ -877,13 +896,14 @@ for (const size of SIZES) {
 
     test('popovers and menus stay inside the window and on top', async ({ page }) => {
       const problems = await start(page);
-      // The colour picker, also where a floating bar overlaps its area.
+      // The colour dialog, also where a floating bar overlaps its area.
       await id(page, 'color-custom').click();
-      const colour = await expectInside(page, '[data-testid="color-popover"]', 'colour picker');
+      await waitForEnter(page.locator('[data-testid="dialog"][data-dialog="color-dialog"]'));
+      const colour = await expectInside(page, '[data-testid="dialog"][data-dialog="color-dialog"]', 'colour dialog');
       const bar = (await id(page, 'settings-bar').boundingBox())!;
-      // Nothing of the settings bar is drawn over the picker: at a point the two share, the picker wins.
+      // Nothing of the settings bar is drawn over the dialog: at a point the two share, the dialog wins.
       const overlap = await page.evaluate(({ cx, cy }) => {
-        const pop = document.querySelector('[data-testid="color-popover"]')!;
+        const pop = document.querySelector('[data-testid="dialog"][data-dialog="color-dialog"]')!;
         const sb = document.querySelector('[data-testid="settings-bar"]')!;
         const a = pop.getBoundingClientRect();
         const b = sb.getBoundingClientRect();
@@ -891,11 +911,11 @@ for (const size of SIZES) {
         const y0 = Math.max(a.top, b.top) + 6, y1 = Math.min(a.bottom, b.bottom) - 6;
         if (x1 <= x0 || y1 <= y0) return 'no-overlap';
         const hit = document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2);
-        return !!hit && (hit === pop || pop.contains(hit)) ? 'picker' : 'covered';
+        return !!hit && (pop === hit || pop.contains(hit)) ? 'picker' : 'covered';
       }, { cx: colour.left, cy: colour.top });
-      expect(overlap === 'picker' || overlap === 'no-overlap', 'colour picker is above the settings bar').toBe(true);
+      expect(overlap === 'picker' || overlap === 'no-overlap', 'colour dialog is above the settings bar').toBe(true);
       await page.keyboard.press('Escape');
-      await expect(id(page, 'color-popover')).toHaveCount(0);
+      await expect(page.locator('[data-dialog="color-dialog"]')).toHaveCount(0);
 
       // The settings bar popovers of every tool; only the ones that exist.
       for (const tool of ['brush', 'shaper', 'typewriter', 'eraser', 'selector', 'tools']) {

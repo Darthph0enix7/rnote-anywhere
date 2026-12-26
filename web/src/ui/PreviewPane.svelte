@@ -120,7 +120,8 @@
     align-items: center;
     justify-content: center;
     width: 100%;
-    height: min(30vh, 210px);
+    height: min(340px, 46vh);
+    min-height: 160px;
     border: 1px solid var(--border-soft);
     border-radius: 12px;
     background: var(--surface-2);
@@ -178,6 +179,9 @@
   .pv-entry:focus-visible { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
   .pv-entry.error { border-color: var(--danger); box-shadow: 0 0 0 2px var(--danger-soft); }
   @media (max-height: 600px) {
-    .pv-frame { height: min(24vh, 150px); }
+    .pv-frame { height: min(28vh, 190px); }
+  }
+  @media (max-width: 699px) {
+    .pv-frame { height: min(220px, 32vh); }
   }
 </style>
