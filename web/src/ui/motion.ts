@@ -5,6 +5,7 @@ import { prefersReducedMotion } from './platform';
 export const SIDEBAR_MS = 300;
 export const STACK_MS = 300;
 export const TAB_MS = 200;
+export const OVERVIEW_MS = 400;
 export const TAB_MOVE_MS = 250;
 export const STACK_EASE = 'cubic-bezier(0.215, 0.61, 0.355, 1)';
 export const TAB_EASE = 'cubic-bezier(0.25, 0.1, 0.25, 1)';

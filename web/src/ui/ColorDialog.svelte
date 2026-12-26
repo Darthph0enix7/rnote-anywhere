@@ -540,9 +540,9 @@
           </div>
         </div>
 
-        {#if alpha}
-          <div class="cd-slider-row">
-            <span class="cd-slider-label">Opacity <span class="cd-alpha-value" data-testid="color-dialog-alpha-value">{alphaPercent(picked)}%</span></span>
+        <div class="cd-slider-row">
+          <span class="cd-slider-label">Opacity <span class="cd-alpha-value" data-testid="color-dialog-alpha-value">{alphaPercent(picked)}%</span></span>
+          {#if alpha}
             <div
               class="cd-slider cd-alpha"
               role="slider"
@@ -562,8 +562,8 @@
             >
               <span class="cd-slider-knob" style="left: {alphaValue * 100}%" aria-hidden="true"></span>
             </div>
-          </div>
-        {/if}
+          {/if}
+        </div>
 
         <div class="cd-hex-row">
           <label class="cd-hex-label" for="cd-hex">Hex</label>
@@ -732,13 +732,21 @@
   }
   .cd-dropper:hover { background: var(--hover); }
 
-  .cd-slider-row { display: flex; flex-direction: column; gap: 6px; }
+  /* Label and bar in one grid: the bars of both rows start and end at the same
+     place, whatever the label says (GTK's GtkColorChooser aligns them the same). */
+  .cd-slider-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 0;
+  }
   .cd-slider-label { font-size: 0.82rem; color: var(--text-dim); }
   .cd-alpha-value { color: var(--text); font-variant-numeric: tabular-nums; }
-  /* Room for the knob at both ends */
+  /* Room for the knob at both ends: the same inset on both bars, so their ends line up */
   .cd-slider {
-    margin: 0 8px;
     position: relative;
+    width: auto;
+    margin: 0 8px;
     height: 18px;
     border-radius: 9px;
     cursor: pointer;

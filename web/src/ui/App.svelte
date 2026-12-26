@@ -55,8 +55,8 @@
   let dialog = $state.raw<DialogState | null>(null);
   let menu = $state.raw<{ kind: 'canvas' | 'app' | 'tab' | 'context'; x: number; y: number; id?: number; anchor?: number } | null>(null);
   let overviewOpen = $state(false);
-  /** Small pictures of the notes for the overview, taken when it opens. */
-  let overviewThumbs = $state.raw(new Map<number, HTMLCanvasElement>());
+  let overviewLeaving = $state(false);
+  let overview = $state<Overview | null>(null);
   let busy = $state('');
   let dropping = $state(false);
   let fonts = $state.raw<string[]>([]);
@@ -128,23 +128,12 @@
     }
   });
 
-  // The overview shows a small picture of every note. The pictures are taken
-  // when the overview opens, and again only if the list of notes changes while
-  // it is open (a note closed or added), not on every state update.
-  $effect(() => {
-    if (!overviewOpen) return;
-    void notes.list.length;
-    const pictures = new Map<number, HTMLCanvasElement>();
-    for (const n of notes.list) {
-      if (!n.editor || n.kind === 'empty') continue;
-      try {
-        pictures.set(n.id, n.editor.thumbnail(320, 240));
-      } catch {
-        // A note that is being closed has nothing to show.
-      }
-    }
-    overviewThumbs = pictures;
-  });
+  function toggleOverview(): void {
+    if (overview) return overview.toggle();
+    menu = null;
+    overviewLeaving = false;
+    overviewOpen = true;
+  }
 
   $effect(() => {
     document.title = `${note?.dirty ? '• ' : ''}${note?.title ?? 'Rnote'} - Rnote`;
@@ -577,7 +566,7 @@
       { id: 'sep-files', separator: true },
       { id: 'menu-new', label: 'New', run: () => void notes.add() },
       // The header has no room for its button on phones
-      ...(innerWidth <= 420 ? [{ id: 'menu-overview', label: 'Tab Overview', run: () => (overviewOpen = true) }] : []),
+      ...(innerWidth <= 420 ? [{ id: 'menu-overview', label: 'Tab Overview', run: toggleOverview }] : []),
       { id: 'menu-open', label: 'Open', hint: keyHint('Ctrl', 'O'), run: () => void chooseFile() },
       { id: 'menu-save', label: 'Save', hint: keyHint('Ctrl', 'S'), run: () => void save() },
       { id: 'menu-save-as', label: 'Save As', hint: keyHint('Ctrl', 'Shift', 'S'), run: saveAs },
@@ -668,7 +657,7 @@
     if (e.shiftKey) {
       if (key === 'z') return (editor?.redo(), true);
       if (key === 's') return (saveAs(), true);
-      if (key === 'o') return ((overviewOpen = !overviewOpen), true);
+      if (key === 'o') return (toggleOverview(), true);
       if (key === 'p') return (toggleSnap(), true);
       if (key === 'a' && fixedSize) return (editor?.addPage(), true);
       if (key === 'r' && fixedSize) return (editor?.removePage(), true);
@@ -698,7 +687,7 @@
     if (e.key === 'Escape') {
       if (dialog) closeDialog();
       else if (menu) menu = null;
-      else if (overviewOpen) overviewOpen = false;
+      else if (overviewOpen) overview?.escape();
       else if (!ui.escape()) editor?.keyDown(e);
       return;
     }
@@ -851,7 +840,8 @@
 />
 
 <div class={['app', { 'left-handed': ui.prefs.v.leftHanded }]} data-testid="app">
-  {#if ui.prefs.v.sidebar && showBars && !overviewOpen}
+  <div class="app-below" class:left-handed={ui.prefs.v.leftHanded} inert={overviewOpen && !overviewLeaving}>
+  {#if ui.prefs.v.sidebar && showBars}
     <Sidebar
       appMenuOpen={menu?.kind === 'app'}
       onAppMenu={(anchor) => openMenu('app', anchor)}
@@ -883,7 +873,7 @@
     canvasMenuOpen={menu?.kind === 'canvas'}
     appMenuOpen={menu?.kind === 'app'}
     onNewTab={() => void notes.add()}
-    onOverview={() => (overviewOpen = !overviewOpen)}
+    onOverview={toggleOverview}
     onSave={() => void save()}
     onCanvasMenu={(anchor) => openMenu('canvas', anchor)}
     onAppMenu={(anchor) => openMenu('app', anchor)}
@@ -919,7 +909,7 @@
         <EditorView note={open} shown={open.id === shownId} {notes} config={() => pens} {onReady} />
       {/each}
 
-      {#if showBars && !overviewOpen}
+      {#if showBars}
         <ColorBar onColorChanged={setColor} />
         <Toolbar
           {tool}
@@ -951,20 +941,23 @@
         <div class="drop" aria-hidden="true"><span>Drop files here to open or add them</span></div>
       {/if}
 
-      {#if overviewOpen}
-        <Overview
-          tabs={notes.list}
-          activeId={notes.activeId}
-          thumbs={overviewThumbs}
-          onSelect={(id) => { notes.activate(id); overviewOpen = false; }}
-          onClose={(id) => void closeNote(id)}
-          onNewTab={() => { notes.add(); overviewOpen = false; }}
-          onCloseOverview={() => (overviewOpen = false)}
-        />
-      {/if}
     </main>
   </div>
   </div>
+  </div>
+
+  {#if overviewOpen}
+    <Overview
+      bind:this={overview}
+      tabs={notes.list}
+      activeId={notes.activeId}
+      onSelect={(id) => notes.activate(id)}
+      onClose={(id) => void closeNote(id)}
+      onNewTab={() => void notes.add()}
+      onLeaving={(leaving) => (overviewLeaving = leaving)}
+      onGone={() => (overviewOpen = false)}
+    />
+  {/if}
 
   {#if busy}
     <div class="busy" role="status" data-testid="busy">
@@ -1052,6 +1045,16 @@
     background: var(--app-bg);
   }
   .app.left-handed { flex-direction: row-reverse; }
+  /* Everything the overview covers. It stays as it is, and only gets no input. */
+  .app-below {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    width: 100%;
+    position: relative;
+  }
+  .app-below.left-handed { flex-direction: row-reverse; }
   .window {
     flex: 1 1 auto;
     min-width: 0;

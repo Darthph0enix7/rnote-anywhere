@@ -361,17 +361,26 @@ export class Renderer {
     lines.forEach((line, i) => ctx.fillText(line, right - 10, margin + 10 + i * 17));
   }
 
-  /** A small picture of what is shown at the moment. */
+  /** A picture of what is shown at the moment, not larger than the given size in pixels. */
   thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
-    const { viewWidth: width, viewHeight: height } = this;
+    let [width, height] = [this.viewWidth, this.viewHeight];
     const factor = Math.min(1, maxWidth / width, maxHeight / height);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(width * factor));
-    canvas.height = Math.max(1, Math.round(height * factor));
-    const ctx = context(canvas);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(this.page, 0, 0, width, height, 0, 0, canvas.width, canvas.height);
-    return canvas;
+    const w = Math.max(1, Math.round(width * factor));
+    const h = Math.max(1, Math.round(height * factor));
+    let from = this.page;
+    // In halves, because thin lines get lost in one large step
+    for (;;) {
+      const last = width <= 2 * w || height <= 2 * h;
+      const canvas = document.createElement('canvas');
+      canvas.width = last ? w : Math.ceil(width / 2);
+      canvas.height = last ? h : Math.ceil(height / 2);
+      const ctx = context(canvas);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(from, 0, 0, width, height, 0, 0, canvas.width, canvas.height);
+      if (last) return canvas;
+      from = canvas;
+      [width, height] = [canvas.width, canvas.height];
+    }
   }
 
   // Frames
