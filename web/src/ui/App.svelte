@@ -694,7 +694,9 @@
     }
     const target = e.target as HTMLElement | null;
     const onPage = target?.dataset?.['canvasText'] !== undefined;
-    if (dialog || overviewOpen || busy || (isTextEntry(target) && !onPage)) return;
+    // Other components open dialogs too, for example for colours
+    const dialogOpen = dialog !== null || document.querySelector('[data-dialog]') !== null;
+    if (dialogOpen || overviewOpen || busy || (isTextEntry(target) && !onPage)) return;
     if ((IS_MAC ? e.metaKey : e.ctrlKey) && !e.altKey && shortcut(e)) {
       e.preventDefault();
       return;
