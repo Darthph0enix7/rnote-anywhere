@@ -1,116 +1,195 @@
 <script lang="ts">
-  // The Page Format and Document cards of the settings panel: width, height,
-  // dpi, orientation, presets, layout, page colours, pattern and borders.
-  import { ui, toast, setPref } from './state.svelte';
-  import type { EngineConfig } from '../editor/config';
-  import { PRESETS, presetSize, detectPreset } from './pages';
-  import { clampNumber, parseNumber } from './pens';
-  import { solidHex, parseHex } from './palette';
-  import type { Color } from '../editor/background';
+  // The Page Format and Document groups of the settings panel, after desktop Rnote
+  // (crates/rnote-ui/data/ui/settingspanel.ui, settingspanel/mod.rs).
+  //
+  // Changes to the page format (size, orientation, dpi) are only applied to the note with Apply,
+  // and Revert throws them away, as on desktop. Everything in the Document group acts at once.
+  import { untrack } from 'svelte';
+  import { ui, setPref, toast } from './state.svelte';
+  import { PRESETS, detectPreset, orientationOf, type FormatPreset } from './pages';
+  import type { Color, DocumentConfig, Layout, Pattern } from '../editor/background';
+  import { clampNumber } from './pens';
+  import { solidHex } from './palette';
+  import Icon from './Icon.svelte';
+  import ColorDialog from './ColorDialog.svelte';
+  import Dropdown, { type DropdownOption } from './settings/Dropdown.svelte';
+  import SpinRow from './settings/SpinRow.svelte';
+  import UnitEntry from './settings/UnitEntry.svelte';
+  import { MM_IN_INCH, roundPx, type MeasureUnit } from './settings/measure';
+  import { applyDocumentPreset, documentPresetOf, formatPresetOf, isFormatPreset, type FormatPresetData } from './settings/presets';
 
   interface Props {
     mode: 'page' | 'document';
-    onChangeConfig: (next: EngineConfig) => void;
   }
   let { mode }: Props = $props();
 
   const doc = $derived(ui.document.v);
   const hasDoc = $derived(doc !== null);
 
-  let widthText = $state('');
-  let heightText = $state('');
-  let dpiText = $state('');
-  let pwText = $state('');
-  let phText = $state('');
-  let patWText = $state('');
-  let presetId = $state('custom');
-  let orientation = $state<'portrait' | 'landscape'>('portrait');
-
-  $effect(() => {
-    const d = doc;
-    if (!d) return;
-    if (document.activeElement?.tagName !== 'INPUT') {
-      widthText = String(d.format.width);
-      heightText = String(d.format.height);
-      dpiText = String(d.format.dpi);
-      pwText = String(Math.round(d.background.pattern_size[0]));
-      phText = String(Math.round(d.background.pattern_size[1]));
-      patWText = String(d.background.pattern_width ?? 1);
-    }
-    presetId = detectPreset(d.format.width, d.format.height, d.format.dpi);
-    orientation = d.format.orientation;
-  });
-
-  function change(fn: (d: import('../editor/background').DocumentConfig) => void): void {
+  function change(fn: (d: DocumentConfig) => void): void {
     ui.onDocumentChange?.(fn);
   }
 
-  function commitSize(): void {
-    if (!doc) return;
-    const w = clampNumber(Math.round(parseNumber(widthText) ?? doc.format.width), 1, 30000);
-    const h = clampNumber(Math.round(parseNumber(heightText) ?? doc.format.height), 1, 30000);
-    widthText = String(w);
-    heightText = String(h);
-    change((d) => { d.format.width = w; d.format.height = h; });
-  }
-  function commitDpi(): void {
-    if (!doc) return;
-    const v = clampNumber(Math.round(parseNumber(dpiText) ?? doc.format.dpi), 1, 5000);
-    dpiText = String(v);
-    change((d) => { d.format.dpi = v; });
-  }
-  function choosePreset(id: string): void {
-    presetId = id;
-    if (id === 'custom') return;
-    const [w, h] = presetSize(id as import('./pages').FormatPreset, orientation, doc?.format.dpi ?? 96);
-    widthText = String(w);
-    heightText = String(h);
-    change((d) => { d.format.width = w; d.format.height = h; });
-  }
-  function setOrientation(next: 'portrait' | 'landscape'): void {
-    orientation = next;
-    if (!doc) return;
-    const w = doc.format.width;
-    const h = doc.format.height;
-    widthText = String(h);
-    heightText = String(w);
-    change((d) => { d.format.orientation = next; d.format.width = h; d.format.height = w; });
-  }
-  function onWidthInput(e: Event): void { widthText = (e.currentTarget as HTMLInputElement).value; }
-  function onHeightInput(e: Event): void { heightText = (e.currentTarget as HTMLInputElement).value; }
-  function onDpiInput(e: Event): void { dpiText = (e.currentTarget as HTMLInputElement).value; }
+  // ---- Page Format ----------------------------------------------------------
 
-  function setColor(which: 'border' | 'page' | 'pattern', hex: string): void {
-    const v = parseHex(hex);
-    if (!v) return;
+  const FORMAT_OPTIONS: DropdownOption[] = [...PRESETS.map((p) => ({ id: p.id as string, label: p.label }))];
+
+  // The format being edited. It is applied to the note with Apply.
+  let widthPx = $state(1123);
+  let heightPx = $state(1587);
+  let dpi = $state(96);
+  let presetId = $state<FormatPreset>('custom');
+  let unitW = $state<MeasureUnit>('px');
+  let unitH = $state<MeasureUnit>('px');
+  const orientation = $derived<'portrait' | 'landscape'>(widthPx <= heightPx ? 'portrait' : 'landscape');
+
+  // Take the format of the note when it changed from outside (another note, undo, a restore)
+  let lastFormat = '';
+  $effect(() => {
+    const f = doc?.format;
+    if (!f) return;
+    const key = f.width + ',' + f.height + ',' + f.dpi;
+    untrack(() => {
+      if (key === lastFormat) return;
+      lastFormat = key;
+      widthPx = f.width;
+      heightPx = f.height;
+      dpi = f.dpi;
+      presetId = detectPreset(f.width, f.height, f.dpi);
+    });
+  });
+
+  function choosePreset(id: string): void {
+    const next = id as FormatPreset;
+    presetId = next;
+    const info = PRESETS.find((p) => p.id === next);
+    if (!info || !info.mm) return;
+    // Presets are set in millimetres in the unit entries, as desktop does. The pixels keep the
+    // exact size, so that the millimetres stay whole when the dpi changes.
+    const w = (info.mm[0] / MM_IN_INCH) * dpi;
+    const h = (info.mm[1] / MM_IN_INCH) * dpi;
+    widthPx = orientation === 'portrait' ? w : h;
+    heightPx = orientation === 'portrait' ? h : w;
+    unitW = 'mm';
+    unitH = 'mm';
+  }
+
+  function setOrientation(next: 'portrait' | 'landscape'): void {
+    if (orientation === next) return;
+    const w = widthPx;
+    widthPx = heightPx;
+    heightPx = w;
+  }
+
+  function onWidthPx(px: number): void {
+    widthPx = roundPx(px);
+    updatePreset();
+  }
+  function onHeightPx(px: number): void {
+    heightPx = roundPx(px);
+    updatePreset();
+  }
+  function updatePreset(): void {
+    // A size that no longer fits the chosen format becomes Custom
+    presetId = detectPreset(widthPx, heightPx, dpi);
+  }
+  function onDpi(value: number): void {
+    dpi = clampNumber(Math.round(value), 1, 5000);
+    updatePreset();
+  }
+
+  function applyFormat(): void {
+    if (!doc) return;
+    const next = { width: widthPx, height: heightPx, dpi };
+    lastFormat = next.width + ',' + next.height + ',' + next.dpi;
     change((d) => {
-      if (which === 'border') { d.format.border_color = { ...d.format.border_color, ...v }; }
-      else if (which === 'page') { d.background.color = { r: v.r, g: v.g, b: v.b, a: 1 }; }
-      else { d.background.pattern_color = { ...d.background.pattern_color, ...v }; }
+      d.format.width = next.width;
+      d.format.height = next.height;
+      d.format.dpi = next.dpi;
+      d.format.orientation = orientationOf(next.width, next.height);
     });
   }
-  function setPattern(pattern: import('../editor/background').Pattern): void {
-    change((d) => { d.background.pattern = pattern; });
-  }
-  function setLayout(layout: import('../editor/background').Layout): void {
-    change((d) => { d.layout = layout; });
-  }
-  function commitPatternSize(): void {
+
+  function revertFormat(): void {
     if (!doc) return;
-    const w = clampNumber(Math.round(parseNumber(pwText) ?? doc.background.pattern_size[0]), 1, 128);
-    const h = clampNumber(Math.round(parseNumber(phText) ?? doc.background.pattern_size[1]), 1, 128);
-    pwText = String(w);
-    phText = String(h);
-    change((d) => { d.background.pattern_size = [w, h]; });
+    widthPx = doc.format.width;
+    heightPx = doc.format.height;
+    dpi = doc.format.dpi;
+    // Desktop reverts the format choice to Custom; the size stays that of the note
+    presetId = 'custom';
   }
-  function commitPatternWidth(): void {
+
+  function saveFormatPreset(): void {
     if (!doc) return;
-    const v = clampNumber(parseNumber(patWText) ?? (doc.background.pattern_width ?? 1), 0.25, 4);
-    patWText = String(v);
-    change((d) => { d.background.pattern_width = v; });
+    setPref('formatPreset', formatPresetOf(doc));
+    toast('The page format was saved as the preset for new notes.');
   }
-  function toggleBorders(on: boolean): void { change((d) => { d.format.show_borders = on; }); }
-  function toggleOrigin(on: boolean): void { change((d) => { d.format.show_origin_indicator = on; }); }
+
+  function restoreFormatPreset(): void {
+    const stored = ui.prefs.v.formatPreset;
+    if (!stored) {
+      toast('There is no page format preset yet.');
+      return;
+    }
+    const preset = stored as unknown as FormatPresetData;
+    if (!isFormatPreset(preset)) return;
+    widthPx = preset.width;
+    heightPx = preset.height;
+    dpi = preset.dpi;
+    presetId = detectPreset(preset.width, preset.height, preset.dpi);
+    lastFormat = preset.width + ',' + preset.height + ',' + preset.dpi;
+    change((d) => {
+      d.format.width = preset.width;
+      d.format.height = preset.height;
+      d.format.dpi = preset.dpi;
+      d.format.orientation = orientationOf(preset.width, preset.height);
+    });
+    toast('The page format preset was restored.');
+  }
+
+  // ---- Document ---------------------------------------------------------------
+
+  const LAYOUT_OPTIONS: DropdownOption[] = [
+    { id: 'fixed_size', label: 'Fixed Size' },
+    { id: 'continuous_vertical', label: 'Continuous Vertical' },
+    { id: 'semi_infinite', label: 'Semi Infinite' },
+    { id: 'infinite', label: 'Infinite' },
+  ];
+
+  const PATTERN_OPTIONS: DropdownOption[] = [
+    { id: 'none', label: 'None' },
+    { id: 'lines', label: 'Lines' },
+    { id: 'grid', label: 'Grid' },
+    { id: 'dots', label: 'Dots' },
+    { id: 'isometric_grid', label: 'Isometric Grid' },
+    { id: 'isometric_dots', label: 'Isometric Dots' },
+  ];
+
+  const pattern = $derived<Pattern>(doc?.background.pattern ?? 'dots');
+  // Like desktop: no pattern disables width and height; lines disables width; the isometric
+  // patterns also disable width; grid and dots enable both.
+  const widthEnabled = $derived(pattern === 'grid' || pattern === 'dots');
+  const heightEnabled = $derived(pattern !== 'none');
+  const thicknessEnabled = $derived(pattern !== 'none');
+
+  function setLayout(layout: string): void {
+    change((d) => { d.layout = layout as Layout; });
+  }
+  function setPattern(next: string): void {
+    change((d) => { d.background.pattern = next as Pattern; });
+  }
+  function setShowBorders(on: boolean): void { change((d) => { d.format.show_borders = on; }); }
+  function setShowOrigin(on: boolean): void { change((d) => { d.format.show_origin_indicator = on; }); }
+  function setPatternSize(index: 0 | 1, px: number): void {
+    change((d) => {
+      const size: [number, number] = [d.background.pattern_size[0], d.background.pattern_size[1]];
+      size[index] = roundPx(clampNumber(px, 1, 128));
+      d.background.pattern_size = size;
+    });
+  }
+  function setPatternThickness(value: number): void {
+    change((d) => { d.background.pattern_width = clampNumber(value, 0.25, 4); });
+  }
   function invertColors(): void {
     change((d) => {
       const inv = (c: Color) => ({ r: 1 - c.r, g: 1 - c.g, b: 1 - c.b, a: c.a });
@@ -120,128 +199,173 @@
       if (d.background.color.a === 0 && d.format.border_color.a === 0) d.background.color = { r: 1, g: 1, b: 1, a: 1 };
     });
   }
-  function saveFormatPreset(): void {
-    if (!doc) return;
-    setPref('formatPreset', { width: doc.format.width, height: doc.format.height, dpi: doc.format.dpi });
-    toast('The page format was remembered as a preset.');
+
+  // Colours, chosen in the colour dialog of the app
+  let picking = $state<'border' | 'page' | 'pattern' | null>(null);
+  const PICK_TITLE = { border: 'Format Border Color', page: 'Background Color', pattern: 'Pattern Color' } as const;
+
+  function colorOf(which: 'border' | 'page' | 'pattern'): Color {
+    if (!doc) return { r: 1, g: 1, b: 1, a: 1 };
+    if (which === 'border') return doc.format.border_color;
+    if (which === 'page') return doc.background.color;
+    return doc.background.pattern_color;
   }
-  function restoreFormatPreset(): void {
-    const p = ui.prefs.v.formatPreset;
-    if (!p) { toast('There is no page preset yet.'); return; }
-    widthText = String(p.width); heightText = String(p.height); dpiText = String(p.dpi);
-    change((d) => { d.format.width = p.width; d.format.height = p.height; d.format.dpi = p.dpi; });
-    toast('The page format preset was applied.');
-  }
-  function saveDocPreset(): void {
-    if (!doc) return;
-    setPref('documentPreset', JSON.parse(JSON.stringify({ ...doc, format: { ...doc.format, width: 0, height: 0 } })));
-    toast('The page look was remembered as a preset.');
-  }
-  function restoreDocPreset(): void {
-    const p = ui.prefs.v.documentPreset;
-    if (!p) { toast('There is no page look preset yet.'); return; }
+
+  function setColor(which: 'border' | 'page' | 'pattern', color: Color): void {
+    picking = null;
     change((d) => {
-      const src = p as unknown as import('../editor/background').DocumentConfig;
-      if (src.background) d.background = { ...d.background, ...src.background };
-      if (src.layout) d.layout = src.layout;
-      if (src.format) {
-        d.format.border_color = src.format.border_color;
-        d.format.show_borders = src.format.show_borders;
-        d.format.show_origin_indicator = src.format.show_origin_indicator;
-      }
+      if (which === 'border') d.format.border_color = { ...color, a: color.a };
+      else if (which === 'page') d.background.color = { r: color.r, g: color.g, b: color.b, a: 1 };
+      else d.background.pattern_color = { ...color };
     });
   }
-  function revert(): void {
+
+  function swatch(color: Color): string {
+    return 'background: ' + solidHex(color);
+  }
+
+  function saveDocPreset(): void {
     if (!doc) return;
-    widthText = String(doc.format.width);
-    heightText = String(doc.format.height);
-    dpiText = String(doc.format.dpi);
-    presetId = detectPreset(doc.format.width, doc.format.height, doc.format.dpi);
+    setPref('documentPreset', documentPresetOf(doc) as unknown as Record<string, unknown>);
+    toast('The document look was saved as the preset for new notes.');
+  }
+  function restoreDocPreset(): void {
+    const preset = ui.prefs.v.documentPreset;
+    if (!preset) {
+      toast('There is no document look preset yet.');
+      return;
+    }
+    change((d) => applyDocumentPreset(d, preset as unknown as import('./settings/presets').DocumentPresetData));
+    toast('The document look preset was restored.');
   }
 </script>
 
 {#if mode === 'page'}
-  <div class="sp-body" data-testid="page-format-panel">
-    <div class="row-buttons">
-      <button class="btn" type="button" data-testid="format-save-preset" onclick={saveFormatPreset} disabled={!hasDoc}>Save as Preset</button>
-      <button class="btn" type="button" data-testid="format-restore-preset" onclick={restoreFormatPreset} disabled={!ui.prefs.v.formatPreset}>Restore Preset</button>
+  <section class="group" data-testid="page-format-group">
+    <div class="group-head">
+      <h2 class="group-title">Page Format</h2>
+      <button class="icon-btn" type="button" aria-label="Save as Preset" title="Save as Preset" data-testid="format-save-preset" onclick={saveFormatPreset} disabled={!hasDoc}>
+        <Icon name="save" size={18} />
+      </button>
+      <button class="icon-btn" type="button" aria-label="Restore From Preset" title="Restore From Preset" data-testid="format-restore-preset" onclick={restoreFormatPreset} disabled={!hasDoc || !isFormatPreset(ui.prefs.v.formatPreset)}>
+        <Icon name="restore" size={18} />
+      </button>
     </div>
-    <div class="row"><span class="row-name">Format</span>
-      <select class="input" value={presetId} data-testid="format-select" onchange={(e) => choosePreset((e.currentTarget as HTMLSelectElement).value)}>
-        {#each PRESETS as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
-        <option value="custom">Custom</option>
-      </select></div>
-    <div class="row"><span class="row-name">Orientation</span>
-      <div class="seg" role="group" aria-label="Orientation">
-        <button class="seg-btn" class:on={orientation === 'portrait'} type="button" data-testid="orientation-portrait" onclick={() => setOrientation('portrait')}>Portrait</button>
-        <button class="seg-btn" class:on={orientation === 'landscape'} type="button" data-testid="orientation-landscape" onclick={() => setOrientation('landscape')}>Landscape</button>
-      </div></div>
-    <div class="row"><span class="row-name">Width (px)</span>
-      <input class="input input-num" type="text" inputmode="numeric" data-testid="format-width" disabled={presetId !== 'custom'} value={widthText} oninput={onWidthInput} onchange={commitSize} /></div>
-    <div class="row"><span class="row-name">Height (px)</span>
-      <input class="input input-num" type="text" inputmode="numeric" data-testid="format-height" disabled={presetId !== 'custom'} value={heightText} oninput={onHeightInput} onchange={commitSize} /></div>
-    <div class="row"><span class="row-name">Dpi</span>
-      <input class="input input-num" type="text" inputmode="numeric" data-testid="format-dpi" value={dpiText} oninput={onDpiInput} onchange={commitDpi} /></div>
-    <div class="row-buttons">
-      <button class="btn" type="button" data-testid="format-revert" onclick={revert}>Revert</button>
+    <div class="boxed" data-testid="page-format-panel">
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Format</span><span class="subtitle">Choose a format</span></span>
+        <Dropdown value={presetId} options={FORMAT_OPTIONS} onChange={choosePreset} label="Format" testid="format-select" disabled={!hasDoc} />
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Orientation</span><span class="subtitle">Set the format orientation</span></span>
+        <div class="linked" role="group" aria-label="Orientation">
+          <button class="pill" type="button" aria-pressed={orientation === 'portrait'} data-testid="orientation-portrait" disabled={!hasDoc} onclick={() => setOrientation('portrait')}>Portrait</button>
+          <button class="pill" type="button" aria-pressed={orientation === 'landscape'} data-testid="orientation-landscape" disabled={!hasDoc} onclick={() => setOrientation('landscape')}>Landscape</button>
+        </div>
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Width</span><span class="subtitle">Set the format width</span></span>
+        <UnitEntry valuePx={widthPx} dpi={dpi} minPx={1} maxPx={30000} bind:unit={unitW} label="Width" testid="format-width" disabled={!hasDoc || presetId !== 'custom'} onChangePx={onWidthPx} />
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Height</span><span class="subtitle">Set the format height</span></span>
+        <UnitEntry valuePx={heightPx} dpi={dpi} minPx={1} maxPx={30000} bind:unit={unitH} label="Height" testid="format-height" disabled={!hasDoc || presetId !== 'custom'} onChangePx={onHeightPx} />
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Dpi</span><span class="subtitle">Set the Dpi (dots per inch). Defaults to 96.</span></span>
+        <SpinRow value={dpi} min={1} max={5000} step={1} digits={0} label="Dpi" testid="format-dpi" disabled={!hasDoc} onChange={onDpi} />
+      </div>
+      <div class="boxed-row apply-row">
+        <button class="pill" type="button" data-testid="format-revert" disabled={!hasDoc} onclick={revertFormat}>Revert</button>
+        <span class="apply-gap"></span>
+        <button class="pill suggested" type="button" data-testid="format-apply" disabled={!hasDoc} onclick={applyFormat}>Apply</button>
+      </div>
     </div>
-  </div>
+  </section>
 {:else}
-  <div class="sp-body" data-testid="document-panel">
-    {#if !hasDoc}<p class="muted">Open a note to change its page.</p>{/if}
-    <div class="row-buttons">
-      <button class="btn" type="button" data-testid="doc-save-preset" onclick={saveDocPreset} disabled={!hasDoc}>Save as Preset</button>
-      <button class="btn" type="button" data-testid="doc-restore-preset" onclick={restoreDocPreset} disabled={!doc}>Restore Preset</button>
+  <section class="group" data-testid="document-group">
+    <div class="group-head">
+      <h2 class="group-title">Document</h2>
+      <button class="icon-btn" type="button" aria-label="Save as Preset" title="Save as Preset" data-testid="doc-save-preset" onclick={saveDocPreset} disabled={!hasDoc}>
+        <Icon name="save" size={18} />
+      </button>
+      <button class="icon-btn" type="button" aria-label="Restore From Preset" title="Restore From Preset" data-testid="doc-restore-preset" onclick={restoreDocPreset} disabled={!hasDoc || !ui.prefs.v.documentPreset}>
+        <Icon name="restore" size={18} />
+      </button>
     </div>
-    <div class="row"><span class="row-name">Document Layout</span>
-      <select class="input" value={doc?.layout ?? 'infinite'} disabled={!hasDoc} data-testid="layout-select" onchange={(e) => setLayout((e.currentTarget as HTMLSelectElement).value as import('../editor/background').Layout)}>
-        <option value="fixed_size">Fixed Size</option>
-        <option value="continuous_vertical">Continuous Vertical</option>
-        <option value="semi_infinite">Semi Infinite</option>
-        <option value="infinite">Infinite</option>
-      </select></div>
-    <label class="row"><span class="row-name">Show Format Borders</span>
-      <input type="checkbox" role="switch" checked={doc?.format.show_borders ?? true} data-testid="show-borders" onchange={(e) => toggleBorders((e.currentTarget as HTMLInputElement).checked)} /></label>
-    <div class="row"><span class="row-name">Format Border Color</span>
-      <input class="color-input" type="color" disabled={!doc || !doc.format.show_borders} value={doc ? solidHex(doc.format.border_color) : '#d5d7db'} data-testid="border-color" oninput={(e) => setColor('border', (e.currentTarget as HTMLInputElement).value)} /></div>
-    <div class="row"><span class="row-name">Pattern</span>
-      <select class="input" value={doc?.background.pattern ?? 'dots'} disabled={!hasDoc} data-testid="pattern-select" onchange={(e) => setPattern((e.currentTarget as HTMLSelectElement).value as import('../editor/background').Pattern)}>
-        <option value="none">None</option><option value="lines">Lines</option><option value="grid">Grid</option>
-        <option value="dots">Dots</option><option value="isometric_grid">Isometric Grid</option><option value="isometric_dots">Isometric Dots</option>
-      </select></div>
-    <div class="row"><span class="row-name">Background Colour</span>
-      <input class="color-input" type="color" disabled={!doc} value={doc ? solidHex(doc.background.color) : '#ffffff'} data-testid="bg-color" oninput={(e) => setColor('page', (e.currentTarget as HTMLInputElement).value)} /></div>
-    <div class="row"><span class="row-name">Pattern Colour</span>
-      <input class="color-input" type="color" disabled={!doc} value={doc ? solidHex(doc.background.pattern_color) : '#ccd9e6'} data-testid="pattern-color" oninput={(e) => setColor('pattern', (e.currentTarget as HTMLInputElement).value)} /></div>
-    <div class="row"><span class="row-name">Pattern Thickness</span>
-      <input class="input input-num" type="text" inputmode="decimal" disabled={!hasDoc || doc?.background.pattern === 'none'} data-testid="pattern-width" value={patWText} oninput={(e) => (patWText = (e.currentTarget as HTMLInputElement).value)} onchange={commitPatternWidth} /></div>
-    <div class="row"><span class="row-name">Pattern Height</span>
-      <input class="input input-num" type="text" inputmode="numeric" disabled={!hasDoc || doc?.background.pattern === 'none'} data-testid="pattern-height" value={phText} oninput={(e) => (phText = (e.currentTarget as HTMLInputElement).value)} onchange={commitPatternSize} /></div>
-    <div class="row"><span class="row-name">Pattern Width</span>
-      <input class="input input-num" type="text" inputmode="numeric" disabled={!hasDoc || !(doc?.background.pattern === 'grid' || doc?.background.pattern === 'dots')} data-testid="pattern-size-w" value={pwText} oninput={(e) => (pwText = (e.currentTarget as HTMLInputElement).value)} onchange={commitPatternSize} /></div>
-    <label class="row"><span class="row-name">Show Origin Indicator</span>
-      <input type="checkbox" role="switch" checked={doc?.format.show_origin_indicator ?? true} data-testid="show-origin" onchange={(e) => toggleOrigin((e.currentTarget as HTMLInputElement).checked)} /></label>
-    <div class="row"><span class="row-name">Invert Color Brightness</span>
-      <button class="btn" type="button" data-testid="invert-colors" onclick={invertColors} disabled={!hasDoc}>Invert</button></div>
-  </div>
+    <div class="boxed" data-testid="document-panel">
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Document Layout</span><span class="subtitle">Set the document layout</span></span>
+        <Dropdown value={doc?.layout ?? 'infinite'} options={LAYOUT_OPTIONS} onChange={setLayout} label="Document Layout" testid="layout-select" disabled={!hasDoc} />
+      </div>
+      <label class="boxed-row">
+        <span class="texts"><span class="title">Show Format Borders</span><span class="subtitle">Set whether the format borders are shown</span></span>
+        <input class="switch" type="checkbox" role="switch" checked={doc?.format.show_borders ?? true} disabled={!hasDoc} data-testid="show-borders" onchange={(e) => setShowBorders((e.currentTarget as HTMLInputElement).checked)} />
+      </label>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Format Border Color</span><span class="subtitle">Set the format border color</span></span>
+        <button class="swatch" type="button" aria-label="Format Border Color" title="Format Border Color" data-testid="border-color" disabled={!hasDoc || !doc?.format.show_borders} style={swatch(colorOf('border'))} onclick={() => (picking = 'border')}></button>
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Color</span><span class="subtitle">Set the background color</span></span>
+        <button class="swatch" type="button" aria-label="Background Color" title="Background Color" data-testid="bg-color" disabled={!hasDoc} style={swatch(colorOf('page'))} onclick={() => (picking = 'page')}></button>
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Pattern</span><span class="subtitle">Choose a background pattern</span></span>
+        <Dropdown value={pattern} options={PATTERN_OPTIONS} onChange={setPattern} label="Pattern" testid="pattern-select" disabled={!hasDoc} />
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Pattern Color</span><span class="subtitle">Set the background pattern color</span></span>
+        <button class="swatch" type="button" aria-label="Pattern Color" title="Pattern Color" data-testid="pattern-color" disabled={!hasDoc} style={swatch(colorOf('pattern'))} onclick={() => (picking = 'pattern')}></button>
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Pattern Width</span><span class="subtitle">Set the background pattern width</span></span>
+        <UnitEntry valuePx={doc?.background.pattern_size[0] ?? 32} dpi={doc?.format.dpi ?? 96} minPx={1} maxPx={128} label="Pattern Width" testid="pattern-size-w" disabled={!hasDoc || !widthEnabled} onChangePx={(px) => setPatternSize(0, px)} />
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Pattern Height</span><span class="subtitle">Set the background pattern height</span></span>
+        <UnitEntry valuePx={doc?.background.pattern_size[1] ?? 32} dpi={doc?.format.dpi ?? 96} minPx={1} maxPx={128} label="Pattern Height" testid="pattern-height" disabled={!hasDoc || !heightEnabled} onChangePx={(px) => setPatternSize(1, px)} />
+      </div>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Pattern Thickness</span><span class="subtitle">Set the thickness of the pattern lines and dots</span></span>
+        <SpinRow value={doc?.background.pattern_width ?? 1} min={0.25} max={4} step={0.25} digits={2} label="Pattern Thickness" testid="pattern-width" disabled={!hasDoc || !thicknessEnabled} onChange={setPatternThickness} />
+      </div>
+      <label class="boxed-row">
+        <span class="texts"><span class="title">Show Origin Indicator</span><span class="subtitle">Set whether the document origin indicator is shown</span></span>
+        <input class="switch" type="checkbox" role="switch" checked={doc?.format.show_origin_indicator ?? true} disabled={!hasDoc} data-testid="show-origin" onchange={(e) => setShowOrigin((e.currentTarget as HTMLInputElement).checked)} />
+      </label>
+      <div class="boxed-row">
+        <span class="texts"><span class="title">Invert Color Brightness</span><span class="subtitle">Invert the brightness of the background and pattern colors</span></span>
+        <button class="pill" type="button" data-testid="invert-colors" disabled={!hasDoc} onclick={invertColors}>Invert</button>
+      </div>
+    </div>
+  </section>
+{/if}
+
+{#if picking}
+  <ColorDialog
+    title={PICK_TITLE[picking]}
+    color={colorOf(picking)}
+    alpha={picking !== 'page'}
+    onSelect={(color) => setColor(picking!, color)}
+    onCancel={() => (picking = null)}
+  />
 {/if}
 
 <style>
-  .sp-body { padding: 2px 6px 8px; display: flex; flex-direction: column; gap: 2px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 4px 6px; border-radius: 9px; }
-  .row:hover { background: var(--hover); }
-  /* Labels keep the room they need; a control beside one takes less than half the row. */
-  .row-name { font-size: 0.86rem; flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
-  .row > .input, .row > select.input { flex: 0 0 auto; max-width: 42%; min-width: 0; }
-  .row > .input-num { width: 84px; }
-  .row input[type='checkbox'] { position: relative; width: 40px; height: 24px; min-width: 40px; appearance: none; -webkit-appearance: none; background: var(--switch-bg); border-radius: 999px; cursor: pointer; flex: 0 0 auto; margin: 0; }
-  .row input[type='checkbox']::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
-  .row input[type='checkbox']:checked { background: var(--accent); }
-  .row input[type='checkbox']:checked::after { transform: translateX(16px); }
-  .row-buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 4px; }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
-  .seg-btn { min-height: 36px; padding: 4px 10px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
-  .seg-btn.on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
-  .input-num { width: 84px; text-align: center; }
-  @media (hover: none) and (pointer: coarse) { .seg-btn { min-height: 44px; } }
+  .icon-btn { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; transition: background var(--fast) var(--ease); }
+  .icon-btn:hover:not(:disabled) { background: var(--hover); }
+  .icon-btn:disabled { opacity: 0.4; cursor: default; }
+  .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .boxed-row > :global(.dd), .boxed-row > :global(.unit), .boxed-row > :global(.spin), .boxed-row > .pill, .boxed-row > .linked, .boxed-row > .swatch { margin-left: auto; }
+  .linked > .pill { border-radius: 0; min-width: 5.4em; font-weight: 600; }
+  .linked { border-radius: var(--radius-control); }
+  .apply-row { justify-content: space-between; }
+  .apply-gap { flex: 1 1 auto; }
+  .apply-row > .pill { margin-left: 0; }
+  .apply-row > .pill.suggested { margin-left: auto; }
+  .swatch { flex: 0 0 auto; width: 42px; height: 42px; padding: 0; border: 1px solid var(--swatch-border); border-radius: 10px; box-shadow: inset 0 0 0 2px var(--swatch-inner); cursor: pointer; margin-left: auto; }
+  .swatch:disabled { opacity: 0.45; cursor: default; }
+  .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .icon-btn { transition: none; } }
 </style>

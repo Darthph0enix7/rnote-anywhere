@@ -37,3 +37,6 @@ Agreed with Adam. Not implemented yet: flat brush ends, and the fixed order for 
 - The emoji picker offers single emoji. Families, skin tones and flags are left out, because the bundled font draws them in parts.
 - The second side button of a pen always moves the page, so its shortcut setting has no effect. Desktop switches to the selector by default.
 - Pinch zoom stays available while drawing with a finger is on. Desktop turns it off.
+- Text tool: a click outside of the edited text closes it and starts the next one. Desktop needs a second click and loses what is typed before it.
+- Text tool: after undoing the first word of a new text, the cursor stays there and typing goes on. Desktop closes the text and loses what is typed next.
+- Text tool: typing into an existing text is a change of its own. Desktop merges it into the change before it, so one undo removes both.

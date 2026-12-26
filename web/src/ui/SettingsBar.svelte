@@ -872,33 +872,35 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
      anchor so the bar's scroll never cuts them off. */
   .sb-anchor {
     position: absolute;
-    top: var(--settings-top, 60px);
-    bottom: 86px;
-    left: 10px;
-    width: 52px;
+    top: 72px;
+    bottom: 72px;
+    left: 9px;
+    width: 56px;
     z-index: var(--z-floating);
     display: flex;
     flex-direction: column;
+    justify-content: center;
   }
-  .sb-anchor.flipped { left: auto; right: 10px; }
+  .sb-anchor.flipped { left: auto; right: 9px; }
   .settings-bar {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 6px 5px;
+    padding: 6px;
     width: 100%;
+    /* All tools share one height, so the bar does not jump when changing the tool */
+    min-height: min(100%, 532px);
     max-height: 100%;
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    border-radius: 14px;
+    border-radius: var(--radius-bar);
     background: var(--bar-bg);
     color: var(--text);
-    box-shadow: var(--shadow-1);
-    border: 1px solid var(--border-soft);
-    backdrop-filter: blur(14px);
+    box-shadow: 0 3px 6px rgb(0 0 6 / 25%);
+    border: 1px solid var(--border);
   }
   .sb-tool {
     display: inline-flex;
@@ -914,13 +916,13 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     cursor: pointer;
   }
   .sb-tool:hover { background: var(--hover); }
-  .sb-tool.on { background: var(--accent-soft); color: var(--accent-strong); }
+  .sb-tool.on { background: var(--selected); }
   .sb-tool.sb-danger { color: var(--danger, #c01c28); }
   .sb-tool.sb-small { width: 34px; height: 30px; min-height: 30px; }
   .sb-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .sb-pair { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .sb-pair .sb-tool:first-child { height: 38px; }
-  .sb-sep { width: 100%; height: 1px; flex: 0 0 auto; background: var(--border-soft); margin: 2px 0; }
+  .sb-sep { width: 100%; height: 1px; flex: 0 0 auto; background: var(--border); margin: 4px 0; }
   .sb-width {
     display: flex;
     flex-direction: column;
@@ -929,6 +931,16 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     padding: 2px 0 4px;
     width: 100%;
   }
+  /* Plus, value and minus look like one block, as on desktop */
+  .sb-width > .sb-icon, .sb-width > .sb-width-input, .sb-spin > .sb-icon, .sb-spin > .sb-size-input {
+    width: 42px;
+    height: 34px;
+    border-radius: 0;
+    background-color: var(--button-bg);
+  }
+  .sb-width > .sb-icon:hover, .sb-spin > .sb-icon:hover { background-color: var(--button-hover); }
+  .sb-width > .sb-icon:first-child, .sb-spin > .sb-icon:first-child { border-radius: 9px 9px 0 0; }
+  .sb-width > .sb-width-input ~ .sb-icon, .sb-spin > .sb-size-input ~ .sb-icon { border-radius: 0 0 9px 9px; }
   .sb-icon {
     display: inline-flex;
     align-items: center;
@@ -964,10 +976,11 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 26px;
+    width: 42px;
+    height: 42px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 9px;
+    transition: background var(--normal) var(--ease);
     background: transparent;
     cursor: pointer;
     padding: 0;
@@ -981,8 +994,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     background: currentColor;
     color: var(--text);
   }
-  .sb-dot.on { background: var(--accent-soft); }
-  .sb-dot.on .dot-mark { background: var(--accent-strong); }
+  .sb-dot.on { background: var(--selected); }
   .sb-dot-input {
     width: 40px;
     height: 26px;
@@ -998,6 +1010,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
 
   /* Popovers, next to the anchor */
   .sb-pop {
+    animation: pop-in var(--fast) var(--ease);
     position: absolute;
     top: 0;
     left: calc(100% + 8px);
@@ -1057,7 +1070,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     font-size: 0.8rem;
     cursor: pointer;
   }
-  .chip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); font-weight: 600; }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent-line); font-weight: 600; }
   .field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .field-label { font-size: 0.8rem; color: var(--text-dim); flex: 1; min-width: 90px; }
   .range { flex: 1; min-width: 80px; accent-color: var(--accent); min-height: 32px; }
@@ -1078,7 +1091,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     color: var(--text);
     cursor: pointer;
   }
-  .shape-btn.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); }
+  .shape-btn.on { background: var(--accent-soft); border-color: var(--accent-line); }
   .switch-row {
     display: flex;
     align-items: center;
@@ -1124,7 +1137,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
   /* A phone: the bar folds into a slim horizontal row below the colour bar and scrolls sideways. */
   @media (max-width: 560px) {
     .sb-anchor {
-      top: var(--settings-top, 56px);
+      top: 58px;
       left: 6px;
       right: 6px;
       bottom: auto;
@@ -1133,6 +1146,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     }
     .sb-anchor.flipped { left: 6px; right: 6px; }
     .settings-bar {
+      min-height: 0;
       flex-direction: row;
       align-items: center;
       flex-wrap: nowrap;

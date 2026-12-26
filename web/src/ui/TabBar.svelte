@@ -252,7 +252,7 @@
     align-items: stretch;
     gap: 2px;
     height: 40px;
-    padding: 4px 8px 0;
+    padding: 3px 6px;
     background: var(--header-bg);
     border-bottom: 1px solid var(--border-soft);
     overflow-x: auto;
@@ -264,22 +264,25 @@
     align-items: center;
     /* A tab keeps enough room for its title and close button; many tabs make
        the bar scroll sideways, as the desktop's tab view does. */
-    flex: 0 0 auto;
-    min-width: 104px;
-    max-width: 240px;
-    border-radius: 10px 10px 0 0;
+    flex: 1 0 104px;
+    max-width: none;
+    border-radius: 9px;
     background: transparent;
+    transition: background var(--normal) var(--ease);
   }
-  .tab.active { background: var(--surface); box-shadow: 0 -1px 0 var(--border-soft), 1px 0 0 var(--border-soft), -1px 0 0 var(--border-soft); }
+  .tab:hover { background: var(--hover); }
+  .tab.active { background: var(--selected); }
   .tab.drag-source { opacity: 0.45; }
   .tabbar.dragging { cursor: grabbing; }
   .tabbar.dragging .tab-btn { cursor: grabbing; }
   .tab-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    flex: 1;
     gap: 6px;
     min-width: 0;
-    height: 36px;
+    height: 34px;
     padding: 0 4px 0 12px;
     border: 0;
     background: transparent;
@@ -335,7 +338,6 @@
   }
   .tab-add:hover { background: var(--hover); color: var(--text); }
   @media (max-width: 560px) {
-    .tab { max-width: 170px; }
     .tab-more { display: none; }
   }
 </style>

@@ -165,6 +165,7 @@ test('pages can be added and removed with the fixed layout', async ({ context })
   if (!(await id(page, 'sidebar').isVisible())) await id(page, 'sidebar-toggle').click();
   await id(page, 'sidebar').getByRole('tab', { name: 'Settings' }).click();
   await id(page, 'sidebar').locator('select:has(option[value="fixed_size"])').selectOption('fixed_size');
+  if (await id(page, 'sidebar-close').isVisible()) await id(page, 'sidebar-close').click();
   const height = async () => (await saved(page)).snapshot['document'].height as number;
   const press = async (label: string) => {
     await id(page, 'canvas-menu-toggle').click();
@@ -202,4 +203,28 @@ test('Ctrl with B, I and U formats the selected text', async ({ context }) => {
   const { ranged_text_attributes } = (await saved(page)).strokes[0]!['textstroke'].text_style;
   const kinds = ranged_text_attributes.map((a: Json) => Object.keys(a['attribute'])[0]).sort();
   expect(kinds).toEqual(['font_style', 'font_weight', 'underline']);
+});
+
+test('one click outside a text closes it and starts the next one', async ({ context }) => {
+  const page = await start(context);
+  await id(page, 'tool-typewriter').click();
+  await page.mouse.click(...(await at(page, [-300, -100])));
+  await page.keyboard.type('first text');
+  await page.mouse.click(...(await at(page, [-300, 100])));
+  await page.keyboard.type('second text');
+  const texts = (await saved(page)).strokes.map((s) => s['textstroke'].text).sort();
+  expect(texts).toEqual(['first text', 'second text']);
+});
+
+test('Ctrl+Z while typing goes back in steps, and typing goes on', async ({ context }) => {
+  const page = await start(context);
+  await id(page, 'tool-typewriter').click();
+  await page.mouse.click(...(await at(page, [-300, 0])));
+  await page.keyboard.type('one two');
+  await page.keyboard.press('Control+z');
+  expect((await saved(page)).strokes[0]!['textstroke'].text).toBe('one');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.type('again');
+  const { strokes } = await saved(page);
+  expect(strokes.map((s) => s['textstroke'].text)).toEqual(['again']);
 });

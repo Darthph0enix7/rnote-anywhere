@@ -256,6 +256,69 @@ describe('unreliable tablets', () => {
   });
 });
 
+describe('the second side button of a pen', () => {
+  it('moves the page by default, even when only a movement reports it', () => {
+    expect(input.options.secondButtonMovesPage).toBe(true);
+    send('pointermove', 1, 'pen', 0, { button: -1, buttons: 4, pressure: 0 });
+    send('pointermove', 1, 'pen', 10, { button: -1, buttons: 4, pressure: 0 });
+    expect(calls.reduce((sum, c) => sum + (c[1] as number), 0)).toBe(-10);
+    expect(new Set(names())).toEqual(new Set(['pan']));
+  });
+
+  it('uses its shortcut when the page should not move: the button goes to the engine once touched', () => {
+    input.options.secondButtonMovesPage = false;
+    send('pointerdown', 1, 'pen', 0, { button: 1, buttons: 4, pressure: 0 });
+    send('pointermove', 1, 'pen', 5, { button: 0, buttons: 5, pressure: 0.4 });
+    expect(names()).toEqual(['down']);
+    expect(buttons).toEqual([PenButton.SecondSide]);
+    send('pointermove', 1, 'pen', 15, { button: 0, buttons: 5, pressure: 0.5 });
+    send('pointerup', 1, 'pen', 15, { button: 0, buttons: 0, pressure: 0 });
+    expect(names()).toEqual(['down', 'move', 'up']);
+  });
+
+  it('uses its shortcut without panning when it appears as a movement', () => {
+    input.options.secondButtonMovesPage = false;
+    send('pointermove', 1, 'pen', 0, { button: -1, buttons: 4, pressure: 0 });
+    send('pointermove', 1, 'pen', 10, { button: -1, buttons: 4, pressure: 0 });
+    expect(calls).toEqual([]);
+    send('pointermove', 1, 'pen', 10, { button: 0, buttons: 5, pressure: 0.3 });
+    expect(buttons).toEqual([PenButton.SecondSide]);
+    expect(names()).toEqual(['down']);
+  });
+
+  it('uses its shortcut while a stroke is in progress', () => {
+    input.options.secondButtonMovesPage = false;
+    send('pointerdown', 1, 'pen', 0);
+    send('pointermove', 1, 'pen', 10);
+    calls = [];
+    buttons = [];
+    send('pointermove', 1, 'pen', 20, { button: 1, buttons: 5 });
+    send('pointermove', 1, 'pen', 30, { button: -1, buttons: 5 });
+    expect(names().slice(0, 2)).toEqual(['up', 'down']);
+    expect(buttons).toEqual([PenButton.SecondSide]);
+    expect(names()).not.toContain('pan');
+  });
+
+  it('leaves the middle button of a mouse moving the page', () => {
+    input.options.secondButtonMovesPage = false;
+    send('pointerdown', 1, 'mouse', 0, { button: 1, buttons: 4, pressure: 0 });
+    send('pointermove', 1, 'mouse', 10, { button: -1, buttons: 4, pressure: 0 });
+    send('pointerup', 1, 'mouse', 10, { button: 1, buttons: 0, pressure: 0 });
+    expect(calls).toEqual([['pan', -10, 0]]);
+    expect(buttons).toEqual([]);
+  });
+
+  it('does not repeat the press while the button stays down', () => {
+    input.options.secondButtonMovesPage = false;
+    send('pointerdown', 1, 'pen', 0, { button: 1, buttons: 4, pressure: 0 });
+    send('pointermove', 1, 'pen', 5, { button: 0, buttons: 5, pressure: 0.4 });
+    send('pointermove', 1, 'pen', 9, { button: 0, buttons: 5, pressure: 0.4 });
+    send('pointermove', 1, 'pen', 13, { button: 0, buttons: 5, pressure: 0.4 });
+    expect(buttons).toEqual([PenButton.SecondSide]);
+    expect(names().filter((n) => n === 'down')).toHaveLength(1);
+  });
+});
+
 describe('buttons and keys for the engine', () => {
   it('tells the buttons apart', () => {
     send('pointerdown', 1, 'pen', 0, { buttons: 32, button: 5 });
