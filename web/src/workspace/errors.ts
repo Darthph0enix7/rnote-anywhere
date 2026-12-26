@@ -41,6 +41,8 @@ export type WorkspaceErrorCode =
   | 'corrupt'
   /** An operation was refused, for example writing into the trash. */
   | 'read-only'
+  /** A workspace still holds notes, files or folders where the action needs it empty. */
+  | 'not-empty'
   /** Anything without a more precise code. */
   | 'unknown';
 

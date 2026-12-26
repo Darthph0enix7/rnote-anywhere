@@ -73,9 +73,13 @@
     box-shadow: var(--book-shadow);
     color: var(--book-fg);
     opacity: 0.75;
-    transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease);
+    /* The desktop's .workspacerow: transition: opacity .1s (crates/rnote-ui/data/ui/style.css). */
+    transition: opacity 100ms var(--ease), transform var(--fast) var(--ease);
   }
   .book-row:hover .book, .book-row.on .book, .book-row:focus-visible .book { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    .book { transition: none; }
+  }
   .book-row:active .book { transform: scale(0.96); }
   .book-icon { display: inline-flex; line-height: 0; }
   .book-name {

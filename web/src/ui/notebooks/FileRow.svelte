@@ -2,14 +2,15 @@
   // One file of the list: the icon, the name shortened in the middle, and the round
   // menu button of the desktop (crates/rnote-ui/data/ui/filerow.ui). The menu opens
   // from the button, with a right click or a long press.
-  import type { FolderEntry, } from '../../workspace';
+  import type { FolderEntry } from '../../workspace';
   import { splitForMiddle } from './notebook-model';
   import Icon from '../Icon.svelte';
-  import type { IconName } from '../icons';
+  import MimeIcon, { type MimeKind } from './MimeIcon.svelte';
 
   interface Props {
     entry: FolderEntry;
-    icon: IconName;
+    /** The desktop mimetype icon of the entry: folder, a page for notes and PDFs, the picture for images. */
+    mime: MimeKind;
     /** True when this note is open in the active tab. */
     open: boolean;
     /** True while something is dragged over this row (a folder). */
@@ -21,7 +22,7 @@
     onDragLeave: (e: DragEvent) => void;
     onDrop: (e: DragEvent) => void;
   }
-  let { entry, icon, open, droptarget, onActivate, onMenu, onDragStart, onDragOver, onDragLeave, onDrop }: Props = $props();
+  let { entry, mime, open, droptarget, onActivate, onMenu, onDragStart, onDragOver, onDragLeave, onDrop }: Props = $props();
 
   const parts = $derived(splitForMiddle(entry.name));
   let wrap = $state<HTMLDivElement | null>(null);
@@ -97,7 +98,7 @@
   onpointerleave={pressUp}
 >
   <button class="row" type="button" data-testid="entry-{entry.name}" aria-current={open ? 'true' : undefined} onclick={onRowClick}>
-    <span class="row-ic"><Icon name={icon} size={18} /></span>
+    <span class="row-ic"><MimeIcon kind={mime} size={16} /></span>
     <span class="row-name" title={entry.name}>
       <span class="name-head">{parts.head}</span><span class="name-tail">{parts.tail}</span>
     </span>
@@ -114,11 +115,17 @@
 </div>
 
 <style>
+  /* A GtkListView row as the desktop lays it out (crates/rnote-ui/data/ui/filerow.ui):
+     the icon (margin-end 12), the label ellipsized in the middle, and the round
+     flat menu button at the right; the row itself is about 44 px tall (GtkListView
+     rows: 2 px margin, 1 px top and bottom on the RnFileRow, icon 16 px with a
+     little padding). On touch it keeps at least 44 px. */
   .file-row {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 0;
     min-height: 44px;
+    flex: 0 0 auto;
     border-radius: 6px;
     transition: background var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
   }
@@ -129,7 +136,7 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 0;
     flex: 1;
     min-width: 0;
     min-height: 44px;
@@ -139,19 +146,25 @@
     background: transparent;
     color: var(--text);
     font: inherit;
+    font-size: 0.94rem;
     text-align: left;
     cursor: pointer;
   }
   .row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
-  .row-ic { display: inline-flex; color: var(--text); flex: 0 0 auto; }
+  .row-ic { display: inline-flex; color: var(--text); flex: 0 0 auto; margin-right: 12px; }
   .row-name {
     display: flex;
     min-width: 0;
     flex: 1 1 auto;
-    font-size: 0.9rem;
+    font-size: 0.94rem;
+    line-height: 1.25;
     white-space: nowrap;
     overflow: hidden;
   }
+  /* Shortened in the middle, like the desktop's ellipsize MIDDLE: the tail keeps
+     a useful end and is not cut while the head still has room to give; when
+     even the two together are too long the tail is cut (from its end, as it is
+     a suffix) only at the very limit. */
   .name-head {
     flex: 0 1 auto;
     min-width: 0;
@@ -161,7 +174,7 @@
   }
   .name-tail {
     flex: 0 0 auto;
-    max-width: 60%;
+    max-width: 90%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

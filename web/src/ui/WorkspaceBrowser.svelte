@@ -5,8 +5,7 @@
   // through the storage layer in web/src/workspace.
   import { tick } from 'svelte';
   import {
-    hasFolderAccess, isImportable, renamedTo, splitExtension,
-    isWorkspaceError,
+    hasFolderAccess, isImportable, isCancelled, isWorkspaceError, renamedTo, splitExtension,
     type Workspace, type WorkspaceKind, type FolderEntry, type TrashItem, type SearchHit,
     type StorageInfo, type NotebookIconKey,
   } from '../workspace';
@@ -21,9 +20,33 @@
   import NotebookDialog from './notebooks/NotebookDialog.svelte';
   import WorkspaceHead from './notebooks/WorkspaceHead.svelte';
   import FileRow from './notebooks/FileRow.svelte';
+  import type { MimeKind } from './notebooks/MimeIcon.svelte';
   import InlineName from './notebooks/InlineName.svelte';
   import { portal } from './notebooks/portal';
   import { isOpenNote } from './notebooks/notebook-model';
+
+  // What the page showed last time, kept for the lifetime of the page: when
+  // the sidebar opens again (or the Workspace tab is switched back to) the
+  // strip, the folder head and the list are there in the first frame, and the
+  // store is asked for fresh data in the background (docs/web-v2/MOTION.md:
+  // content is there from the first frame). Nothing here is trusted to act on:
+  // every action goes to the store with the ids it names, and a late answer
+  // is dropped when it is not for the folder that is shown now.
+  interface BrowserCache {
+    /** The store the cache belongs to; a different one starts clean. */
+    store: WorkspaceStore | null;
+    workspaces: Workspace[];
+    currentId: string | null;
+    segments: string[];
+    /** The entries of `currentId` at `segments`, and the key they belong to. */
+    entries: FolderEntry[];
+    entriesKey: string;
+    /** True once a listing has finished for `entriesKey`. */
+    loaded: boolean;
+    storage: StorageInfo | null;
+  }
+  const cache: BrowserCache = { store: null, workspaces: [], currentId: null, segments: [], entries: [], entriesKey: '', loaded: false, storage: null };
+  const folderKey = (workspace: string | null, segments: string[]): string => JSON.stringify([workspace, segments]);
 
   interface NoteRef { workspace: string; segments: string[]; name: string }
   interface Props {
@@ -39,16 +62,19 @@
   }
   let { store, openNote = null, onOpenNote, onFollowMove, onForgetEntry, onNewNote, onCreateNote }: Props = $props();
 
-  let workspaces = $state<Workspace[]>([]);
-  let currentId = $state<string | null>(null);
-  let segments = $state<string[]>([]);
-  let entries = $state<FolderEntry[]>([]);
+  const cached = cache.store === store;
+  let workspaces = $state<Workspace[]>(cached ? cache.workspaces : []);
+  let currentId = $state<string | null>(cached ? cache.currentId : null);
+  let segments = $state<string[]>(cached ? cache.segments : []);
+  let entries = $state<FolderEntry[]>(cached ? cache.entries : []);
+  /** True once the listing of the folder shown has finished; until then the old list stays. */
+  let loaded = $state<boolean>(cached ? cache.loaded : false);
   let query = $state('');
   let hits = $state<SearchHit[]>([]);
   let searching = $state(false);
   let searchOpen = $state(false);
   let loadError = $state('');
-  let storage = $state<StorageInfo | null>(null);
+  let storage = $state<StorageInfo | null>(cached ? cache.storage : null);
   let trashOpen = $state(false);
   let trash = $state<TrashItem[]>([]);
   let trashBusy = $state(false);
@@ -59,8 +85,18 @@
   const folderAccess = hasFolderAccess();
 
   const current = $derived(workspaces.find((w) => w.id === currentId) ?? workspaces[0] ?? null);
-  const primary = $derived(entries.filter((e) => e.kind !== 'other'));
-  const others = $derived(entries.filter((e) => e.kind === 'other'));
+  // Three groups, as the desktop's workspacebrowser (crates/rnote-ui/src/workspacebrowser/mod.rs):
+  // folders, then notes (.rnote), then other files, each in natural name order,
+  // with a separator line (the ListHeader of the desktop) between the groups that are shown.
+  const shownKey = $derived(folderKey(current?.id ?? null, segments));
+  const groups = $derived.by(() => ({
+    folders: entries.filter((e) => e.kind === 'folder'),
+    notes: entries.filter((e) => e.kind === 'note'),
+    others: entries.filter((e) => e.kind === 'other'),
+  }));
+  /** The list shown belongs to the folder shown now: only then may "empty" be said. */
+  let listKey = $state(cache.store === store ? cache.entriesKey : '');
+  const listReady = $derived(loaded && listKey === shownKey);
   const needsPermission = $derived(current !== null && current.kind === 'folder' && (current.permission === 'prompt' || current.permission === 'denied'));
   const mayLoseNotes = $derived(storage !== null && !storage.persistent && current?.kind !== 'folder');
 
@@ -73,12 +109,27 @@
   let inline = $state<
     { kind: 'rename'; entry: FolderEntry; anchor: Anchor } | { kind: 'new-folder'; anchor: Anchor } | null
   >(null);
+  /** What the workspace dialog holds while it is open, besides its own fields. */
+  interface DialogState {
+    /** A folder picked in the dialog; it takes effect only with Apply. */
+    folder: FileSystemDirectoryHandle | null;
+    folderName: string | null;
+    /** True once the user typed in the name field; a picked folder only fills an untouched name. */
+    nameTyped: boolean;
+    /** For editing a private workspace: whether it is empty and may switch to a folder. */
+    empty: boolean | null;
+    emptyCount: number;
+    chooseError: string;
+  }
   let dialog = $state<
-    | { kind: 'new' }
-    | { kind: 'edit'; workspace: Workspace }
+    | ({ kind: 'new'; state: DialogState } )
+    | ({ kind: 'edit'; workspace: Workspace; state: DialogState })
     | { kind: 'remove'; kindOf: WorkspaceKind; text: string }
     | null
   >(null);
+  function dialogState(): DialogState {
+    return { folder: null, folderName: null, nameTyped: false, empty: null, emptyCount: 0, chooseError: '' };
+  }
   let inlineName = $state('');
   let inlineError = $state('');
   let inlineBusy = $state(false);
@@ -127,7 +178,28 @@
     };
   });
 
+  function saveCache(): void {
+    if (cache.store !== store) return;
+    cache.workspaces = workspaces;
+    cache.currentId = currentId;
+    cache.segments = segments;
+    cache.entries = entries;
+    cache.entriesKey = listKey;
+    cache.loaded = loaded;
+    cache.storage = storage;
+  }
+
   async function loadWorkspaces(s: WorkspaceStore, pick = true): Promise<void> {
+    if (cache.store !== s) {
+      cache.store = s;
+      cache.workspaces = [];
+      cache.currentId = null;
+      cache.segments = [];
+      cache.entries = [];
+      cache.entriesKey = '';
+      cache.loaded = false;
+      cache.storage = null;
+    }
     try {
       const list = await s.listWorkspaces();
       workspaces = list;
@@ -140,29 +212,60 @@
         currentId = list[0]?.id ?? null;
         segments = [];
       }
+      saveCache();
       await tick();
       await loadFolder();
       storage = await s.storageInfo().catch(() => null);
+      saveCache();
     } catch (e) {
       loadError = workspaceMessage(e);
     }
   }
 
+  /**
+   * Lists the folder shown now. The old list stays on screen until the new
+   * one arrives (no empty flash when switching workspaces or opening a
+   * folder); the result of an older request that arrives late is dropped.
+   */
+  let folderRequest = 0;
   async function loadFolder(): Promise<void> {
-    if (!store || !currentId) { entries = []; return; }
+    const request = ++folderRequest;
+    const s = store;
+    const workspaceId = currentId;
+    const where = [...segments];
+    if (!s || !workspaceId) {
+      entries = [];
+      listKey = '';
+      loaded = true;
+      saveCache();
+      return;
+    }
+    const key = folderKey(workspaceId, where);
+    saveCache();
     try {
       loadError = '';
       // Like desktop, without files that can not be opened
-      const all = await store.listFolder(currentId, segments);
+      const all = await s.listFolder(workspaceId, where);
+      if (request !== folderRequest) return;
       entries = all.filter((entry) => entry.kind !== 'other' || isImportable(entry.name));
+      listKey = key;
+      loaded = true;
+      saveCache();
     } catch (e) {
+      if (request !== folderRequest) return;
       if (isWorkspaceError(e, 'folder-not-found')) {
-        segments = [];
-        entries = await store.listFolder(currentId, []).catch(() => []);
+        // The folder vanished (renamed in another window or on disk): show the root.
+        if (currentId === workspaceId && JSON.stringify(segments) === JSON.stringify(where)) {
+          segments = [];
+          await loadFolder();
+        }
         return;
       }
       loadError = workspaceMessage(e);
       entries = [];
+      listKey = key;
+      loaded = true;
+      saveCache();
     }
   }
 
@@ -175,21 +278,29 @@
   }
 
   async function selectWorkspace(id: string): Promise<void> {
-    currentId = id;
-    segments = [];
-    trashOpen = false;
+    if (id !== currentId) {
+      currentId = id;
+      segments = [];
+      loaded = false;
+      trashOpen = false;
+      saveCache();
+    }
     await loadFolder();
     setPref('workspaceId', id);
   }
 
   async function openFolder(name: string): Promise<void> {
     segments = [...segments, name];
+    loaded = false;
+    saveCache();
     await loadFolder();
   }
 
   async function up(): Promise<void> {
     if (segments.length === 0) return;
     segments = segments.slice(0, -1);
+    loaded = false;
+    saveCache();
     await loadFolder();
   }
 
@@ -322,33 +433,131 @@
     } finally { inlineBusy = false; }
   }
 
-  // ---- Notebooks ------------------------------------------------------------
-  async function applyNotebook(fields: { name: string; color: string; icon: NotebookIconKey; kind: WorkspaceKind }): Promise<string | null> {
-    if (!store || !dialog) return null;
+  // ---- Workspaces -------------------------------------------------------------
+  /** How many entries of a private workspace keep it from switching to a folder. */
+  async function countContent(id: string): Promise<number> {
+    if (!store) return 0;
     try {
-      if (dialog.kind === 'new') {
-        const made = fields.kind === 'folder'
-          ? await store.addFolderWorkspace(undefined, { name: fields.name || undefined, color: fields.color, icon: fields.icon })
+      const entriesInRoot = await store.listFolder(id);
+      const inTrash = await store.listTrash(id).catch(() => []);
+      return entriesInRoot.length + inTrash.length;
+    } catch {
+      return 0;
+    }
+  }
+  /** The folder name shown for a folder workspace: the handle's name when there is one. */
+  function folderLabel(w: Workspace): string | null {
+    return store?.folderNameOf(w.id) ?? null;
+  }
+  /** Whether the workspace dialog may switch this private workspace to a folder. */
+  async function checkEmpty(w: Workspace): Promise<{ empty: boolean; count: number }> {
+    if (!store || w.kind !== 'private') return { empty: false, count: 0 };
+    const count = await countContent(w.id);
+    const empty = count === 0 && (await store.isEmptyWorkspace(w.id).catch(() => false));
+    return { empty, count };
+  }
+  /**
+   * The directory button of the dialog: asks for a folder. The choice is only
+   * remembered in the dialog and takes effect with Apply; Cancel changes
+   * nothing. A picker dismissed by the user is not an error.
+   */
+  async function chooseDirectory(): Promise<void> {
+    const d = dialog;
+    if (!store || !d || d.kind === 'remove') return;
+    d.state.chooseError = '';
+    try {
+      const handle = await store.chooseFolder();
+      d.state.chooseError = '';
+      d.state.folder = handle;
+      d.state.folderName = handle.name || null;
+    } catch (e) {
+      if (isCancelled(e) || isWorkspaceError(e, 'cancelled')) return;
+      d.state.chooseError = workspaceMessage(e);
+    }
+  }
+  async function applyNotebook(fields: { name: string; color: string; icon: NotebookIconKey; kind: WorkspaceKind }): Promise<string | null> {
+    const d = dialog;
+    if (!store || !d || d.kind === 'remove') return null;
+    try {
+      if (d.kind === 'new') {
+        // A new workspace starts private; with a folder chosen in the dialog it
+        // is a real folder from the start. If no name was typed, the folder's
+        // name is used.
+        const made = d.state.folder
+          ? await store.addFolderWorkspace(d.state.folder, { name: fields.name || d.state.folderName || undefined, color: fields.color, icon: fields.icon })
           : await store.createPrivateWorkspace({ name: fields.name || undefined, color: fields.color, icon: fields.icon });
         workspaces = await store.listWorkspaces();
         dialog = null;
         await selectWorkspace(made.id);
-      } else if (dialog.kind === 'edit') {
-        await store.updateWorkspace(dialog.workspace.id, { name: fields.name || undefined, color: fields.color, icon: fields.icon });
+      } else {
+        const before = d.workspace;
+        // The directory change takes effect only now, with Apply. A private
+        // workspace may only become a folder while it is empty; check again
+        // here in case a note was made while the dialog was open.
+        if (d.state.folder && before.kind === 'private') {
+          const state = await checkEmpty(before);
+          if (!state.empty) return 'This workspace has notes in it, so its folder can not be changed.';
+        }
+        await store.updateWorkspace(before.id, { name: fields.name || undefined, color: fields.color, icon: fields.icon });
+        if (d.state.folder) await store.setWorkspaceFolder(before.id, d.state.folder);
         workspaces = await store.listWorkspaces();
         dialog = null;
+        if (d.state.folder && currentId === before.id) {
+          loaded = false;
+          saveCache();
+          await loadFolder();
+        }
       }
       return null;
     } catch (e) {
       return workspaceMessage(e);
     }
   }
-  function startNewWorkspace(): void {
-    dialog = { kind: 'new' };
+  async function startNewWorkspace(): Promise<void> {
+    dialog = { kind: 'new', state: dialogState() };
   }
-  function startEditWorkspace(): void {
+  async function startEditWorkspace(): Promise<void> {
     if (!current) return;
-    dialog = { kind: 'edit', workspace: { ...current } };
+    const w = { ...current };
+    const state = dialogState();
+    if (w.kind === 'private') {
+      const check = await checkEmpty(w);
+      state.empty = check.empty;
+      state.emptyCount = check.count;
+    }
+    if (current?.id !== w.id) return;
+    dialog = { kind: 'edit', workspace: w, state };
+  }
+  /**
+   * "Open Workspace Folder" of the folder menu: the desktop opens the folder in
+   * the file manager; a web page can not do that, so this lets the user pick a
+   * folder on the computer and adds it as a workspace, selecting it. A folder
+   * that already is a workspace is selected instead of being added twice.
+   */
+  async function openWorkspaceFolder(): Promise<void> {
+    if (!store) return;
+    let handle: FileSystemDirectoryHandle;
+    try {
+      handle = await store.chooseFolder();
+    } catch (e) {
+      // A picker closed by the user is not an error.
+      if (isCancelled(e) || isWorkspaceError(e, 'cancelled')) return;
+      toastError(e);
+      return;
+    }
+    try {
+      const existing = await store.workspaceForFolder(handle);
+      if (existing) {
+        workspaces = await store.listWorkspaces();
+        await selectWorkspace(existing.id);
+        return;
+      }
+      const made = await store.addFolderWorkspace(handle, {});
+      workspaces = await store.listWorkspaces();
+      await selectWorkspace(made.id);
+    } catch (e) {
+      toastError(e);
+    }
   }
   async function moveWorkspace(delta: -1 | 1): Promise<void> {
     if (!store || !current) return;
@@ -418,6 +627,18 @@
     } catch (e) { toastError(e); }
   }
 
+  // The desktop's file list shows the GIO mimetype icon of each entry
+  // (crates/rnote-ui/src/workspacebrowser/mod.rs: standard::icon): a folder for
+  // folders, the page for notes and PDFs, the coloured picture for images.
+  function mimeFor(entry: FolderEntry): MimeKind {
+    if (entry.kind === 'folder') return 'folder';
+    const n = entry.name.toLowerCase();
+    if (n.endsWith('.rnote')) return 'note';
+    if (n.endsWith('.pdf')) return 'pdf';
+    if (n.endsWith('.svg') || n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image';
+    if (n.endsWith('.txt')) return 'text';
+    return 'other';
+  }
   function iconFor(entry: FolderEntry): IconName {
     if (entry.kind === 'folder') return 'folder';
     const n = entry.name.toLowerCase();
@@ -441,13 +662,16 @@
       { id: 'entry-trash-' + entry.name, label: 'Move to Trash', icon: 'trash', danger: true, run: () => void moveToTrash(entry) },
     ];
   }
-  // The desktop's folder menu (workspacebrowser.ui) plus what the web has:
-  // search, trash and storage.
+  // The desktop's folder menu (crates/rnote-ui/data/ui/workspacebrowser.ui:
+  // "Create new Folder", "Open Workspace Folder") first, exactly as the desktop
+  // words it, then a separator and the web extras: a new note, search, trash
+  // and the storage entries.
   function folderMenuEntries(anchor: Anchor): MenuEntry[] {
     const list: MenuEntry[] = [
-      { id: 'new-note', label: 'New Note', icon: 'new', run: () => void createNote() },
-      { id: 'new-folder', label: 'New Folder', icon: 'folder', run: () => startNewFolder(anchor) },
+      { id: 'new-folder', label: 'Create new Folder', icon: 'folder', run: () => startNewFolder(anchor) },
+      { id: 'open-workspace-folder', label: 'Open Workspace Folder', icon: 'folderOpen', run: () => void openWorkspaceFolder() },
       { id: 'sep-folder-1', separator: true },
+      { id: 'new-note', label: 'New Note', icon: 'new', run: () => void createNote() },
       { id: 'folder-menu-search', label: searchOpen ? 'Close Search' : 'Search Notes', icon: 'search', run: toggleSearch },
       { id: 'open-trash', label: 'Trash', icon: 'trash', run: () => void openTrash() },
     ];
@@ -522,7 +746,7 @@
 
 <div class="wb" data-testid="workspace-browser">
   {#if !store}
-    <div class="wb-msg">The notebook storage is not available in this browser. Notes from the computer still work.</div>
+    <div class="wb-msg">The workspace storage is not available in this browser. Notes from the computer still work.</div>
   {:else}
     <div class="wb-grid">
       <NotebookStrip
@@ -531,9 +755,9 @@
         onSelect={(id) => void selectWorkspace(id)}
         onMove={(delta) => void moveWorkspace(delta)}
         onReorder={(id, to) => void reorderWorkspace(id, to)}
-        onAdd={startNewWorkspace}
+        onAdd={() => void startNewWorkspace()}
         onRemove={() => void askRemoveWorkspace()}
-        onEdit={startEditWorkspace}
+        onEdit={() => void startEditWorkspace()}
       />
 
       <div class="wb-main">
@@ -637,17 +861,23 @@
             ondragleave={onListDragLeave}
             ondrop={(e) => { e.preventDefault(); dropTarget = null; void onDropOn(null); }}
           >
-            {#if entries.length === 0}
+            {#if listReady && entries.length === 0}
               <div class="wb-msg">This folder is empty.
                 <button class="text-btn" type="button" data-testid="empty-new-note" onclick={onNewNote}>Make a note in a new tab</button>
               </div>
             {/if}
-            {#each primary as entry (entry.name)}
+            {#each groups.folders as entry (entry.name)}
               {@render entryRow(entry)}
             {/each}
-            {#if others.length > 0}
-              <div class="list-sep" role="separator" aria-hidden="true"></div>
-              {#each others as entry (entry.name)}
+            {#if groups.notes.length > 0}
+              {#if groups.folders.length > 0}<div class="list-sep" role="separator" aria-hidden="true"></div>{/if}
+              {#each groups.notes as entry (entry.name)}
+                {@render entryRow(entry)}
+              {/each}
+            {/if}
+            {#if groups.others.length > 0}
+              {#if groups.folders.length > 0 || groups.notes.length > 0}<div class="list-sep" role="separator" aria-hidden="true"></div>{/if}
+              {#each groups.others as entry (entry.name)}
                 {@render entryRow(entry)}
               {/each}
             {/if}
@@ -661,7 +891,7 @@
 {#snippet entryRow(entry: FolderEntry)}
   <FileRow
     {entry}
-    icon={iconFor(entry)}
+    mime={mimeFor(entry)}
     open={isOpen(entry)}
     droptarget={dropTarget === entry.name}
     onActivate={() => void activate(entry)}
@@ -696,11 +926,14 @@
   />
 {:else if menu?.kind === 'folder'}
   {@const anchor = menu.anchor}
+  <!-- Placed below the menu button with the small arrow pointing at it, like the
+       GtkPopoverMenu of the desktop's dir controls (direction down). -->
   <Menu
     title="Folder actions"
     entries={folderMenuEntries(anchor)}
     x={anchor.right - 260}
-    y={anchor.bottom + 4}
+    y={anchor.bottom + 10}
+    anchor={(anchor.left + anchor.right) / 2}
     width={260}
     testId="workspace-folder-menu"
     onClose={closeMenu}
@@ -743,25 +976,41 @@
 {/if}
 
 {#if dialog?.kind === 'new'}
+  {@const st = dialog.state}
   <NotebookDialog
     mode="new"
-    hasFolderAccess={folderAccess}
+    directory={{
+      folder: st.folderName,
+      canPick: folderAccess,
+      canSwitch: true,
+      why: st.chooseError,
+      onChoose: chooseDirectory,
+    }}
     onApply={applyNotebook}
     onCancel={() => (dialog = null)}
   />
 {:else if dialog?.kind === 'edit'}
   {@const ws = dialog.workspace}
+  {@const st = dialog.state}
   <NotebookDialog
     mode="edit"
     workspace={ws}
-    hasFolderAccess={folderAccess}
+    directory={{
+      folder: st.folderName ?? (ws.kind === 'folder' ? folderLabel(ws) : null),
+      canPick: folderAccess,
+      canSwitch: st.empty === true,
+      why: st.chooseError || (ws.kind === 'private' && st.empty === false
+        ? `This workspace has ${st.emptyCount} ${st.emptyCount === 1 ? 'item' : 'items'} in it. A workspace can only be moved to a folder while it is empty.`
+        : ''),
+      onChoose: chooseDirectory,
+    }}
     onApply={applyNotebook}
     onCancel={() => (dialog = null)}
   />
 {:else if dialog?.kind === 'remove'}
   {@const text = dialog.text}
   {@const kindOf = dialog.kindOf}
-  <Dialog id="remove-workspace-dialog" alert title={'Remove ' + (current?.name ?? 'Notebook')} onEscape={() => (dialog = null)}>
+  <Dialog id="remove-workspace-dialog" alert title={'Remove ' + (current?.name ?? 'Workspace')} onEscape={() => (dialog = null)}>
     <p data-testid="remove-workspace-text">{text}</p>
     {#snippet actions()}
       <button class="pill" type="button" data-autofocus onclick={() => (dialog = null)}>Cancel</button>
@@ -791,7 +1040,9 @@
   .wb-search { display: flex; align-items: center; gap: 4px; padding: 2px 8px 6px; position: relative; flex: 0 0 auto; }
   .search-ic { position: absolute; left: 16px; color: var(--text-dim); display: inline-flex; pointer-events: none; }
   .search-input { flex: 1; padding-left: 30px; min-width: 0; }
-  .wb-list { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 0; }
+  /* The list's rows do not stretch when the list is shorter than the panel (no gaps between the groups). */
+  .wb-list { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; display: flex; flex-direction: column; gap: 0; align-items: stretch; }
+  .wb-list > * { flex: 0 0 auto; }
   .wb-list.droptarget { background: var(--accent-soft); outline: 1px dashed var(--accent); }
   .list-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 4px; }
   .list-title { flex: 1; font-size: 0.82rem; font-weight: 700; text-align: center; }

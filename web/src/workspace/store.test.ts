@@ -484,6 +484,88 @@ describe('folder workspaces', () => {
     backend.handle(w.id, 'granted');
     expect(await store.listFolder(w.id)).toEqual([]);
   });
+
+  it('switches an empty private workspace to a folder and keeps nothing behind', async () => {
+    const { store, fs } = await setup();
+    const w = await privateWorkspace(store, 'School');
+    expect(await store.isEmptyWorkspace(w.id)).toBe(true);
+    // An empty trash is still empty.
+    await store.emptyTrash(w.id);
+    expect(await store.isEmptyWorkspace(w.id)).toBe(true);
+    const handle = { name: 'School folder' } as unknown as FileSystemDirectoryHandle;
+    const switched = await store.setWorkspaceFolder(w.id, handle);
+    expect(switched).toMatchObject({ id: w.id, name: 'School', kind: 'folder', permission: 'granted' });
+    expect(store.folderNameOf(w.id)).toBe('School folder');
+    // The private directory of the old private workspace is gone; its notes are in the folder now.
+    expect(fs.namesAt('/rnote-workspaces')).not.toContain(w.id);
+    const note = await store.createNote(w.id, [], { content: bytes('x') });
+    expect(note.name).toBe('note.rnote');
+    expect((await store.listFolder(w.id)).map((e) => e.name)).toEqual(['note.rnote']);
+  });
+
+  it('keeps a private workspace with notes, files, folders or a used trash from being switched', async () => {
+    const { store } = await setup();
+    const handle = { name: 'Elsewhere' } as unknown as FileSystemDirectoryHandle;
+
+    const withNote = await privateWorkspace(store, 'With note');
+    await store.createNote(withNote.id, [], { content: bytes('x') });
+    expect(await store.isEmptyWorkspace(withNote.id)).toBe(false);
+    await expect(store.setWorkspaceFolder(withNote.id, handle)).rejects.toMatchObject({ code: 'not-empty' });
+    expect((await store.getWorkspace(withNote.id)).kind).toBe('private');
+    expect((await store.listFolder(withNote.id)).map((e) => e.name)).toEqual(['note.rnote']);
+
+    const withFolder = await privateWorkspace(store, 'With folder');
+    await store.createFolder(withFolder.id, [], 'empty folder');
+    expect(await store.isEmptyWorkspace(withFolder.id)).toBe(false);
+
+    const withFile = await privateWorkspace(store, 'With file');
+    const dir = await store.workspaceDirectory(withFile.id, true);
+    const file = await dir.getFileHandle('picture.png', { create: true });
+    const writable = await (file as unknown as { createWritable(): Promise<{ write(b: Uint8Array): Promise<void>; close(): Promise<void> }> }).createWritable();
+    await writable.write(bytes('png'));
+    await writable.close();
+    expect(await store.isEmptyWorkspace(withFile.id)).toBe(false);
+
+    const withTrash = await privateWorkspace(store, 'With trash');
+    await store.createNote(withTrash.id, [], { content: bytes('x') });
+    await store.trashEntry(withTrash.id, [], 'note.rnote');
+    expect(await store.isEmptyWorkspace(withTrash.id)).toBe(false);
+    await expect(store.setWorkspaceFolder(withTrash.id, handle)).rejects.toMatchObject({ code: 'not-empty' });
+
+    // Once the trash is emptied the workspace is empty again.
+    await store.emptyTrash(withTrash.id);
+    expect(await store.isEmptyWorkspace(withTrash.id)).toBe(true);
+  });
+
+  it('finds the workspace that already holds a folder, comparing handles', async () => {
+    const { store } = await setup();
+    const a = { name: 'Photos', isSameEntry: async function (other: unknown) { return other === a; } } as unknown as FileSystemDirectoryHandle;
+    const b = { name: 'Photos', isSameEntry: async function (other: unknown) { return other === b; } } as unknown as FileSystemDirectoryHandle;
+    expect(await store.workspaceForFolder(a)).toBeNull();
+    const w = await store.addFolderWorkspace(a, { name: 'Gallery' });
+    expect((await store.workspaceForFolder(a))?.id).toBe(w.id);
+    expect(await store.workspaceForFolder(b)).toBeNull();
+  });
+
+  it('asks the browser for a folder and reports a cancel as cancelled', async () => {
+    const { store } = await setup();
+    const handle = { name: 'Picked' } as unknown as FileSystemDirectoryHandle;
+    const original = globalThis.window;
+    const setPicker = (picker: unknown) => {
+      (globalThis as unknown as { window?: unknown }).window = { showDirectoryPicker: picker };
+    };
+    try {
+      setPicker(async () => handle);
+      expect(await store.chooseFolder()).toBe(handle);
+      setPicker(async () => { throw new DOMException('closed', 'AbortError'); });
+      await expect(store.chooseFolder()).rejects.toMatchObject({ code: 'cancelled' });
+      setPicker(undefined);
+      await expect(store.chooseFolder()).rejects.toMatchObject({ code: 'unsupported' });
+    } finally {
+      if (original === undefined) delete (globalThis as unknown as { window?: unknown }).window;
+      else (globalThis as unknown as { window?: unknown }).window = original;
+    }
+  });
 });
 
 describe('errors are typed', () => {

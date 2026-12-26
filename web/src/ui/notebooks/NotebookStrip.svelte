@@ -53,8 +53,8 @@
 <!-- A drag that ends outside the strip must not leave a mark behind. -->
 <svelte:window ondragend={clear} ondrop={clear} />
 
-<div class="strip" aria-label="Notebooks" data-testid="workspace-list">
-  <div class="books" role="listbox" aria-label="Notebooks" aria-orientation="vertical">
+<div class="strip" aria-label="Workspaces" data-testid="workspace-list">
+  <div class="books" role="listbox" aria-label="Workspaces" aria-orientation="vertical">
     {#each workspaces as w, i (w.id)}
       {#if dropAt === i && dragging !== null}<div class="drop-line" aria-hidden="true"></div>{/if}
       <div
@@ -75,8 +75,8 @@
       <button
         class="strip-btn"
         type="button"
-        aria-label="Move Selected Notebook Up"
-        title="Move Selected Notebook Up"
+        aria-label="Move Selected Workspace Up"
+        title="Move Selected Workspace Up"
         data-testid="workspace-up"
         disabled={index <= 0}
         onclick={() => onMove(-1)}
@@ -84,8 +84,8 @@
       <button
         class="strip-btn"
         type="button"
-        aria-label="Move Selected Notebook Down"
-        title="Move Selected Notebook Down"
+        aria-label="Move Selected Workspace Down"
+        title="Move Selected Workspace Down"
         data-testid="workspace-down"
         disabled={index >= workspaces.length - 1}
         onclick={() => onMove(1)}
@@ -94,16 +94,16 @@
     <button
       class="strip-btn"
       type="button"
-      aria-label="Add Notebook"
-      title="Add Notebook"
+      aria-label="Add Workspace"
+      title="Add Workspace"
       data-testid="workspace-add"
       onclick={onAdd}
     ><Icon name="plus" size={16} /></button>
     <button
       class="strip-btn danger"
       type="button"
-      aria-label="Remove Selected Notebook"
-      title="Remove Selected Notebook"
+      aria-label="Remove Selected Workspace"
+      title="Remove Selected Workspace"
       data-testid="workspace-remove"
       disabled={!canRemove}
       onclick={onRemove}
@@ -111,8 +111,8 @@
     <button
       class="strip-btn"
       type="button"
-      aria-label="Edit Selected Notebook"
-      title="Edit Selected Notebook"
+      aria-label="Edit Selected Workspace"
+      title="Edit Selected Workspace"
       data-testid="workspace-edit"
       disabled={currentId === null}
       onclick={onEdit}

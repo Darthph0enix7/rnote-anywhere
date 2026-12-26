@@ -18,13 +18,14 @@
 </script>
 
 {#if desktop}
-  <svg class="icon" viewBox={desktop.box} width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
+  <svg class="icon" data-icon-set="desktop" viewBox={desktop.box} width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
     <!-- Generated from files in this repository, never from user input -->
     {@html desktop.svg}
   </svg>
 {:else if penPaths}
   <svg
     class="icon icon-pen"
+    data-icon-set="pen"
     viewBox="0 0 16 16"
     width={size}
     height={size}
@@ -40,6 +41,7 @@
 {:else}
   <svg
     class="icon"
+    data-icon-set="web"
     viewBox="0 0 24 24"
     width={size}
     height={size}

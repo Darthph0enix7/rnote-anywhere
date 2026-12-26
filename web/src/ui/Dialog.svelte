@@ -96,11 +96,15 @@
     size?: 'narrow' | 'default' | 'wide' | 'color';
     /** A short question: the choices sit side by side at the bottom (AdwAlertDialog), stacked when they do not fit. */
     alert?: boolean;
+    /** A desktop-style header bar: when set it replaces the head (title and
+        close button) with the given content, drawn as a flat bar with a thin
+        line under it, like the AdwHeaderBar of the Edit Workspace dialog. */
+    headerBar?: Snippet<[]>;
     children: Snippet;
     actions?: Snippet;
   }
 
-  let { id, title, subtitle = '', wide = false, closeLabel = 'Close', onEscape, escapeHandled, size, alert = false, children, actions }: Props = $props();
+  let { id, title, subtitle = '', wide = false, closeLabel = 'Close', onEscape, escapeHandled, size, alert = false, headerBar, children, actions }: Props = $props();
   // Runs once per dialog instance, during initialisation: the opener is still there.
   captureOpener();
   let card = $state<HTMLDivElement | null>(null);
@@ -294,17 +298,23 @@
       <div class="sheet-grab" aria-hidden="true" onpointerdown={onGrabDown} onpointermove={onGrabMove} onpointerup={onGrabUp} onpointercancel={onGrabUp}>
         <span></span>
       </div>
-      <header class="dialog-head">
-        <div class="dialog-titles">
-          <h2 id="dialog-title-{id}">{title}</h2>
-          {#if subtitle}<p class="dialog-sub">{subtitle}</p>{/if}
-        </div>
-        {#if !alert}
-          <button class="icon-btn dialog-close" type="button" aria-label={closeLabel} onclick={close}>
-            <Icon name="close" size={18} />
-          </button>
-        {/if}
-      </header>
+      {#if headerBar}
+        <header class="dialog-head dialog-headbar" aria-label={title}>
+          {@render headerBar()}
+        </header>
+      {:else}
+        <header class="dialog-head">
+          <div class="dialog-titles">
+            <h2 id="dialog-title-{id}">{title}</h2>
+            {#if subtitle}<p class="dialog-sub">{subtitle}</p>{/if}
+          </div>
+          {#if !alert}
+            <button class="icon-btn dialog-close" type="button" aria-label={closeLabel} onclick={close}>
+              <Icon name="close" size={18} />
+            </button>
+          {/if}
+        </header>
+      {/if}
       <div class="dialog-body">
         {@render children()}
       </div>
@@ -396,6 +406,29 @@
     margin: 2px 0 0;
     color: var(--text-dim);
     font-size: 0.82rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A header bar supplied by the dialog's content (AdwHeaderBar): flat, equal
+     margins, a thin line below, and no close button unless the content has one. */
+  .dialog-headbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px;
+    min-height: 48px;
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--border-soft);
+    text-align: left;
+  }
+  .dialog-headbar :global(.headbar-title) {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
