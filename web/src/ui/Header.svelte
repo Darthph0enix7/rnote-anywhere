@@ -54,6 +54,8 @@
   const sidebar = $derived(ui.prefs.v.sidebar);
   const focus = $derived(ui.prefs.v.focusMode);
   const leftHanded = $derived(ui.prefs.v.leftHanded);
+  /** Beside the page, the sidebar has the app menu in its own header. */
+  const menuInSidebar = $derived(sidebar && !ui.narrow.v);
 
   function saveLabel(): string {
     if (!canSave) return 'Save';
@@ -70,9 +72,9 @@
         class="icon-btn"
         class:on={sidebar}
         type="button"
-        aria-label={sidebar ? 'Hide sidebar' : 'Show sidebar'}
+        aria-label="Show/Hide Sidebar"
         aria-pressed={sidebar}
-        title={sidebar ? 'Hide sidebar' : 'Show sidebar'}
+        title="Show/Hide Sidebar"
         data-testid="sidebar-toggle"
         onclick={() => toggleSidebar(ui.prefs.v.sidebarPage)}
       >
@@ -127,6 +129,7 @@
     >
       <Icon name="canvasmenu" size={18} />
     </button>
+    {#if !menuInSidebar}
     <button
       class="icon-btn"
       class:on={appMenuOpen}
@@ -141,14 +144,15 @@
     >
       <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="14" height="2" /><rect x="1" y="7" width="14" height="2" /><rect x="1" y="12" width="14" height="2" /></svg>
     </button>
+    {/if}
     {#if leftHanded}
       <button
         class="icon-btn"
         class:on={sidebar}
         type="button"
-        aria-label={sidebar ? 'Hide sidebar' : 'Show sidebar'}
+        aria-label="Show/Hide Sidebar"
         aria-pressed={sidebar}
-        title={sidebar ? 'Hide sidebar' : 'Show sidebar'}
+        title="Show/Hide Sidebar"
         data-testid="sidebar-toggle-left"
         onclick={() => toggleSidebar(ui.prefs.v.sidebarPage)}
       >
@@ -163,8 +167,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 48px;
-    padding: 0 8px;
+    height: var(--header-height);
+    padding: 0 6px;
     background: var(--header-bg);
     color: var(--text);
     border-bottom: 1px solid var(--border-soft);
@@ -183,7 +187,7 @@
     line-height: 1.15;
   }
   .title-line { display: flex; align-items: center; gap: 6px; max-width: 100%; }
-  .unsaved-dot { color: var(--accent-strong); font-size: 1.3rem; line-height: 0.6; }
+  .unsaved-dot { font-size: 1.1rem; line-height: 0.6; }
   .doc-title {
     margin: 0;
     font-size: 0.95rem;
@@ -207,7 +211,7 @@
   .save-btn.failed { color: var(--danger); }
   @media (max-width: 720px) {
     .doc-sub { display: none; }
-    .headerbar { height: 44px; padding: 0 4px; gap: 2px; }
+    .headerbar { padding: 0 4px; gap: 2px; }
   }
   @media (max-width: 420px) {
     .hb-start :global(button[data-testid='overview-toggle']) { display: none; }

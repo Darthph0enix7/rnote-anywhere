@@ -119,6 +119,9 @@ export class Editor implements InputTarget, TextTarget {
   private revision = 0;
   private exportedRevision = -1;
   private notifyQueued = false;
+  private readonly viewListeners = new Set<() => void>();
+  /** The last visible part that was reported, so that the scrollbars are only told about changes. */
+  private viewKey = '';
   private readonly themeObserver: MutationObserver;
   private disposed = false;
   /** Whether this is the note the user works on. Others ignore the keyboard and the clipboard. */
@@ -214,6 +217,7 @@ export class Editor implements InputTarget, TextTarget {
     this.engine.set_view_size(width, height, dpr);
     this.renderer.resize(width, height, dpr);
     this.renderer.update();
+    this.viewChanged();
   }
 
   // State for the user interface
@@ -470,6 +474,7 @@ export class Editor implements InputTarget, TextTarget {
     this.syncText();
     this.saved();
     this.loadMissingFonts();
+    this.viewChanged();
   }
 
   // Tools and settings
@@ -503,6 +508,7 @@ export class Editor implements InputTarget, TextTarget {
     this.syncText();
     if (bits & MODIFIED) this.documentChanged();
     else this.notify();
+    this.viewChanged();
   }
 
   // Text
@@ -667,6 +673,60 @@ export class Editor implements InputTarget, TextTarget {
     this.engine.set_respect_borders(options.respectBorders);
   }
 
+  /** The second side button of a pen moves the page. When off, it uses its shortcut, like desktop. */
+  setSecondButtonMovesPage(on: boolean): void {
+    this.input.options.secondButtonMovesPage = on;
+  }
+
+  // View, read by the scrollbars
+
+  /**
+   * The part of the document that is visible, in document coordinates. The camera's offset is the
+   * top-left of the view in document coordinates, scaled by the zoom (see paste()).
+   */
+  get viewport(): { x: number; y: number; width: number; height: number } {
+    const view = this.engine.view();
+    const zoom = view[2] ?? 1;
+    return {
+      x: (view[0] ?? 0) / zoom,
+      y: (view[1] ?? 0) / zoom,
+      width: this.host.clientWidth / zoom,
+      height: this.host.clientHeight / zoom,
+    };
+  }
+
+  /** The bounds of the document, in document coordinates. */
+  get documentBounds(): { x: number; y: number; width: number; height: number } {
+    const b = this.engine.document_bounds();
+    return { x: b[0] ?? 0, y: b[1] ?? 0, width: (b[2] ?? 0) - (b[0] ?? 0), height: (b[3] ?? 0) - (b[1] ?? 0) };
+  }
+
+  /** Move the visible part so that its top-left corner is at this point of the document. */
+  scrollTo(x: number, y: number): void {
+    if (this.disposed || this.penIsDown || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const zoom = this.engine.view()[2] ?? 1;
+    this.engine.set_view_offset(x * zoom, y * zoom);
+    this.renderer.update();
+    this.viewChanged();
+  }
+
+  /** Called when the visible part of the document changed: panned, zoomed, resized or loaded. */
+  onViewChange(listener: () => void): () => void {
+    this.viewListeners.add(listener);
+    return () => this.viewListeners.delete(listener);
+  }
+
+  /** Tells the listeners about a new visible part, but only when it really changed. */
+  private viewChanged(): void {
+    if (this.viewListeners.size === 0 || this.disposed) return;
+    const v = this.viewport;
+    const b = this.documentBounds;
+    const key = v.x + ',' + v.y + ',' + v.width + ',' + v.height + ',' + b.x + ',' + b.y + ',' + b.width + ',' + b.height;
+    if (key === this.viewKey) return;
+    this.viewKey = key;
+    for (const listener of this.viewListeners) listener();
+  }
+
   private menuListener: ((x: number, y: number) => void) | null = null;
 
   /** Called when a finger rests on the page. The position is in the drawing area. */
@@ -815,6 +875,7 @@ export class Editor implements InputTarget, TextTarget {
     const view = this.engine.view();
     this.engine.set_view_offset(view[0]! + dx, view[1]! + dy);
     this.renderer.update();
+    this.viewChanged();
   }
 
   zoomBy(factor: number, x: number, y: number): void {
@@ -826,6 +887,7 @@ export class Editor implements InputTarget, TextTarget {
     if (this.disposed || this.penIsDown || !Number.isFinite(zoom)) return;
     this.engine.zoom_around(zoom, x, y);
     this.renderer.update();
+    this.viewChanged();
     clearTimeout(this.zoomTimer);
     this.zoomTimer = setTimeout(() => this.renderer.settleZoom(), ZOOM_SETTLE_MS);
     this.notify();

@@ -92,6 +92,22 @@ describe('opening', () => {
     expect([editorOf(a).active, editorOf(b).active]).toEqual([true, false]);
   });
 
+  it('makes a note in a folder that is a complete file', async () => {
+    editorOf(notes.active!).content = 'empty page';
+    await mounting(notes.createIn(workspace, []));
+    expect(notes.active!.ref).toEqual(ref('note.rnote'));
+    expect(await read(ref('note.rnote'))).toBe('empty page');
+    await mounting(notes.createIn(workspace, []));
+    expect(notes.list).toHaveLength(2);
+    expect(notes.active!.ref).toEqual(ref('note - 1.rnote'));
+  });
+
+  it('opens an empty file as an empty note', async () => {
+    await store.createNote(workspace, [], { name: 'nothing.rnote' });
+    expect((await open('nothing.rnote')).ref).toEqual(ref('nothing.rnote'));
+    expect(messages).toEqual([]);
+  });
+
   it('does not replace a drawing', async () => {
     editorOf(notes.active!).draw('mine');
     await open('a.rnote');

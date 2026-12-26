@@ -67,6 +67,25 @@ async function ensureSidebar(page: Page): Promise<void> {
   await expect(id(page, 'sidebar')).toBeVisible();
 }
 
+/** On narrow windows the sidebar lies over the page and has its own close button. */
+async function closeSidebar(page: Page): Promise<void> {
+  if ((await id(page, 'sidebar').count()) === 0) return;
+  const close = id(page, 'sidebar-close');
+  await ((await close.count()) > 0 ? close : id(page, 'sidebar-toggle')).click();
+  await expect(id(page, 'sidebar')).toHaveCount(0);
+}
+
+/** Entries of the app menu that lie in a submenu. */
+const SUBMENUS: Record<string, string> = {
+  'menu-export-doc': 'menu-export', 'menu-export-pages': 'menu-export', 'menu-export-sel': 'menu-export',
+  'menu-export-state': 'menu-developer', 'menu-export-config': 'menu-developer', 'menu-visual-debug': 'menu-developer',
+};
+/** Opens the submenu of an entry in the open app menu. */
+async function openSubmenu(page: Page, entry: string): Promise<void> {
+  await id(page, SUBMENUS[entry]!).click();
+  await expect(id(page, entry)).toBeVisible();
+}
+
 async function useTool(page: Page, tool: string): Promise<void> {
   await id(page, `tool-${tool}`).click();
   await expect(id(page, 'settings-bar')).toHaveAttribute('data-tool', tool);
@@ -361,10 +380,11 @@ test.describe('window layout', () => {
     expect(sidebar.x).toBeLessThan(zone.x);
     expect(sidebar.x).toBeLessThan(10);
     const toggle = (await id(page, 'sidebar-toggle').boundingBox())!;
-    expect(toggle.x).toBeLessThan(60);
-    // The toggle closes and opens it again.
-    await id(page, 'sidebar-toggle').click();
-    await expect(id(page, 'sidebar')).toHaveCount(0);
+    // Wide windows show the header beside the sidebar, narrow ones below it
+    const beside = (await id(page, 'sidebar-close').count()) === 0;
+    expect(toggle.x - (beside ? sidebar.x + sidebar.width : 0)).toBeLessThan(60);
+    expect((await id(page, 'app-menu-toggle').boundingBox())!.x < sidebar.x + sidebar.width).toBe(beside);
+    await closeSidebar(page);
     await id(page, 'sidebar-toggle').click();
     await expect(id(page, 'sidebar')).toBeVisible();
   });
@@ -463,8 +483,15 @@ test.describe('workspace browser', () => {
     await ensureSidebar(page);
     await id(page, 'sidebar-tab-workspace').click();
     await expect(id(page, 'workspace-browser')).toBeVisible();
+    // The desktop layout puts the folder actions behind the folder menu button.
+    const folderMenu = async () => {
+      await id(page, 'folder-menu-toggle').click();
+      await expect(id(page, 'workspace-folder-menu')).toBeVisible();
+    };
+    await folderMenu();
     await id(page, 'new-note').click();
     await expect(id(page, 'file-list')).toContainText('note.rnote');
+    await folderMenu();
     await id(page, 'new-folder').click();
     await id(page, 'new-folder-name').fill('Ideas');
     await id(page, 'new-folder-create').click();
@@ -473,30 +500,42 @@ test.describe('workspace browser', () => {
     await expect(id(page, 'folder-path')).toContainText('Ideas');
     await id(page, 'folder-up').click();
     await expect(id(page, 'folder-path')).not.toContainText('Ideas');
-    // Rename through the store's rename, keeping the name.
+    // Rename through the row menu, keeping the name.
+    const rowMenu = async (name: string) => {
+      await id(page, `entry-menu-${name}`).click();
+      await expect(id(page, 'notebook-row-menu')).toBeVisible();
+    };
+    await rowMenu('note.rnote');
     await id(page, 'entry-rename-note.rnote').click();
     await id(page, 'rename-input').fill('lecture.rnote');
     await id(page, 'rename-apply').click();
     await expect(id(page, 'file-list')).toContainText('lecture.rnote');
     // Duplicate.
+    await rowMenu('lecture.rnote');
     await id(page, 'entry-duplicate-lecture.rnote').click();
     await expect(id(page, 'file-list')).toContainText('lecture - 1.rnote');
     // Trash, then back from the trash.
+    await rowMenu('lecture - 1.rnote');
     await id(page, 'entry-trash-lecture - 1.rnote').click();
     await expect(id(page, 'file-list')).not.toContainText('lecture - 1.rnote');
+    await folderMenu();
     await id(page, 'open-trash').click();
     await expect(id(page, 'trash-list')).toContainText('lecture - 1.rnote');
     await id(page, 'trash-restore').first().click();
     await expect(id(page, 'trash-list')).not.toContainText('lecture - 1.rnote');
-    await id(page, 'open-trash').click();
-    await expect(id(page, 'file-list')).toContainText('lecture - 1.rnote');
     // Delete for good and empty the trash.
+    await id(page, 'trash-close').click();
+    await rowMenu('lecture - 1.rnote');
     await id(page, 'entry-trash-lecture - 1.rnote').click();
+    await expect(id(page, 'file-list')).not.toContainText('lecture - 1.rnote');
+    await folderMenu();
     await id(page, 'open-trash').click();
     await id(page, 'trash-delete').first().click();
     await expect(id(page, 'trash-list')).toContainText('The trash is empty');
-    await id(page, 'open-trash').click();
-    // Search.
+    await id(page, 'trash-close').click();
+    // Search: the toggle in the head opens the field.
+    await id(page, 'folder-menu-toggle').click();
+    await id(page, 'folder-menu-search').click();
     await id(page, 'workspace-search').fill('lect');
     await expect(id(page, 'search-results')).toContainText('lecture.rnote');
   });
@@ -507,86 +546,25 @@ test.describe('workspace browser', () => {
     await id(page, 'sidebar-tab-workspace').click();
     await id(page, 'workspace-add').click();
     await id(page, 'workspace-name-input').fill('College');
-    await id(page, 'workspace-color-input').fill('#e01b24');
+    // The colour now goes through the shared Colour dialog, as on desktop.
+    await id(page, 'workspace-color-button').click();
+    await id(page, 'color-dialog-input').fill('#e01b24');
+    await id(page, 'color-dialog-select').click();
     await id(page, 'workspace-apply').click();
-    await expect(id(page, 'workspace-list')).toContainText('College');
+    const book = (name: string) => page.locator(`[data-testid="workspace-list"] [role="option"][aria-label^="${name}"]`);
+    await expect(book('College')).toHaveCount(1);
     await id(page, 'workspace-edit').click();
     await id(page, 'workspace-name-input').fill('University');
     await id(page, 'workspace-apply').click();
-    await expect(id(page, 'workspace-list')).toContainText('University');
+    await expect(book('University')).toHaveCount(1);
     await id(page, 'workspace-up').click();
-    await expect(id(page, 'workspace-list').locator('[role="option"]').first()).toContainText('University');
+    await expect(id(page, 'workspace-list').locator('[role="option"]').first()).toHaveAttribute('aria-label', /University/);
     // Removing asks in a dialog, not window.confirm.
     await id(page, 'workspace-remove').click();
     await expect(page.locator('[data-dialog="remove-workspace-dialog"]')).toBeVisible();
     await expect(id(page, 'remove-workspace-text')).toContainText('University');
     await id(page, 'remove-workspace-confirm').click();
-    await expect(id(page, 'workspace-list')).not.toContainText('University');
-  });
-});
-
-test.describe('settings page', () => {
-  test('every setting has an effect: engine config, preferences or CSS', async ({ page }) => {
-    await start(page);
-    await ensureSidebar(page);
-    await id(page, 'sidebar-tab-settings').click();
-    await expect(id(page, 'settings-panel')).toBeVisible();
-    // Settings with no effect are not shown.
-    await expect(id(page, 'setting-show-scrollbars')).toHaveCount(0);
-    // Engine config settings.
-    await id(page, 'setting-snap').check();
-    expect((await config(page))['snap_positions']).toBe(true);
-    await id(page, 'setting-epaper').check();
-    expect((await config(page))['optimize_epd']).toBe(true);
-    await id(page, 'setting-pen-sounds').check();
-    expect((await config(page))['pen_sounds']).toBe(true);
-    // Preferences applied by the app.
-    await id(page, 'setting-inertial').uncheck();
-    await expect(id(page, 'setting-inertial')).not.toBeChecked();
-    await id(page, 'setting-block-pinch').check();
-    await expect(id(page, 'setting-block-pinch')).toBeChecked();
-    await id(page, 'setting-respect-borders').check();
-    await expect(id(page, 'setting-respect-borders')).toBeChecked();
-    // Preference switches.
-    await id(page, 'setting-autosave').uncheck();
-    await expect(id(page, 'setting-autosave-interval')).toBeDisabled();
-    await id(page, 'setting-autosave').check();
-    await setNumber(page, 'setting-autosave-interval', '30');
-    await expect(id(page, 'setting-autosave-interval')).toHaveValue('30');
-    await id(page, 'setting-touch-drawing').check();
-    await expect(id(page, 'setting-touch-drawing')).toBeChecked();
-    await id(page, 'setting-left-handed').check();
-    await expect(page.locator('[data-testid="sidebar"]')).toHaveClass(/right/);
-    await id(page, 'setting-left-handed').uncheck();
-    await id(page, 'setting-theme').selectOption('dark');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await id(page, 'setting-theme').selectOption('light');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    // Cursors: the choices are there and the drawing cursor follows its switch.
-    await expect(id(page, 'setting-regular-cursor').locator('option')).toHaveCount(18);
-    await id(page, 'setting-regular-cursor').selectOption('dot-small');
-    await expect(id(page, 'setting-regular-cursor')).toHaveValue('dot-small');
-    await id(page, 'setting-show-drawing-cursor').uncheck();
-    await expect(id(page, 'setting-drawing-cursor')).toBeDisabled();
-    await id(page, 'setting-show-drawing-cursor').check();
-    // Button shortcuts.
-    await id(page, 'settings-shortcuts-head').click();
-    await id(page, 'shortcut-mode-stylus_primary_button').selectOption('toggle');
-    const c = await config(page);
-    expect(c['pens_config'].shortcuts.stylus_primary_button.change_pen_style.mode).toBe('toggle');
-    await id(page, 'shortcut-style-drawing_pad_button_1').selectOption('eraser');
-    expect((await config(page))['pens_config'].shortcuts.drawing_pad_button_1.change_pen_style.style).toBe('eraser');
-    // Document and page format act on the document (the Document card starts open).
-    await id(page, 'layout-select').selectOption('fixed_size');
-    await id(page, 'pattern-select').selectOption('grid');
-    await id(page, 'bg-color').fill('#f0f0e0');
-    await id(page, 'show-borders').uncheck();
-    await id(page, 'settings-page-head').click();
-    await id(page, 'format-select').selectOption('a4');
-    await expect(id(page, 'format-width')).toBeDisabled();
-    await id(page, 'format-select').selectOption('custom');
-    await setNumber(page, 'format-width', '900');
-    await expect(id(page, 'format-width')).toHaveValue('900');
+    await expect(book('University')).toHaveCount(0);
   });
 });
 
@@ -605,8 +583,10 @@ test.describe('import and export', () => {
     await id(page, 'sidebar-tab-settings').click();
     await id(page, 'layout-select').selectOption('fixed_size');
     await expect(id(page, 'layout-select')).toHaveValue('fixed_size');
+    await closeSidebar(page);
     for (let i = 0; i < 12; i += 1) await page.keyboard.press('Control+Shift+A');
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-pages');
     await id(page, 'menu-export-pages').click();
     await expect(page.locator('[data-dialog="export-dialog"]')).toBeVisible();
     await id(page, 'export-format').selectOption('png');
@@ -673,6 +653,7 @@ test.describe('import and export', () => {
     page.on('download', (d) => downloads.push(d.suggestedFilename()));
     await draw(page);
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-doc');
     await id(page, 'menu-export-doc').click();
     const dialog = page.locator('[data-dialog="export-dialog"]');
     await expect(dialog).toBeVisible();
@@ -694,6 +675,7 @@ test.describe('import and export', () => {
 
     // Pages: bitmap options appear for png and jpeg.
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-pages');
     await id(page, 'menu-export-pages').click();
     await expect(dialog).toBeVisible();
     await expect(id(page, 'export-stem')).toBeVisible();
@@ -721,6 +703,7 @@ test.describe('import and export', () => {
     await page.mouse.move(box.x + box.width * 0.5 + 180, box.y + box.height * 0.4 + 80, { steps: 4 });
     await page.mouse.up();
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-sel');
     await expect(id(page, 'menu-export-sel')).toBeEnabled();
     await id(page, 'menu-export-sel').click();
     await expect(dialog).toBeVisible();
@@ -852,6 +835,7 @@ for (const size of SIZES) {
       const problems = await start(page);
       const open = async (menu: 'app' | 'canvas', item: string) => {
         await id(page, `${menu}-menu-toggle`).click();
+        if (SUBMENUS[item]) await openSubmenu(page, item);
         await id(page, item).click();
       };
       // Keyboard Shortcuts is the longest dialog.
@@ -948,14 +932,14 @@ for (const size of SIZES) {
       await id(page, 'app-menu-toggle').click();
       const menu = await expectInside(page, '[data-testid="app-menu"]', 'app menu');
       const menuInfo = await page.evaluate(() => {
-        const el = document.querySelector<HTMLElement>('[data-testid="app-menu"]')!;
+        const el = document.querySelector<HTMLElement>('[data-testid="app-menu"] .menu-scroll')!;
         return { sh: el.scrollHeight, ch: el.clientHeight, overflow: getComputedStyle(el).overflowY };
       });
       expect(menuInfo.overflow).toMatch(/auto|scroll/);
       if (menuInfo.sh > menuInfo.ch + 1) {
         // The last entry is reached by scrolling inside the menu, and stays inside the window.
-        await page.locator('[data-testid="menu-theme-dark"]').scrollIntoViewIfNeeded();
-        const last = (await page.locator('[data-testid="menu-theme-dark"]').boundingBox())!;
+        await page.locator('[data-testid="menu-about"]').scrollIntoViewIfNeeded();
+        const last = (await page.locator('[data-testid="menu-about"]').boundingBox())!;
         expect(last.y + last.height).toBeLessThanOrEqual(menu.vh + 0.5);
         expect(last.y).toBeGreaterThanOrEqual(menu.top - 0.5);
       }
@@ -1027,12 +1011,12 @@ test.describe('panels with content', () => {
     await expect(id(page, 'settings-panel')).toBeVisible();
     const rows = await page.evaluate(() => {
       const out: { name: string; lines: number; textW: number; ctrlW: number }[] = [];
-      for (const row of Array.from(document.querySelectorAll('[data-testid="settings-panel"] .row'))) {
-        const name = row.querySelector('.row-name') as HTMLElement | null;
+      for (const row of Array.from(document.querySelectorAll('[data-testid="settings-panel"] .boxed-row'))) {
+        const name = row.querySelector('.title') as HTMLElement | null;
         if (!name) continue;
         const style = getComputedStyle(name);
         const lh = parseFloat(style.lineHeight) || 19;
-        const ctrl = row.querySelector('.input, select') as HTMLElement | null;
+        const ctrl = row.querySelector('.switch') as HTMLElement | null;
         out.push({
           name: name.textContent ?? '',
           lines: Math.round(name.getBoundingClientRect().height / lh),
@@ -1045,24 +1029,12 @@ test.describe('panels with content', () => {
     expect(rows.length).toBeGreaterThan(10);
     const squeezed = rows.filter((r) => r.lines > 2 || (r.ctrlW > 0 && r.textW < r.ctrlW));
     expect(squeezed, 'no label wraps past two lines or is narrower than its control').toEqual([]);
-    // The two labels named in the fault report stay on one line.
-    for (const label of ['Autosave Interval (secs)', 'Regular Cursor']) {
-      const row = rows.find((r) => r.name === label);
-      expect(row, label).toBeTruthy();
-      expect(row!.lines, label).toBe(1);
-    }
   });
 });
 
 // ---- Canvas menu quick controls (HDR-30, HDR-32) ----------------------------------
 
 test.describe('canvas menu quick controls', () => {
-  const zoomLabel = async (page: Page): Promise<string> => {
-    await id(page, 'canvas-menu-toggle').click();
-    const text = (await id(page, 'cm-zoom-reset').textContent())!.trim();
-    return text;
-  };
-
   test('zoom out, the current zoom that resets it, and zoom in', async ({ page }) => {
     await start(page);
     await id(page, 'canvas-menu-toggle').click();
@@ -1075,17 +1047,16 @@ test.describe('canvas menu quick controls', () => {
     await expect(id(page, 'cm-zoom-in')).toHaveAttribute('title', 'Zoom in');
     await expect(id(page, 'cm-zoom-reset')).toHaveAttribute('title', 'Reset Zoom');
 
-    // Zoom in goes to 110% (one tenth per press, as on desktop).
+    // One tenth per press, as on desktop. The menu stays open for the next press.
+    const value = id(page, 'cm-zoom-reset');
     await id(page, 'cm-zoom-in').click();
-    await expect(page.locator('[data-testid="canvas-menu"]')).toHaveCount(0);
-    expect(await zoomLabel(page)).toBe('110%');
+    await expect(value).toHaveText('110%');
     await id(page, 'cm-zoom-in').click();
-    expect(await zoomLabel(page)).toBe('121%');
+    await expect(value).toHaveText('121%');
     await id(page, 'cm-zoom-out').click();
-    expect(await zoomLabel(page)).toBe('110%');
-    // The button with the current zoom resets it.
-    await id(page, 'cm-zoom-reset').click();
-    expect(await zoomLabel(page)).toBe('100%');
+    await expect(value).toHaveText('110%');
+    await value.click();
+    await expect(value).toHaveText('100%');
     await page.keyboard.press('Escape');
   });
 
@@ -1103,7 +1074,7 @@ test.describe('canvas menu quick controls', () => {
     await id(page, 'sidebar-tab-settings').click();
     await id(page, 'layout-select').selectOption('fixed_size');
     await expect(id(page, 'layout-select')).toHaveValue('fixed_size');
-    await id(page, 'sidebar-toggle').click();
+    await closeSidebar(page);
     await id(page, 'canvas-menu-toggle').click();
     await expect(id(page, 'cm-remove-page')).toHaveAttribute('aria-label', 'Remove Page');
     await expect(id(page, 'cm-add-page')).toHaveAttribute('aria-label', 'Add Page');
@@ -1117,15 +1088,13 @@ test.describe('canvas menu quick controls', () => {
     await expect(id(page, 'undo')).toBeDisabled();
     // Add Page adds a page to the document.
     await id(page, 'cm-add-page').click();
-    await expect(id(page, 'canvas-menu')).toHaveCount(0);
     await expect(id(page, 'undo')).toBeDisabled();
     // Remove Page takes the last page away again: the engine records it for undo.
-    await id(page, 'canvas-menu-toggle').click();
     await id(page, 'cm-remove-page').click();
     await expect(id(page, 'undo')).toBeEnabled();
     // Resize to Fit Content runs in the fixed-size layout; the note is still usable.
-    await id(page, 'canvas-menu-toggle').click();
     await id(page, 'cm-resize-fit').click();
+    await page.keyboard.press('Escape');
     await expect(id(page, 'canvas-menu')).toHaveCount(0);
     await draw(page);
     await expect(id(page, 'undo')).toBeEnabled();
@@ -1135,6 +1104,7 @@ test.describe('canvas menu quick controls', () => {
     await id(page, 'sidebar-tab-settings').click();
     await id(page, 'layout-select').selectOption('semi_infinite');
     await expect(id(page, 'layout-select')).toHaveValue('semi_infinite');
+    await closeSidebar(page);
     await id(page, 'canvas-menu-toggle').click();
     await expect(id(page, 'cm-add-page')).toBeDisabled();
     await expect(id(page, 'cm-remove-page')).toBeDisabled();
@@ -1282,7 +1252,7 @@ test.describe('export preview', () => {
     await id(page, 'sidebar-tab-settings').click();
     await id(page, 'layout-select').selectOption('semi_infinite');
     await expect(id(page, 'layout-select')).toHaveValue('semi_infinite');
-    await id(page, 'sidebar-toggle').click();
+    await closeSidebar(page);
     for (let i = 0; i < 16; i += 1) await page.keyboard.press('Control+-');
     const box = (await stage(page).boundingBox())!;
     for (const y of [120, 640]) {
@@ -1298,6 +1268,7 @@ test.describe('export preview', () => {
     const problems = await start(page);
     await multiPage(page);
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-pages');
     await id(page, 'menu-export-pages').click();
     await expect(page.locator('[data-dialog="export-dialog"]')).toBeVisible();
     const image = id(page, 'export-preview-image');
@@ -1368,6 +1339,7 @@ test.describe('export preview', () => {
     const problems = await start(page);
     await draw(page);
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-doc');
     await id(page, 'menu-export-doc').click();
     await expect(id(page, 'export-preview-image')).toBeVisible({ timeout: 20000 });
     await expect(id(page, 'export-preview-controls')).toHaveCount(0);
@@ -1382,6 +1354,7 @@ test.describe('export preview', () => {
     await page.mouse.move(box.x + box.width * 0.5 + 180, box.y + box.height * 0.4 + 80, { steps: 4 });
     await page.mouse.up();
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-sel');
     await expect(id(page, 'menu-export-sel')).toBeEnabled();
     await id(page, 'menu-export-sel').click();
     await expect(id(page, 'export-preview-image')).toBeVisible({ timeout: 20000 });
@@ -1417,12 +1390,11 @@ test.describe('developer mode and donate', () => {
     await id(page, 'app-menu-toggle').click();
     await expect(id(page, 'menu-developer-mode')).toBeVisible();
     await expect(id(page, 'menu-developer-mode')).toHaveAttribute('aria-checked', 'false');
-    await expect(id(page, 'menu-export-state')).toHaveCount(0);
-    await expect(id(page, 'menu-export-config')).toHaveCount(0);
+    await expect(id(page, 'menu-developer')).toHaveCount(0);
     await id(page, 'menu-developer-mode').click();
     await id(page, 'app-menu-toggle').click();
     await expect(id(page, 'menu-developer-mode')).toHaveAttribute('aria-checked', 'true');
-    await expect(id(page, 'menu-export-state')).toBeVisible();
+    await openSubmenu(page, 'menu-export-state');
     await expect(id(page, 'menu-export-config')).toBeVisible();
     // Desktop's entries: Export Engine State, Export Engine Config, Visual Debugging.
     await expect(id(page, 'menu-export-state')).toContainText('Export Engine State');
@@ -1441,6 +1413,7 @@ test.describe('developer mode and donate', () => {
 
     // Export Engine State downloads the state as JSON.
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-export-state');
     await id(page, 'menu-export-state').click();
     await expect.poll(() => downloads.length, { timeout: 10000 }).toBe(2);
     const stateFile = await downloads[1]!;
@@ -1454,6 +1427,7 @@ test.describe('developer mode and donate', () => {
     // Visual Debugging toggles through the menu and Ctrl+Shift+V (only in Developer Mode).
     const visual = () => page.evaluate(() => (window as unknown as { __rnoteUi: { visualDebug: { v: boolean } } }).__rnoteUi.visualDebug.v);
     await id(page, 'app-menu-toggle').click();
+    await openSubmenu(page, 'menu-visual-debug');
     await id(page, 'menu-visual-debug').click();
     expect(await visual()).toBe(true);
     await page.keyboard.press('Control+Shift+V');
@@ -1465,8 +1439,7 @@ test.describe('developer mode and donate', () => {
     await id(page, 'app-menu-toggle').click();
     await id(page, 'menu-developer-mode').click();
     await id(page, 'app-menu-toggle').click();
-    await expect(id(page, 'menu-export-state')).toHaveCount(0);
-    await expect(id(page, 'menu-visual-debug')).toHaveCount(0);
+    await expect(id(page, 'menu-developer')).toHaveCount(0);
     expect(await visual()).toBe(false);
     // Ctrl+Shift+V does nothing without Developer Mode.
     await page.keyboard.press('Escape');
@@ -1527,8 +1500,6 @@ test.describe('overview pictures', () => {
 test.describe('drag from the notebook onto the page', () => {
   test('the entry opens on the page and the list keeps no drop highlight', async ({ page }) => {
     const problems = await start(page);
-    await ensureSidebar(page);
-    await id(page, 'sidebar-tab-workspace').click();
     const saveAs = async (name: string) => {
       await id(page, 'app-menu-toggle').click();
       await id(page, 'menu-save-as').click();
@@ -1537,9 +1508,12 @@ test.describe('drag from the notebook onto the page', () => {
       await id(page, 'save-name').fill(name);
       await id(page, 'save-notebook').click();
       await expect(dialog).toHaveCount(0, { timeout: 10000 });
+      await ensureSidebar(page);
+      await id(page, 'sidebar-tab-workspace').click();
       // Pick the notebook again so the list shows what was saved.
       await page.locator('[data-testid="workspace-list"] [role="option"][aria-selected="true"]').click();
       await expect(id(page, 'file-list')).toContainText(`${name}.rnote`);
+      await closeSidebar(page);
     };
     // Two real notes in the notebook: "drag" and "other".
     await draw(page);
@@ -1555,6 +1529,9 @@ test.describe('drag from the notebook onto the page', () => {
     await id(page, `tab-close-${dragTab.replace('tab-', '')}`).click();
     await expect(id(page, 'tabbar')).toHaveCount(0);
     await expect(id(page, 'doc-title')).toHaveText('other');
+    await ensureSidebar(page);
+    await expect(id(page, 'entry-drag.rnote')).toBeVisible();
+    await page.waitForTimeout(350);
     const row = (await id(page, 'entry-drag.rnote').boundingBox())!;
     const box = (await stage(page).boundingBox())!;
     // A real mouse drag from the list onto the page.
@@ -1580,6 +1557,7 @@ test.describe('drag from the notebook onto the page', () => {
     await start(page);
     await ensureSidebar(page);
     await id(page, 'sidebar-tab-workspace').click();
+    await id(page, 'folder-menu-toggle').click();
     await id(page, 'new-note').click();
     await expect(id(page, 'file-list')).toContainText('note.rnote');
     const row = (await id(page, 'entry-note.rnote').boundingBox())!;

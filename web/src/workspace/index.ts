@@ -59,6 +59,7 @@ export {
   type StoredWorkspace,
 } from './meta';
 export { PRIVATE_ROOT } from './private-backend';
+export { NOTEBOOK_ICON_KEYS, NOTEBOOK_ICON_NAMES, NOTEBOOK_ICON_GROUPS, desktopIconName, toNotebookIcon, notebookIconName, type NotebookIconKey } from './notebook-icons';
 export { MemoryBackend, type Backend, type BackendRecord } from './memory-backend';
 export { FakeFs, type Fault, type Step } from './fake-fs';
 export {

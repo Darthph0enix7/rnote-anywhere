@@ -367,14 +367,15 @@ export class Notes {
   }
 
   private async show(bytes: Uint8Array, place: Parameters<Notes['place']>[1]): Promise<Note> {
-    // First, so that a damaged file does not open a tab
-    const document = await this.options.read(bytes);
+    // First, so that a damaged file does not open a tab. An empty file is a note nothing was written to yet.
+    const document = bytes.length > 0 ? await this.options.read(bytes) : null;
     for (;;) {
       const note = this.emptyTab();
       const editor = await note.ready;
       // The user can have started drawing in the meantime
       if (!note.untouched) continue;
-      editor.open(document);
+      if (document) editor.open(document);
+      else editor.newDocument();
       this.place(note, place);
       return note;
     }
@@ -440,6 +441,13 @@ export class Notes {
       this.options.message(`The note could not be saved. ${reason(error)}`, 'error');
       return false;
     }
+  }
+
+  /** Make a new note in a folder of the notebook and show it. It is a complete file at once, so that desktop can open it too. */
+  async createIn(workspace: string, segments: string[]): Promise<void> {
+    const note = this.emptyTab();
+    await note.ready;
+    await this.saveToNotebook(note, workspace, segments, 'note');
   }
 
   /** Write everything that has a place. For when the window is hidden. */
