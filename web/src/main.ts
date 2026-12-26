@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import App from './ui/App.svelte';
 import './app.css';
+import './controls.css';
 
 // On touch screens a long press on the toolbar would open the browser context
 // menu. Removing that menu stops the callout and the text selection it brings.

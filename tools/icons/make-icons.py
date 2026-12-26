@@ -12,11 +12,13 @@ import xml.etree.ElementTree as ET
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "crates/rnote-ui/data/icons/scalable/actions"
 TARGET = ROOT / "web/src/ui/desktopicons.ts"
-NAMES = [
-    "add-page", "appwindow-fullscreen", "canvasmenu", "dock-left", "dock-right", "focus-mode",
-    "remove-page", "resize-to-fit-content", "save", "sidebar-reveal", "tab-new",
-    "zoom-fit-width", "zoom-in", "zoom-out",
-]
+# These have their own component, ColorIcon.svelte
+LEFT_OUT = {"stroke-color", "fill-color", "preferences-color"}
+NAMES = sorted(
+    path.name.removesuffix("-symbolic.svg")
+    for path in SOURCE.glob("*-symbolic.svg")
+    if path.name.removesuffix("-symbolic.svg") not in LEFT_OUT
+)
 SVG = "{http://www.w3.org/2000/svg}"
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 GEOMETRY = (

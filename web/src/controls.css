@@ -1,0 +1,62 @@
+/*
+ * Controls shared by all panels, with the sizes of desktop Rnote (libadwaita).
+ * Use these classes instead of styling a switch, list or button again in a component.
+ */
+
+/* ---- Groups of settings: a title above a rounded list ---- */
+.group { display: flex; flex-direction: column; gap: 12px; }
+.group-head { display: flex; align-items: center; gap: 6px; min-height: var(--control-height); }
+.group-title { flex: 1; margin: 0; font-size: 0.95rem; font-weight: 700; }
+.boxed { display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--card-bg); box-shadow: 0 0 0 1px var(--card-line); overflow: clip; }
+.boxed > * + * { border-top: 1px solid var(--card-line); }
+
+.boxed-row { display: flex; align-items: center; gap: 12px; min-height: var(--row-height); padding: 8px 14px; color: var(--text); transition: background var(--normal) var(--ease); }
+label.boxed-row, button.boxed-row { cursor: pointer; }
+label.boxed-row:hover, button.boxed-row:hover { background: var(--hover); }
+.boxed-row .texts { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.boxed-row .title { font-size: 0.95rem; overflow-wrap: break-word; }
+.boxed-row .subtitle { font-size: 0.8rem; color: var(--text-dim); overflow-wrap: break-word; }
+.boxed-row:has(:disabled) .texts { opacity: 0.5; }
+
+/* ---- Switch: <input type="checkbox" role="switch" class="switch"> ---- */
+.switch { position: relative; flex: 0 0 auto; appearance: none; -webkit-appearance: none; width: 46px; height: 26px; margin: 0; border-radius: 13px; background: var(--switch-bg); cursor: pointer; transition: background var(--normal) var(--ease); }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgb(0 0 6 / 20%); transition: transform var(--normal) var(--ease); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(20px); }
+.switch:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- Buttons ---- */
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-height); padding: 5px 14px; border: 0; border-radius: var(--radius-control); background: var(--button-bg); color: var(--text); font-weight: 700; white-space: nowrap; cursor: pointer; transition: background var(--normal) var(--ease), opacity var(--normal) var(--ease); }
+.pill:hover:not(:disabled) { background: var(--button-hover); }
+.pill:active:not(:disabled) { background: var(--pressed); }
+.pill:disabled { opacity: 0.5; cursor: default; }
+.pill.suggested { background: var(--accent); color: #fff; }
+.pill.suggested:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 90%, #fff); }
+.pill.destructive { color: var(--danger); }
+.round { display: inline-grid; place-items: center; flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--button-bg); color: var(--text); cursor: pointer; transition: background var(--normal) var(--ease); }
+.round:hover:not(:disabled) { background: var(--button-hover); }
+.round:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- Buttons joined to one, for a choice or related actions ---- */
+.linked { display: flex; border-radius: var(--radius-control); overflow: clip; }
+.linked > button { flex: 1; border-radius: 0; }
+.linked > button + button { border-left: 1px solid var(--border); }
+.linked > button[aria-pressed='true'], .linked > button[aria-checked='true'] { background: rgb(from var(--text) r g b / 30%); }
+
+/* ---- Number with buttons ---- */
+.spin { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.spin input { width: 5ch; min-width: 0; padding: 4px 0; border: 0; border-radius: 6px; background: transparent; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- Appearing ---- */
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes dialog-in { from { opacity: 0; transform: scale(0.92); } }
+.pop-in { animation: pop-in var(--fast) var(--ease); }
+.fade-in { animation: fade-in var(--normal) var(--ease); }
+.dialog-in { animation: dialog-in var(--normal) var(--ease-spring); }
+
+/* ---- Fingers need larger targets than a mouse ---- */
+@media (hover: none) and (pointer: coarse) {
+  :root { --control-height: 40px; --row-height: 56px; }
+  .round { width: 40px; height: 40px; }
+}
