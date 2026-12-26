@@ -100,7 +100,7 @@
   <button class="row" type="button" data-testid="entry-{entry.name}" aria-current={open ? 'true' : undefined} onclick={onRowClick}>
     <span class="row-ic"><MimeIcon kind={mime} size={16} /></span>
     <span class="row-name" title={entry.name}>
-      <span class="name-head">{parts.head}</span><span class="name-tail">{parts.tail}</span>
+      <span class="name-head" class:long={parts.head.length > 8}>{parts.head}</span><span class="name-tail">{parts.tail}</span>
     </span>
   </button>
   <button
@@ -161,23 +161,23 @@
     white-space: nowrap;
     overflow: hidden;
   }
-  /* Shortened in the middle, like the desktop's ellipsize MIDDLE: the tail keeps
-     a useful end and is not cut while the head still has room to give; when
-     even the two together are too long the tail is cut (from its end, as it is
-     a suffix) only at the very limit. */
+  /* Shortened in the middle, like on desktop. The start gives way first. When there is still
+     no room, the end loses its first letters, so that the extension stays. */
   .name-head {
-    flex: 0 1 auto;
+    flex: 0 1000 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre;
   }
+  .name-head.long { min-width: 2.2em; }
   .name-tail {
-    flex: 0 0 auto;
-    max-width: 90%;
+    display: flex;
+    justify-content: flex-end;
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre;
   }
   .row-menu { min-width: 32px; min-height: 32px; width: 32px; height: 32px; background: transparent; margin-right: 4px; }
   .row-menu:hover { background: var(--button-bg); }

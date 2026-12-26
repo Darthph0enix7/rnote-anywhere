@@ -50,6 +50,8 @@
   let popLeft = $state(0);
   let popTop = $state(0);
   let popAbove = $state(false);
+  /** Where the arrow is, from the left edge of the popover. */
+  let arrowX = $state(120);
 
   const id = mode === 'new' ? 'add-notebook-dialog' : 'workspace-dialog';
   const title = mode === 'new' ? 'New Workspace' : 'Edit Workspace';
@@ -87,6 +89,7 @@
       popAbove = below < h && above > below;
       const top = popAbove ? Math.max(margin, r.top - 8 - h) : Math.min(vh - margin - h, r.bottom + 8);
       popLeft = Math.round(left);
+      arrowX = Math.max(16, Math.min(w - 16, cx - popLeft));
       popTop = Math.round(top);
     };
     place();
@@ -152,15 +155,13 @@
   }
 
   // The book preview: the desktop's .workspacerow with .preview, live with name, icon and colour.
-  const letters = $derived(firstTwoLetters(name || workspace?.name || ''));
+  const letters = $derived(firstTwoLetters(name || workspace?.name || directory.folder || ''));
   const dirText = $derived(directory.folder ?? 'In this browser');
   const dirDisabled = $derived(directory.folder === null && !directory.canSwitch);
   const dirReason = $derived(
     !directory.canPick
       ? 'This browser can not open a folder on the computer. Chrome, Edge or Brave can.'
-      : dirDisabled
-        ? directory.why
-        : '',
+      : directory.why,
   );
 </script>
 
@@ -245,7 +246,6 @@
         <div class="texts">
           <span class="title">Directory</span>
           <span class="subtitle">Change the workspace directory</span>
-          {#if dirReason}<span class="ws-dir-why" data-testid="workspace-directory-reason">{dirReason}</span>{/if}
         </div>
         <span class="ws-dir-label" data-testid="workspace-directory" title={dirText}>{dirText}</span>
         <button
@@ -260,6 +260,7 @@
       </div>
     </div>
 
+    {#if dirReason}<p class="ws-dir-why" data-testid="workspace-directory-reason">{dirReason}</p>{/if}
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}
   </div>
 </Dialog>
@@ -290,7 +291,7 @@
       {/each}
     </div>
     <span class="icon-pop-name" data-testid="workspace-icon-name" data-icon={icon}>{NOTEBOOK_ICON_NAMES[icon]}</span>
-    {#if popAbove}<span class="icon-pop-arrow bottom" aria-hidden="true"></span>{:else}<span class="icon-pop-arrow" aria-hidden="true"></span>{/if}
+    <span class="icon-pop-arrow" class:bottom={popAbove} style="left: {arrowX}px" aria-hidden="true"></span>
   </div>
 {/if}
 
@@ -303,7 +304,11 @@
   .ws-dialog { display: flex; flex-direction: column; gap: 24px; padding: 12px; align-items: stretch; }
   @media (min-width: 700px) { .ws-dialog { max-width: 800px; margin: 0 auto; width: 100%; box-sizing: border-box; } }
 
-  /* The preview of the desktop's workspacerow.preview: 60x80 book, icon 32 px, letters 22 px. */
+  /* As wide as on desktop */
+  @media (min-width: 621px) { :global(.dialog.dialog-wide:has(.ws-dialog)) { width: min(586px, 100%); } }
+  :global(.dialog:has(.ws-dialog) .dialog-headbar) { border-bottom: 0; }
+
+  /* workspacerow.preview: 60x80 and a padding of 6, which GTK adds to the size. */
   .ws-preview { display: flex; justify-content: center; }
   .ws-book {
     display: flex;
@@ -311,8 +316,8 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-width: 60px;
-    min-height: 80px;
+    min-width: 72px;
+    min-height: 92px;
     margin: 6px;
     padding: 6px;
     box-sizing: border-box;
@@ -324,7 +329,7 @@
     transition: opacity 100ms var(--ease);
   }
   .ws-book-ic { display: inline-flex; line-height: 0; }
-  .ws-book-name { font-size: 22px; font-weight: 700; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ws-book-name { font-size: 22px; font-weight: 400; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .ws-rows { flex: 1 1 auto; }
   .ws-name-row { cursor: text; }
@@ -334,7 +339,7 @@
   .ws-name-input { padding: 2px 0; margin: 0; width: 100%; min-width: 0; border: 0; border-radius: 0; background: transparent; font-size: 1rem; color: var(--text); outline: none; }
   .ws-name-input::placeholder { color: var(--text-dim); opacity: 0.7; }
   .ws-name-row:focus-within .ws-name-input { box-shadow: 0 1px 0 0 var(--accent); }
-  .row-end-icon { display: inline-flex; color: var(--text-dim); flex: 0 0 auto; }
+  .row-end-icon { display: inline-flex; color: var(--text); flex: 0 0 auto; }
 
   .ws-icon-button { min-width: var(--control-height); padding: 4px; min-height: var(--control-height); }
   .ws-color-button {
@@ -351,7 +356,7 @@
     white-space: nowrap; overflow: hidden; direction: rtl; text-align: left; unicode-bidi: plaintext;
   }
   .ws-dir-button { padding: 4px; min-width: var(--control-height); }
-  .ws-dir-why { font-size: 0.78rem; color: var(--text-dim); line-height: 1.35; }
+  .ws-dir-why { margin: -14px 2px 0; font-size: 0.78rem; color: var(--text-dim); line-height: 1.35; }
   .form-error { margin: 0; color: var(--danger); font-size: 0.84rem; }
 
   /* The icon popover: a GtkPopover around the desktop's RnIconPicker:
@@ -398,10 +403,10 @@
   .icon-pop-grid :global(.icon-btn.on) { background: rgb(255 255 255 / 12%); box-shadow: inset 0 0 0 1.5px var(--accent); }
   .icon-pop-name { font-size: 0.8rem; color: var(--text-dim); text-align: center; min-height: 1.25em; line-height: 1.25; overflow-wrap: anywhere; }
   .icon-pop-arrow {
-    position: absolute; bottom: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px;
-    background: var(--popover-bg); border-radius: 0 0 3px 0; transform: rotate(45deg);
+    position: absolute; top: -6px; width: 14px; height: 14px; margin-left: -7px;
+    background: var(--popover-bg); border-radius: 3px 0 0 0; transform: rotate(45deg);
   }
-  .icon-pop-arrow.bottom { bottom: auto; top: -6px; border-radius: 3px 0 0 0; }
+  .icon-pop-arrow.bottom { top: auto; bottom: -6px; border-radius: 0 0 3px 0; }
 
   @media (hover: none) and (pointer: coarse) {
     .icon-pop-grid :global(.icon-btn) { min-height: 40px; }

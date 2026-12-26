@@ -45,7 +45,7 @@
     justify-content: center;
     flex: 0 0 auto;
     width: 100%;
-    height: 50px;
+    height: 58px;
     min-height: 44px;
     padding: 0;
     border: 0;
@@ -64,8 +64,8 @@
     align-items: center;
     justify-content: center;
     gap: 1px;
-    width: 34px;
-    height: 44px;
+    width: 36px;
+    height: 46px;
     padding: 3px;
     box-sizing: border-box;
     border-radius: 0 3px 3px 0;
@@ -85,7 +85,7 @@
   .book-name {
     font-size: 11px;
     line-height: 11px;
-    font-weight: 700;
+    font-weight: 400;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -100,7 +100,6 @@
     color: var(--book-fg);
   }
   @media (hover: none) and (pointer: coarse) {
-    .book-row { height: 58px; }
     .book { width: 38px; height: 48px; }
   }
 </style>

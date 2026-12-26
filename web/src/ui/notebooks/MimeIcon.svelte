@@ -1,15 +1,8 @@
 <script lang="ts" module>
-  // The icons the desktop's file list shows for its rows (crates/rnote-ui/src/workspacebrowser/mod.rs:
-  // the file info's `standard::icon`, a GIO themed icon), taken from the Adwaita symbolic
-  // theme the desktop is built on. The desktop never draws its own file rows' icons:
-  // a note (.rnote) or a PDF is a text page (text-x-generic), an image is the picture icon
-  // (image-x-generic), a folder is the folder (folder, the same shape as the workspace icon
-  // of the desktop, crates/rnote-ui/data/ui/workspaceicons/workspacelistentryicon-folder-symbolic.svg).
-  // Symbolic icons take the text colour (currentColor) and are filled shapes.
-  const PAGE = '<path d="m 5 1 c -1.644531 0 -3 1.355469 -3 3 v 9 c 0 1.644531 1.355469 3 3 3 h 6 c 1.644531 0 3 -1.355469 3 -3 v -7.5 c 0 -0.265625 -0.105469 -0.519531 -0.292969 -0.707031 l -3.5 -3.5 c -0.1875 -0.1875 -0.441406 -0.292969 -0.707031 -0.292969 z m 0 2 h 4 v 1.5 c 0 1 0.5 1.5 1.5 1.5 h 1.5 v 7 c 0 0.570312 -0.429688 1 -1 1 h -6 c -0.570312 0 -1 -0.429688 -1 -1 v -9 c 0 -0.570312 0.429688 -1 1 -1 z m 0 0"/>';
-  // The coloured picture icon (Adwaita scalable image-x-generic, as GIO picks for image/*:
-  // a light photo with a folded corner and a yellow sun). It keeps its own colours.
-  const IMAGE = '<path d="m 16 27.929688 h 96 c 4.433594 0 8 3.570312 8 8 v 50.070312 l -30 30 h -74 c -4.433594 0 -8 -3.566406 -8 -8 v -72.070312 c 0 -4.429688 3.566406 -8 8 -8 z m 0 0" fill="#f6f5f4"/><path d="m 120 86.125 h -22 c -4.433594 0 -8 3.570312 -8 8 v 21.875 z m 0 0" fill="#deddda"/><path d="m 16 36 v 72 h 74 v -13.875 c 0 -4.433594 3.566406 -8 8 -8 h 14 v -50.125 z m 0 0" fill="#f6d32d"/>';
+  // The icons of the file list. Desktop takes them from the icon theme of the system: a filled
+  // page for notes and documents, and a coloured picture for images. These are drawn for this app.
+  const PAGE = '<path d="M4 1h5v3.5A1.5 1.5 0 0 0 10.5 6H14v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z"/><path d="M10 1l4 4h-3.5a.5.5 0 0 1-.5-.5z"/>';
+  const IMAGE = '<rect x="1" y="2.5" width="14" height="11" rx="1.5" fill="#f6f5f4"/><path d="M2 3.5h12v9H2z" fill="#62a0ea"/><circle cx="11" cy="6" r="1.3" fill="#f8e45c"/><path d="M2 12.5V10l3.5-3.5L9 10l1.5-1.5L14 12v.5z" fill="#26a269"/>';
   export type MimeKind = 'folder' | 'note' | 'pdf' | 'image' | 'text' | 'other';
 </script>
 
@@ -31,7 +24,7 @@
     {@html folder.svg}
   </svg>
 {:else if kind === 'image'}
-  <svg class="mime" data-mime="image" viewBox="0 0 128 128" width={size} height={size} aria-hidden="true" focusable="false">
+  <svg class="mime" data-mime="image" viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" focusable="false">
     {@html IMAGE}
   </svg>
 {:else}

@@ -12,7 +12,6 @@
   import type { WorkspaceStore } from '../workspace';
   import { ui, toast, setPref } from './state.svelte';
   import { errorText, formatBytes } from './platform';
-  import type { IconName } from './icons';
   import Menu, { type MenuEntry } from './Menu.svelte';
   import Icon from './Icon.svelte';
   import Dialog from './Dialog.svelte';
@@ -20,7 +19,7 @@
   import NotebookDialog from './notebooks/NotebookDialog.svelte';
   import WorkspaceHead from './notebooks/WorkspaceHead.svelte';
   import FileRow from './notebooks/FileRow.svelte';
-  import type { MimeKind } from './notebooks/MimeIcon.svelte';
+  import MimeIcon, { type MimeKind } from './notebooks/MimeIcon.svelte';
   import InlineName from './notebooks/InlineName.svelte';
   import { portal } from './notebooks/portal';
   import { isOpenNote } from './notebooks/notebook-model';
@@ -304,8 +303,11 @@
     await loadFolder();
   }
 
+  /** The rows still belong to the folder shown before, for example at the second click of a double click. */
+  const stale = (): boolean => listKey !== shownKey;
+
   async function activate(entry: FolderEntry): Promise<void> {
-    if (!currentId) return;
+    if (!currentId || stale()) return;
     if (entry.kind === 'folder') { await openFolder(entry.name); return; }
     onOpenNote({ workspace: currentId, segments: [...segments], name: entry.name });
   }
@@ -475,10 +477,27 @@
       d.state.chooseError = workspaceMessage(e);
     }
   }
+  /** Whether a note of this workspace is open, in this window or another one. Every open note holds a lock. */
+  async function hasOpenNotes(id: string): Promise<boolean> {
+    const held = (await navigator.locks?.query())?.held ?? [];
+    return held.some((lock) => lock.name?.startsWith(`rnote-note-${JSON.stringify([id]).slice(0, -1)},`));
+  }
+  /** Why this folder can not be used for the workspace, or null. */
+  async function folderProblem(folder: FileSystemDirectoryHandle, id: string | null): Promise<string | null> {
+    const existing = await store?.workspaceForFolder(folder);
+    if (existing && existing.id !== id) return `This folder already is the workspace "${existing.name}".`;
+    // Their next save would go to the new folder
+    if (id !== null && !existing && (await hasOpenNotes(id))) return 'Close the open notes of this workspace first, then change its folder.';
+    return null;
+  }
   async function applyNotebook(fields: { name: string; color: string; icon: NotebookIconKey; kind: WorkspaceKind }): Promise<string | null> {
     const d = dialog;
     if (!store || !d || d.kind === 'remove') return null;
     try {
+      if (d.state.folder) {
+        const problem = await folderProblem(d.state.folder, d.kind === 'edit' ? d.workspace.id : null);
+        if (problem) return problem;
+      }
       if (d.kind === 'new') {
         // A new workspace starts private; with a folder chosen in the dialog it
         // is a real folder from the start. If no name was typed, the folder's
@@ -552,7 +571,11 @@
         await selectWorkspace(existing.id);
         return;
       }
-      const made = await store.addFolderWorkspace(handle, {});
+      // Folders in different places can have the same name, workspaces can not
+      const taken = new Set((await store.listWorkspaces()).map((w) => w.name.toLowerCase()));
+      let name = handle.name;
+      for (let i = 2; taken.has(name.toLowerCase()); i += 1) name = `${handle.name} ${i}`;
+      const made = await store.addFolderWorkspace(handle, { name });
       workspaces = await store.listWorkspaces();
       await selectWorkspace(made.id);
     } catch (e) {
@@ -630,7 +653,7 @@
   // The desktop's file list shows the GIO mimetype icon of each entry
   // (crates/rnote-ui/src/workspacebrowser/mod.rs: standard::icon): a folder for
   // folders, the page for notes and PDFs, the coloured picture for images.
-  function mimeFor(entry: FolderEntry): MimeKind {
+  function mimeFor(entry: Pick<FolderEntry, 'kind' | 'name'>): MimeKind {
     if (entry.kind === 'folder') return 'folder';
     const n = entry.name.toLowerCase();
     if (n.endsWith('.rnote')) return 'note';
@@ -639,17 +662,6 @@
     if (n.endsWith('.txt')) return 'text';
     return 'other';
   }
-  function iconFor(entry: FolderEntry): IconName {
-    if (entry.kind === 'folder') return 'folder';
-    const n = entry.name.toLowerCase();
-    if (n.endsWith('.rnote')) return 'note';
-    if (n.endsWith('.pdf')) return 'pdf';
-    if (n.endsWith('.xopp') || n.endsWith('.xournal')) return 'xopp';
-    if (n.endsWith('.svg') || n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image';
-    if (n.endsWith('.txt')) return 'text';
-    return 'file';
-  }
-
   // ---- Menus ----------------------------------------------------------------
   // The desktop's file row menu (crates/rnote-ui/data/ui/filerow.ui), without
   // 'Open in Default App', which a browser can not do.
@@ -707,6 +719,7 @@
     overList = false;
   }
   function onDragStart(e: DragEvent, entry: FolderEntry): void {
+    if (stale()) { e.preventDefault(); return; }
     dropTarget = null;
     dragFrom = { segments: [...segments], name: entry.name };
     e.dataTransfer?.setData('text/x-rnote-entry', entry.name);
@@ -717,7 +730,7 @@
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
   }
   async function onDropOn(name: string | null): Promise<void> {
-    if (!store || !currentId || !dragFrom) { dragFrom = null; return; }
+    if (!store || !currentId || !dragFrom || stale()) { dragFrom = null; return; }
     const from = dragFrom;
     dragFrom = null;
     if (from.name === name && JSON.stringify(from.segments) === JSON.stringify(segments)) return;
@@ -845,7 +858,7 @@
                 data-testid="search-hit"
                 onclick={() => onOpenNote({ workspace: hit.workspace, segments: [...hit.segments], name: hit.entry.name })}
               >
-                <span class="row-ic"><Icon name={hit.entry.kind === 'folder' ? 'folder' : iconFor({ ...hit.entry, workspace: hit.workspace, segments: [] })} size={18} /></span>
+                <span class="row-ic"><MimeIcon kind={mimeFor(hit.entry)} size={16} /></span>
                 <span class="row-main"><span class="row-name" title={hit.entry.name}>{hit.entry.name}</span><span class="row-sub">{hit.segments.join(' / ') || '/'}</span></span>
               </button>
             {/each}
@@ -895,7 +908,7 @@
     open={isOpen(entry)}
     droptarget={dropTarget === entry.name}
     onActivate={() => void activate(entry)}
-    onMenu={(anchor) => openMenu({ kind: 'row', entry, anchor })}
+    onMenu={(anchor) => { if (!stale()) openMenu({ kind: 'row', entry, anchor }); }}
     onDragStart={(e) => onDragStart(e, entry)}
     onDragOver={(e) => { if (entry.kind === 'folder') allowDrop(e, entry.name); }}
     onDragLeave={() => {

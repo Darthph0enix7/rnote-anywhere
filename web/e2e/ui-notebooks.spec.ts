@@ -157,7 +157,7 @@ test.describe('workspace page: the desktop layout', () => {
       const tail = page.locator('[data-testid="entry-a very long lecture about mathematics.rnote"] .name-tail');
       const headCut = await head.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
       if (width === 280) expect(headCut, 'head cut at 280px').toBe(true);
-      else expect(await head.innerText()).toBe('a very long lecture about');
+      else expect((await head.innerText()).trimEnd()).toBe('a very long lecture about');
       await expect(tail).toHaveText(' mathematics.rnote');
       const tailBox = (await tail.boundingBox())!;
       const rowBox = (await id(page, 'entry-a very long lecture about mathematics.rnote').boundingBox())!;
@@ -646,11 +646,11 @@ test.describe('workspace dialog: edit workspace like desktop', () => {
     const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
     expect(accent).not.toBe('');
     expect(applyBg).not.toBe('rgba(0, 0, 0, 0)');
-    // The preview: the desktop's 60x80 book, 32 px icon, 22 px letters.
+    // The preview of desktop: 60x80 and a padding of 6, 32 px icon, 22 px letters.
     const book = dialog.locator('.ws-book');
     const bb = (await book.boundingBox())!;
-    expect(Math.round(bb.width)).toBe(60);
-    expect(Math.round(bb.height)).toBe(80);
+    expect(Math.round(bb.width)).toBe(72);
+    expect(Math.round(bb.height)).toBe(92);
     await expect(book.locator('.ws-book-name')).toHaveText('My');
     expect(await book.locator('.ws-book-ic svg').evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(32);
     expect(await book.locator('.ws-book-name').evaluate((el) => getComputedStyle(el).fontSize)).toBe('22px');
@@ -749,6 +749,9 @@ test.describe('workspace dialog: edit workspace like desktop', () => {
     const arrow = (await pop.locator('.icon-pop-arrow').boundingBox())!;
     const btn = (await id(page, 'workspace-icon-button').boundingBox())!;
     const popBox = (await pop.boundingBox())!;
+    // It is on the side of the popover where the button is
+    if (popBox.y > btn.y) expect(Math.abs(arrow.y + arrow.height / 2 - popBox.y)).toBeLessThan(6);
+    else expect(Math.abs(arrow.y + arrow.height / 2 - (popBox.y + popBox.height))).toBeLessThan(6);
     const clamped = popBox.x <= 8 || popBox.x + popBox.width >= (await page.evaluate(() => innerWidth)) - 8;
     if (!clamped) expect(Math.abs((arrow.x + arrow.width / 2) - (btn.x + btn.width / 2))).toBeLessThan(3);
     // Keyboard: ArrowRight moves along the row (6 columns), ArrowDown six rows down.
@@ -1062,7 +1065,7 @@ test.describe('file list: groups, icons and middle shortening', () => {
     // The picture icon carries its own colours (not the text colour).
     expect(await id(page, 'entry-holiday.jpg').locator('.row-ic svg').getAttribute('fill')).toBeNull();
     const imgIc = await id(page, 'entry-holiday.jpg').locator('.row-ic svg').innerHTML();
-    expect(imgIc).toContain('fill="#f6d32d"');
+    expect(imgIc).toContain('fill="#62a0ea"');
   });
 
   test('a long name is shortened in the middle and keeps a useful end; head and tail still spell the exact name', async ({ page }) => {
@@ -1202,4 +1205,50 @@ test.describe('file list: smooth loading', () => {
     await first.click();
     await expect(id(page, 'file-list')).toContainText('note.rnote');
 });
+});
+
+test('a double click on a folder opens it once', async ({ page }) => {
+  await openWorkspace(page);
+  await openFolderMenu(page);
+  await id(page, 'new-folder').click();
+  await id(page, 'new-folder-name').fill('Lectures');
+  await id(page, 'new-folder-create').click();
+  await id(page, 'entry-Lectures').dblclick();
+  await expect(id(page, 'file-list')).toContainText('This folder is empty.');
+  await page.waitForTimeout(300);
+  await expect(id(page, 'workspace-head')).toContainText('./Lectures');
+});
+
+test('the folder of a workspace stays while its notes are open, and no folder is used twice', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle>; __folder: string };
+    w.__folder = 'Folder A';
+    w.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(w.__folder, { create: true });
+  });
+  const pick = (name: string) => page.evaluate((n) => { (window as unknown as { __folder: string }).__folder = n; }, name);
+  await openWorkspace(page);
+  await openFolderMenu(page);
+  await id(page, 'open-workspace-folder').click();
+  await expect(id(page, 'folder-name')).toHaveText('Folder A');
+  await openFolderMenu(page);
+  await id(page, 'new-note').click();
+  await expect(id(page, 'file-list')).toContainText('note.rnote');
+
+  const dialog = page.locator('[data-dialog="workspace-dialog"]');
+  await pick('Folder B');
+  await id(page, 'workspace-edit').click();
+  await id(page, 'workspace-directory-button').click();
+  await expect(id(page, 'workspace-directory')).toHaveText('Folder B');
+  await id(page, 'workspace-apply').click();
+  await expect(dialog.getByRole('alert')).toContainText('Close the open notes');
+  await id(page, 'workspace-cancel').click();
+  await expect(id(page, 'file-list')).toContainText('note.rnote');
+
+  await pick('Folder A');
+  await page.locator('[data-testid="workspace-list"] [role="option"][aria-label^="My Notes"]').click();
+  await expect(id(page, 'folder-name')).toHaveText('My Notes');
+  await id(page, 'workspace-edit').click();
+  await id(page, 'workspace-directory-button').click();
+  await id(page, 'workspace-apply').click();
+  await expect(dialog.getByRole('alert')).toContainText('already is the workspace "Folder A"');
 });

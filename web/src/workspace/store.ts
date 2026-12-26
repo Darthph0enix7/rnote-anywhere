@@ -439,6 +439,10 @@ export class WorkspaceStore {
     } catch {
       // The list is saved; the caller can ask for permission from a click.
     }
+    // The question can stay open for long, and another window can have saved a note meanwhile
+    if (record.kind === 'private' && !(await this.isEmptyWorkspace(id))) {
+      throw wsError('not-empty', `"${record.name}" has notes in it, so its folder can not be changed.`);
+    }
     const previous: WorkspaceRecord = { ...record };
     record.kind = 'folder';
     record.handle = handle;
