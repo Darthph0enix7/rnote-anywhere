@@ -16,6 +16,8 @@ export interface Prefs {
   penSounds: boolean;
   showScrollbars: boolean;
   blockPinchZoom: boolean;
+  /** The second side button of a pen moves the page instead of using its shortcut. */
+  secondButtonMovesPage: boolean;
   respectBorders: boolean;
   snapPositions: boolean;
   // Page settings
@@ -45,6 +47,7 @@ export const DEFAULT_PREFS: Prefs = {
   penSounds: false,
   showScrollbars: false,
   blockPinchZoom: false,
+  secondButtonMovesPage: true,
   respectBorders: false,
   snapPositions: false,
   autosave: true,

@@ -9,7 +9,7 @@ const PORT = Number(process.env.PANELS_PORT ?? 8235);
 export default defineConfig({
   testDir: '.',
   outputDir: `../../engine/target/check/panels-results-${PORT}`,
-  testMatch: ['panels.spec.ts'],
+  testMatch: ['panels.spec.ts', 'ui-*.spec.ts'],
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
