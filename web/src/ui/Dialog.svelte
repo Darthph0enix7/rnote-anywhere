@@ -299,9 +299,11 @@
           <h2 id="dialog-title-{id}">{title}</h2>
           {#if subtitle}<p class="dialog-sub">{subtitle}</p>{/if}
         </div>
-        <button class="icon-btn dialog-close" type="button" aria-label={closeLabel} onclick={close}>
-          <Icon name="close" size={18} />
-        </button>
+        {#if !alert}
+          <button class="icon-btn dialog-close" type="button" aria-label={closeLabel} onclick={close}>
+            <Icon name="close" size={18} />
+          </button>
+        {/if}
       </header>
       <div class="dialog-body">
         {@render children()}
@@ -430,12 +432,14 @@
   .alert-dialog .dialog-body :global(p) { margin: 0; text-align: center; font-size: 0.92rem; }
   .dialog-actions.alert-actions {
     display: flex;
-    flex-direction: row-reverse;
+    flex-direction: row;
     justify-content: stretch;
     gap: 8px;
     padding: 8px 16px 16px;
   }
-  .dialog-actions.alert-actions :global(button) { flex: 1 1 0; min-width: 0; }
+  .dialog-actions.alert-actions :global(button) { flex: 1 1 auto; }
+  .alert-dialog .dialog-head { padding: 18px 16px 6px; }
+  .alert-dialog .dialog-head h2 { white-space: normal; }
 
   .sheet-grab { display: none; }
 

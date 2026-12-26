@@ -279,7 +279,7 @@
             </span>
             <input class="switch" type="checkbox" role="switch" checked={optimizePrinting} data-testid="export-printing" onchange={(e) => { optimizePrinting = (e.currentTarget as HTMLInputElement).checked; touch(); }} />
           </label>
-          <div class="boxed-row">
+          <div class="boxed-row exp-choice">
             <label class="texts" for="export-format">
               <span class="title">Export Format</span>
               <span class="subtitle">{which === 'document' ? 'The export format' : 'The export image format'}</span>
@@ -291,7 +291,7 @@
             </select>
           </div>
           {#if which !== 'selection'}
-            <div class="boxed-row">
+            <div class="boxed-row exp-choice">
               <label class="texts" for="export-order">
                 <span class="title">Page Order</span>
                 <span class="subtitle">The page order when documents with layouts that expand in horizontal and vertical directions are cut into pages</span>
@@ -378,7 +378,10 @@
   .exp-naming-info { font-size: 0.78rem; color: var(--text-dim); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   .exp-stem-row { gap: 10px; }
   .exp-stem { flex: 1 1 140px; min-width: 0; width: auto; text-align: left; }
-  .exp-select { flex: 0 1 190px; min-width: 0; max-width: 60%; }
+  /* The list goes below the text where both do not fit side by side */
+  .exp-choice { flex-wrap: wrap; gap: 8px 12px; }
+  .exp-choice .texts { flex: 1 1 150px; }
+  .exp-select { flex: 0 0 auto; width: auto; max-width: 100%; margin-left: auto; }
   .exp-options .spin input { width: 8ch; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-align: center; }
   .exp-options .spin input:disabled { opacity: 0.45; }
   .notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 0.86rem; }

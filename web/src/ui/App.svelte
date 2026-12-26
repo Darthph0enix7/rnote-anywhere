@@ -568,6 +568,8 @@
       { id: 'menu-new-window', label: 'New Window', run: () => void window.open(location.href, '_blank') },
       { id: 'sep-files', separator: true },
       { id: 'menu-new', label: 'New', run: () => void notes.add() },
+      // The header has no room for its button on phones
+      ...(innerWidth <= 420 ? [{ id: 'menu-overview', label: 'Tab Overview', run: () => (overviewOpen = true) }] : []),
       { id: 'menu-open', label: 'Open', hint: keyHint('Ctrl', 'O'), run: () => void chooseFile() },
       { id: 'menu-save', label: 'Save', hint: keyHint('Ctrl', 'S'), run: () => void save() },
       { id: 'menu-save-as', label: 'Save As', hint: keyHint('Ctrl', 'Shift', 'S'), run: saveAs },
@@ -808,7 +810,7 @@
 
   onMount(() => {
     initUi();
-    ui.narrow.v = innerWidth < 900;
+    ui.narrow.v = innerWidth <= 1250;
     ui.onDocumentChange = changeDocument;
     document.addEventListener('visibilitychange', onHidden);
     const interval = setInterval(() => {
@@ -979,7 +981,7 @@
 
   {#if dialog?.kind === 'confirm'}
     {@const open = dialog}
-    <Dialog id="confirm-dialog" title={open.title} onEscape={() => (dialog = null)}>
+    <Dialog id="confirm-dialog" alert title={open.title} onEscape={() => (dialog = null)}>
       <p data-testid="confirm-text">{open.text}</p>
       {#snippet actions()}
         <button class="btn" type="button" data-testid="confirm-cancel" data-autofocus onclick={() => (dialog = null)}>{open.keep}</button>
@@ -991,7 +993,7 @@
     </Dialog>
   {:else if dialog?.kind === 'conflict'}
     {@const target = dialog.note}
-    <Dialog id="conflict-dialog" title={`${target.title} was changed elsewhere`} onEscape={closeDialog}>
+    <Dialog id="conflict-dialog" alert title={`${target.title} was changed elsewhere`} onEscape={closeDialog}>
       <p>Another window or program changed the file of this note. Which version do you want to keep?</p>
       {#snippet actions()}
         <button class="btn" type="button" data-testid="conflict-theirs" onclick={() => void solve(target, 'theirs')}>The other version</button>

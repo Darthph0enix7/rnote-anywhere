@@ -283,6 +283,7 @@ test.describe('workspace page: notebooks', () => {
       await expect(dialog).toBeVisible();
       await id(page, 'workspace-name-input').fill(name);
       await id(page, 'workspace-color-button').click();
+      await id(page, 'color-dialog-plus').click();
       await id(page, 'color-dialog-input').fill(color);
       await id(page, 'color-dialog-select').click();
       await expect(id(page, 'workspace-color-button')).toContainText(color);
@@ -539,4 +540,23 @@ test('the sidebar pages can be switched back and forth', async ({ page }) => {
     await expect(id(page, 'file-list')).toBeVisible();
     await expect(id(page, 'settings-panel')).toHaveCount(0);
   }
+});
+
+test('Escape closes the color dialog first, then the notebook dialog', async ({ page }) => {
+  await openWorkspace(page);
+  await id(page, 'workspace-edit').click();
+  const notebook = page.locator('[data-dialog="workspace-dialog"]');
+  await id(page, 'workspace-color-button').click();
+  const color = page.locator('[data-dialog="color-dialog"]');
+  await expect(color).toBeVisible();
+  await id(page, 'color-dialog-plus').click();
+  // A notebook is never see-through
+  await expect(id(page, 'color-dialog-alpha')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(color).toHaveCount(0);
+  await expect(notebook).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(notebook).toHaveCount(0);
+  await expect(id(page, 'file-list')).toBeVisible();
 });

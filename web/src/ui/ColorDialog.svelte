@@ -409,7 +409,7 @@
 <Dialog id="color-dialog" {title} size="color" onEscape={onCancel} escapeHandled={() => onEscapeFromDialog()}>
   <div class="cd" onkeydown={onKeyDown}>
     {#if page === 'palette'}
-      <div class="cd-grid" role="grid" aria-label="Colour palette" bind:this={grid}>
+      <div class="cd-grid" role="grid" aria-label="Color palette" bind:this={grid}>
         {#each GNOME_PALETTE as col, ci (col.name)}
           <div class="cd-col" class:first={ci === 0} class:last={ci === GNOME_PALETTE.length - 1} role="row">
             {#each col.shades as hex, si (hex)}
@@ -448,8 +448,8 @@
       </div>
 
       <h3 class="cd-custom-title">Custom</h3>
-      <div class="cd-custom-row" role="group" aria-label="Custom colours" data-testid="color-dialog-custom-row">
-        <button class="cd-plus" type="button" aria-label="Add a custom colour" title="Add a custom colour" data-testid="color-dialog-plus" onclick={() => openEditor()}>
+      <div class="cd-custom-row" role="group" aria-label="Custom colors" data-testid="color-dialog-custom-row">
+        <button class="cd-plus" type="button" aria-label="Add a custom color" title="Add a custom color" data-testid="color-dialog-plus" onclick={() => openEditor()}>
           <Icon name="plus" size={18} />
         </button>
         {#each shownCustom as c, i (i)}
@@ -458,9 +458,9 @@
             class:selected={selectedKey === `custom-${i}`}
             type="button"
             style="--swatch: {cssRgba(c)}; --on-swatch: {onColorText(c)}"
-            aria-label="Custom colour {i + 1}: {colorName(c)}"
+            aria-label="Custom color {i + 1}: {colorName(c)}"
             aria-pressed={selectedKey === `custom-${i}`}
-            title="Custom colour {i + 1}: {colorName(c)}"
+            title="Custom color {i + 1}: {colorName(c)}"
             data-testid="custom-{i}"
             onpointerdown={(e) => onPressStart(e, c)}
             onpointermove={onPressMove}
@@ -511,7 +511,7 @@
             <span class="cd-square-knob" style="left: {hsv.s * 100}%; top: {(1 - hsv.v) * 100}%" aria-hidden="true"></span>
           </div>
           {#if eyeDropper}
-            <button class="cd-dropper" type="button" aria-label="Pick a colour from the screen" title="Pick a colour from the screen" data-testid="color-dialog-dropper" onclick={() => void dropper()}>
+            <button class="cd-dropper" type="button" aria-label="Pick a color from the screen" title="Pick a color from the screen" data-testid="color-dialog-dropper" onclick={() => void dropper()}>
               <Icon name="palette" size={18} />
             </button>
           {/if}
@@ -735,7 +735,9 @@
   .cd-slider-row { display: flex; flex-direction: column; gap: 6px; }
   .cd-slider-label { font-size: 0.82rem; color: var(--text-dim); }
   .cd-alpha-value { color: var(--text); font-variant-numeric: tabular-nums; }
+  /* Room for the knob at both ends */
   .cd-slider {
+    margin: 0 8px;
     position: relative;
     height: 18px;
     border-radius: 9px;
@@ -779,7 +781,7 @@
     .cd-plus, .cd-custom { width: var(--tap, 44px); height: var(--tap, 44px); }
     .cd-custom-row { min-height: var(--tap, 44px); }
     .cd-dropper { width: var(--tap, 44px); }
-    .cd-slider { height: 30px; }
+    .cd-slider { height: 30px; margin: 0 12px; }
     .cd-slider-knob { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
     .cd-back { min-height: var(--tap, 44px); }
     .cd-square { height: 170px; }

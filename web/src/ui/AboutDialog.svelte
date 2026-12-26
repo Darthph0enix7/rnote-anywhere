@@ -34,7 +34,7 @@
       <span class="texts"><span class="title">Report an Issue</span><a class="subtitle about-link" href="https://github.com/flxzt/rnote/issues" target="_blank" rel="noopener noreferrer">github.com/flxzt/rnote/issues</a></span>
     </div>
     <div class="boxed-row">
-      <span class="texts"><span class="title">Licence</span><span class="subtitle">GNU General Public License, version 3 or later</span></span>
+      <span class="texts"><span class="title">License</span><span class="subtitle">GNU General Public License, version 3 or later</span></span>
     </div>
   </div>
   <p class="about-credit">

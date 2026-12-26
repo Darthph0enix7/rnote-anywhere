@@ -41,7 +41,11 @@ async function draw(page: Page): Promise<void> {
 }
 
 const open = async (page: Page, menu: 'app' | 'canvas', item: string) => {
+  // Over the page on narrow windows
+  const close = id(page, 'sidebar-close');
+  if ((await close.count()) > 0) { await close.click(); await expect(id(page, 'sidebar')).toHaveCount(0); }
   await id(page, `${menu}-menu-toggle`).click();
+  if (item.startsWith('menu-export-')) await id(page, 'menu-export').click();
   await id(page, item).click();
 };
 
@@ -324,7 +328,8 @@ test.describe('dialogs', () => {
     await expect(dialog).toBeVisible();
     // The head, the close button and the alert actions.
     await expect(dialog.locator('.dialog-head')).toBeVisible();
-    await expect(dialog.locator('.dialog-close')).toBeVisible();
+    // A short question is answered with its buttons, like on desktop
+    await expect(dialog.locator('.dialog-close')).toHaveCount(0);
     await expect(dialog.locator('.dialog-actions')).toBeVisible();
     // Focus is inside the dialog and Tab stays inside.
     await expect(page.locator('[data-dialog="confirm-dialog"] :focus')).toHaveCount(1);
@@ -338,6 +343,7 @@ test.describe('dialogs', () => {
     await open(page, 'app', 'menu-about');
     const about = page.locator('[data-dialog="about-dialog"]');
     await expect(about).toHaveCSS('border-top-left-radius', '14px');
+    await expect(about.locator('.dialog-close')).toBeVisible();
     const scrim = await page.locator('.dialog-backdrop').evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(scrim).not.toBe('rgba(0, 0, 0, 0)');
     await page.keyboard.press('Escape');
@@ -377,7 +383,7 @@ test.describe('dialogs', () => {
     await expect(about).toContainText('Developed by Felix Zwettler');
     await expect(about).toContainText('Website');
     await expect(about).toContainText('Report an Issue');
-    await expect(about).toContainText('Licence');
+    await expect(about).toContainText('License');
     await expect(about).toContainText('GNU General Public License, version 3 or later');
     await expect(about.locator('.boxed-row')).toHaveCount(4);
     await page.keyboard.press('Escape');
@@ -421,6 +427,8 @@ test.describe('dialogs', () => {
 
     // Narrow window: the preview goes above the options.
     await page.setViewportSize({ width: 640, height: 800 });
+    // An open sidebar lies over the page now
+    if ((await id(page, 'sidebar').count()) > 0) await expect(id(page, 'sidebar-close')).toBeVisible();
     await open(page, 'app', 'menu-export-doc');
     await expect(ex).toBeVisible();
     const p2 = (await ex.locator('[data-testid="export-preview"]').boundingBox())!;
@@ -494,4 +502,11 @@ test.describe('messages', () => {
     await expect(page.locator('[data-testid="toast"]')).toHaveCount(0, { timeout: 2000 });
     expect(problems).toEqual([]);
   });
+});
+
+test('on a phone the app menu opens the tab overview', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page);
+  await open(page, 'app', 'menu-overview');
+  await expect(id(page, 'overview')).toBeVisible();
 });

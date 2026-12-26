@@ -108,7 +108,7 @@
     font-size: 0.9rem;
     animation: toast-in 200ms var(--ease-spring) both;
   }
-  .toast-error { background: var(--toast-error-bg); }
+  .toast-error { background: var(--toast-error-bg); color: #fff; }
   .toast-leaving { animation: toast-out 180ms var(--ease) both; }
   @keyframes toast-out { to { opacity: 0; transform: translateY(10px) scale(0.96); } }
   .toast-text { padding: 6px 0; overflow-wrap: anywhere; }

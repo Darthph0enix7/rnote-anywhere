@@ -548,6 +548,7 @@ test.describe('workspace browser', () => {
     await id(page, 'workspace-name-input').fill('College');
     // The colour now goes through the shared Colour dialog, as on desktop.
     await id(page, 'workspace-color-button').click();
+    await id(page, 'color-dialog-plus').click();
     await id(page, 'color-dialog-input').fill('#e01b24');
     await id(page, 'color-dialog-select').click();
     await id(page, 'workspace-apply').click();
@@ -779,7 +780,7 @@ async function expectDialogFits(page: Page, label: string): Promise<void> {
   const info = await dialog.evaluate((el) => {
     const b = el.getBoundingClientRect();
     const head = el.querySelector('.dialog-head')!.getBoundingClientRect();
-    const close = el.querySelector('.dialog-close')!.getBoundingClientRect();
+    const close = el.querySelector('.dialog-close')?.getBoundingClientRect() ?? null;
     const body = el.querySelector<HTMLElement>('.dialog-body');
     const actions = el.querySelector('.dialog-actions')?.getBoundingClientRect() ?? null;
     const button = el.querySelector<HTMLElement>('.dialog-actions button, .dialog-body button.btn-primary')?.getBoundingClientRect() ?? null;
@@ -792,7 +793,8 @@ async function expectDialogFits(page: Page, label: string): Promise<void> {
     return {
       top: b.top, bottom: b.bottom, left: b.left, right: b.right, vw: innerWidth, vh: innerHeight,
       headOk: inWin(head) && hit(...middle(head)),
-      closeOk: inWin(close) && hit(...middle(close)),
+      // Only short questions have no close button
+      closeOk: close ? inWin(close) && hit(...middle(close)) : el.classList.contains('alert-dialog'),
       actionsOk: actions ? inWin(actions) && hit(...middle(actions)) : true,
       buttonOk: button ? inWin(button) && hit(...middle(button)) : true,
       bodyInside: !body || inWin(body.getBoundingClientRect()),

@@ -93,7 +93,7 @@
       class="nb-swatch"
       type="button"
       aria-label="Color of the notebook: {color}"
-      title="Choose a colour"
+      title="Choose a color"
       data-testid="workspace-color-button"
       onclick={() => (picking = true)}
     >
@@ -167,7 +167,7 @@
 </Dialog>
 
 {#if picking}
-  <ColorDialog title="Notebook Colour" color={hexToColor(color)} alpha={false} onSelect={pickColor} onCancel={() => (picking = false)} />
+  <ColorDialog title="Notebook Color" color={hexToColor(color)} alpha={false} onSelect={pickColor} onCancel={() => (picking = false)} />
 {/if}
 
 <style>

@@ -64,7 +64,7 @@
     });
     setterSlot = null;
     menu = null;
-    toast('The colours are back to the default set.');
+    toast('The colors are back to the default set.');
   }
 
   function slotMenu(index: number): void {
@@ -119,7 +119,7 @@
   }
 </script>
 
-<div class="colorbar floating chrome" role="toolbar" aria-label="Colours" data-testid="colorbar">
+<div class="colorbar floating chrome" role="toolbar" aria-label="Colors" data-testid="colorbar">
   <div class="cb-pads">
     <button
       class="pad pad-stroke"
@@ -157,7 +157,7 @@
         class:setter={setterSlot === index}
         type="button"
         style="--swatch: {cssRgba(c.color)}; --on-swatch: {onColor(c.color)}"
-        aria-label="{c.name} colour"
+        aria-label="{c.name} color"
         aria-pressed={sameColor(active, c.color)}
         aria-haspopup={menu === index ? 'menu' : undefined}
         title={c.name}
@@ -176,10 +176,10 @@
     class="cb-picker"
     class:on={dialog}
     type="button"
-    aria-label="Custom colour: {colorName(active)}"
+    aria-label="Custom color: {colorName(active)}"
     aria-haspopup="dialog"
     aria-expanded={dialog}
-    title="{palette.active === 'stroke' ? 'Stroke' : 'Fill'}: {colorName(active)}. Click for a custom colour."
+    title="{palette.active === 'stroke' ? 'Stroke' : 'Fill'}: {colorName(active)}. Click for a custom color."
     data-testid="color-custom"
     onclick={() => { dialog = true; menu = null; }}
   >
@@ -187,7 +187,7 @@
   </button>
 
   {#if menu !== null}
-    <div class="palette-menu" data-popover data-testid="palette-menu" role="menu" aria-label="Palette colour {menu + 1}">
+    <div class="palette-menu" data-popover data-testid="palette-menu" role="menu" aria-label="Palette color {menu + 1}">
       <button class="menu-row" type="button" role="menuitem" data-testid="palette-menu-reset" onclick={resetPalette}>Reset palette</button>
     </div>
   {/if}

@@ -761,7 +761,7 @@
 {:else if dialog?.kind === 'remove'}
   {@const text = dialog.text}
   {@const kindOf = dialog.kindOf}
-  <Dialog id="remove-workspace-dialog" title={'Remove ' + (current?.name ?? 'Notebook')} onEscape={() => (dialog = null)}>
+  <Dialog id="remove-workspace-dialog" alert title={'Remove ' + (current?.name ?? 'Notebook')} onEscape={() => (dialog = null)}>
     <p data-testid="remove-workspace-text">{text}</p>
     {#snippet actions()}
       <button class="pill" type="button" data-autofocus onclick={() => (dialog = null)}>Cancel</button>
