@@ -165,6 +165,7 @@ test('pages can be added and removed with the fixed layout', async ({ context })
   if (!(await id(page, 'sidebar').isVisible())) await id(page, 'sidebar-toggle').click();
   await id(page, 'sidebar').getByRole('tab', { name: 'Settings' }).click();
   await id(page, 'sidebar').locator('select:has(option[value="fixed_size"])').selectOption('fixed_size');
+  if (await id(page, 'sidebar-close').isVisible()) await id(page, 'sidebar-close').click();
   const height = async () => (await saved(page)).snapshot['document'].height as number;
   const press = async (label: string) => {
     await id(page, 'canvas-menu-toggle').click();

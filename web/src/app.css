@@ -142,11 +142,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 34px;
+  min-height: 34px;
   padding: 6px;
   border: 0;
   border-radius: 9px;
+  transition: background var(--normal) var(--ease), opacity var(--normal) var(--ease);
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -154,7 +155,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .icon-btn:hover:not(:disabled) { background: var(--hover); }
 .icon-btn:active:not(:disabled) { background: var(--pressed); }
-.icon-btn.on { background: var(--accent-soft); color: var(--accent-strong); }
+.icon-btn.on { background: var(--selected); }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
 
 .btn {

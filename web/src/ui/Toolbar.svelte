@@ -50,13 +50,13 @@
         data-testid="tool-{pen.id}"
         onclick={() => pick(pen.id)}
       >
-        <Icon name={pen.icon} size={22} />
+        <Icon name={pen.icon} size={18} />
       </button>
     {/each}
   </div>
   <span class="tb-sep" aria-hidden="true"></span>
   <button
-    class="tool-btn"
+    class="tool-btn step"
     type="button"
     aria-label="Undo"
     title="Undo ({keyHint('Ctrl', 'Z')})"
@@ -64,10 +64,10 @@
     disabled={!canUndo}
     onclick={onUndo}
   >
-    <Icon name="edit-undo" size={22} />
+    <Icon name="edit-undo" size={18} />
   </button>
   <button
-    class="tool-btn"
+    class="tool-btn step"
     type="button"
     aria-label="Redo"
     title="Redo ({keyHint('Ctrl', 'Shift', 'Z')})"
@@ -75,7 +75,7 @@
     disabled={!canRedo}
     onclick={onRedo}
   >
-    <Icon name="edit-redo" size={22} />
+    <Icon name="edit-redo" size={18} />
   </button>
 </div>
 
@@ -83,43 +83,44 @@
   .toolbar {
     position: absolute;
     left: 50%;
-    bottom: 12px;
+    bottom: 9px;
     transform: translateX(-50%);
     z-index: var(--z-floating);
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 5px 8px;
-    border-radius: 18px;
+    gap: 5px;
+    padding: 6px;
+    border-radius: var(--radius-bar);
     background: var(--bar-bg);
     color: var(--text);
-    box-shadow: var(--shadow-1);
-    border: 1px solid var(--border-soft);
-    backdrop-filter: blur(14px);
+    box-shadow: 0 3px 6px rgb(0 0 6 / 25%);
+    border: 1px solid var(--border);
     max-width: calc(100vw - 16px);
   }
-  .pens { display: flex; align-items: center; gap: 2px; }
+  .pens { display: flex; align-items: center; gap: 5px; }
   .tool-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 46px;
-    height: 52px;
-    padding: 4px 4px;
+    min-width: 54px;
+    height: 34px;
+    padding: 4px;
     border: 0;
-    border-radius: 12px;
+    border-radius: 9px;
+    transition: background var(--normal) var(--ease), opacity var(--normal) var(--ease);
     background: transparent;
     color: var(--text);
     cursor: pointer;
   }
   .tool-btn:hover:not(:disabled) { background: var(--hover); }
-  .tool-btn.active { background: var(--accent-soft); color: var(--accent-strong); }
+  .tool-btn.active { background: var(--selected); }
   .tool-btn:disabled { opacity: 0.35; cursor: default; }
-  .tb-sep { width: 1px; height: 30px; background: var(--border); margin: 0 4px; }
-  @media (max-width: 900px) { .tool-btn { min-width: 42px; height: 44px; } }
-  @media (max-width: 390px) { .tool-btn { min-width: 40px; height: 42px; } .toolbar { padding: 4px 5px; gap: 0; } }
+  .tool-btn.step { min-width: 34px; }
+  .tb-sep { width: 1px; align-self: stretch; background: var(--border); }
+  @media (max-width: 560px) { .toolbar, .pens { gap: 2px; } .tool-btn { min-width: 40px; } }
+  @media (max-width: 390px) { .toolbar { padding: 4px; } .toolbar, .pens { gap: 0; } }
   @media (hover: none) and (pointer: coarse) {
-    .tool-btn { min-width: 48px; height: 52px; }
+    .tool-btn { height: 44px; }
     .toolbar { bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
   }
 </style>

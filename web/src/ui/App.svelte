@@ -53,7 +53,7 @@
   let store = $state.raw<WorkspaceStore | null>(null);
   let workspaceNames = $state.raw(new Map<string, string>());
   let dialog = $state.raw<DialogState | null>(null);
-  let menu = $state.raw<{ kind: 'canvas' | 'app' | 'tab' | 'context'; x: number; y: number; id?: number } | null>(null);
+  let menu = $state.raw<{ kind: 'canvas' | 'app' | 'tab' | 'context'; x: number; y: number; id?: number; anchor?: number } | null>(null);
   let overviewOpen = $state(false);
   /** Small pictures of the notes for the overview, taken when it opens. */
   let overviewThumbs = $state.raw(new Map<number, HTMLCanvasElement>());
@@ -489,7 +489,7 @@
       return;
     }
     const { left, right, bottom } = anchor.getBoundingClientRect();
-    menu = { kind, x: Math.max(8, kind === 'tab' ? left - 140 : right - 300), y: bottom + 6, id };
+    menu = { kind, x: left, y: bottom + 8, id, anchor: (left + right) / 2 };
   }
 
   const clipboardEntries = (at?: { x: number; y: number }): MenuEntry[] => [
@@ -526,55 +526,69 @@
     }
     if (menu?.kind === 'canvas') {
       return [
-        { id: 'cm-snap', label: 'Snap Positions', icon: 'grid', hint: keyHint('Ctrl', 'Shift', 'P'), checked: config?.snap_positions, run: toggleSnap },
-        { id: 'cm-touch', label: 'Draw With Touch Input', icon: 'hand', checked: ui.prefs.v.touchDrawing, run: () => setPref('touchDrawing', !ui.prefs.v.touchDrawing) },
-        { id: 'cm-borders', label: 'Respect Borders When Pasting', checked: ui.prefs.v.respectBorders, run: () => setPref('respectBorders', !ui.prefs.v.respectBorders) },
-        { id: 'cm-sounds', label: 'Pen Sounds', checked: config?.pen_sounds, run: () => changeConfig((c) => (c.pen_sounds = !c.pen_sounds)) },
-        { id: 'cm-pinch', label: 'Block Pinch to Zoom', checked: ui.prefs.v.blockPinchZoom, run: () => setPref('blockPinchZoom', !ui.prefs.v.blockPinchZoom) },
-        { id: 'sep-canvas', separator: true },
         { id: 'cm-zoom', zoom: true, value: note?.state?.zoom ?? 1, onOut: () => zoomBy(1 / 1.1), onReset: () => editor?.zoomTo(1), onIn: () => zoomBy(1.1), onFit: () => editor?.zoomToPageWidth() },
         { id: 'cm-pages', pages: true, enabled: fixedSize, onRemove: () => editor?.removePage(), onAdd: () => editor?.addPage(), onResize: () => editor?.resizeToFitContent() },
-        { id: 'cm-origin', label: 'Return to Origin Page', icon: 'up', run: () => editor?.returnToOrigin() },
-        { id: 'cm-clear', label: 'Clear Document', icon: 'trash', danger: true, run: clearDocument },
+        { id: 'sep-canvas-1', separator: true },
+        { id: 'cm-snap', label: 'Snap Positions', hint: keyHint('Ctrl', 'Shift', 'P'), checked: config?.snap_positions ?? false, run: toggleSnap },
+        { id: 'cm-borders', label: 'Respect Borders When Pasting', checked: ui.prefs.v.respectBorders, run: () => setPref('respectBorders', !ui.prefs.v.respectBorders) },
+        { id: 'cm-sounds', label: 'Pen Sounds', checked: config?.pen_sounds ?? false, run: () => changeConfig((c) => (c.pen_sounds = !c.pen_sounds)) },
+        { id: 'cm-touch', label: 'Draw With Touch Input', checked: ui.prefs.v.touchDrawing, run: () => setPref('touchDrawing', !ui.prefs.v.touchDrawing) },
+        { id: 'cm-pinch', label: 'Block Pinch to Zoom', checked: ui.prefs.v.blockPinchZoom, run: () => setPref('blockPinchZoom', !ui.prefs.v.blockPinchZoom) },
+        { id: 'sep-canvas-2', separator: true },
+        { id: 'cm-origin', label: 'Return to Origin Page', run: () => editor?.returnToOrigin() },
+        { id: 'cm-clear', label: 'Clear Document', hint: keyHint('Ctrl', 'L'), run: clearDocument },
       ];
     }
-    const { theme } = ui.prefs.v;
+    const { theme, leftHanded } = ui.prefs.v;
     const developer = ui.developer.v;
-    const developerEntries: MenuEntry[] = developer
-      ? [
-          { id: 'header-developer', header: 'Developer Menu' },
-          { id: 'menu-visual-debug', label: 'Visual Debugging', icon: 'eye', checked: ui.visualDebug.v, hint: keyHint('Ctrl', 'Shift', 'V'), run: toggleVisualDebug },
-          { id: 'menu-export-state', label: 'Export Engine State', icon: 'download', run: () => exportEngineState() },
-          { id: 'menu-export-config', label: 'Export Engine Config', icon: 'download', run: () => exportEngineConfig() },
-          { id: 'sep-developer', separator: true },
-        ]
-      : [];
     return [
-      ...developerEntries,
+      { id: 'menu-layout', layout: true, right: leftHanded, fullscreen: document.fullscreenElement !== null, onSide: (right) => setPref('leftHanded', right), onFullscreen: toggleFullscreen },
+      { id: 'sep-layout', separator: true },
+      {
+        id: 'menu-theme',
+        label: 'Color Scheme',
+        entries: [
+          { id: 'menu-theme-system', label: 'Follow System', checked: theme === 'system', run: () => setTheme('system') },
+          { id: 'menu-theme-light', label: 'Light', checked: theme === 'light', run: () => setTheme('light') },
+          { id: 'menu-theme-dark', label: 'Dark', checked: theme === 'dark', run: () => setTheme('dark') },
+        ],
+      },
+      ...(developer
+        ? [{
+            id: 'menu-developer',
+            label: 'Developer Menu',
+            entries: [
+              { id: 'menu-visual-debug', label: 'Visual Debugging', checked: ui.visualDebug.v, hint: keyHint('Ctrl', 'Shift', 'V'), run: toggleVisualDebug },
+              { id: 'menu-export-state', label: 'Export Engine State', run: () => exportEngineState() },
+              { id: 'menu-export-config', label: 'Export Engine Config', run: () => exportEngineConfig() },
+            ],
+          }]
+        : []),
       { id: 'menu-developer-mode', label: 'Developer Mode', checked: developer, run: toggleDeveloperMode },
-      { id: 'menu-new-window', label: 'New Window', icon: 'window', run: () => void window.open(location.href, '_blank') },
-      { id: 'menu-new', label: 'New Note', icon: 'new', run: () => void notes.add() },
-      { id: 'menu-open', label: 'Open…', icon: 'open', hint: keyHint('Ctrl', 'O'), run: () => void chooseFile() },
-      { id: 'menu-save', label: 'Save', icon: 'save', hint: keyHint('Ctrl', 'S'), run: () => void save() },
-      { id: 'menu-save-as', label: 'Save As…', icon: 'save', hint: keyHint('Ctrl', 'Shift', 'S'), run: saveAs },
-      { id: 'menu-print', label: 'Print…', icon: 'print', hint: keyHint('Ctrl', 'P'), run: () => void print() },
-      { id: 'menu-import', label: 'Import File…', icon: 'upload', run: () => void importFile() },
-      { id: 'header-clipboard', header: 'Clipboard' },
-      ...clipboardEntries(),
-      { id: 'header-export', header: 'Export' },
-      { id: 'menu-export-doc', label: 'Export Document…', icon: 'file', run: () => (dialog = { kind: 'export', which: 'document' }) },
-      { id: 'menu-export-pages', label: 'Export Document Pages…', icon: 'stack', run: () => (dialog = { kind: 'export', which: 'pages' }) },
-      { id: 'menu-export-sel', label: 'Export Selection…', icon: 'selector', disabled: !note?.state?.selected, run: () => (dialog = { kind: 'export', which: 'selection' }) },
+      { id: 'menu-new-window', label: 'New Window', run: () => void window.open(location.href, '_blank') },
+      { id: 'sep-files', separator: true },
+      { id: 'menu-new', label: 'New', run: () => void notes.add() },
+      { id: 'menu-open', label: 'Open', hint: keyHint('Ctrl', 'O'), run: () => void chooseFile() },
+      { id: 'menu-save', label: 'Save', hint: keyHint('Ctrl', 'S'), run: () => void save() },
+      { id: 'menu-save-as', label: 'Save As', hint: keyHint('Ctrl', 'Shift', 'S'), run: saveAs },
+      { id: 'sep-transfer', separator: true },
+      { id: 'menu-print', label: 'Print', hint: keyHint('Ctrl', 'P'), run: () => void print() },
+      { id: 'menu-import', label: 'Import File', run: () => void importFile() },
+      { id: 'menu-clipboard', label: 'Clipboard', entries: clipboardEntries() },
+      {
+        id: 'menu-export',
+        label: 'Export…',
+        entries: [
+          { id: 'menu-export-doc', label: 'Export Document', run: () => (dialog = { kind: 'export', which: 'document' }) },
+          { id: 'menu-export-pages', label: 'Export Document Pages', run: () => (dialog = { kind: 'export', which: 'pages' }) },
+          { id: 'menu-export-sel', label: 'Export Selection', disabled: !note?.state?.selected, run: () => (dialog = { kind: 'export', which: 'selection' }) },
+        ],
+      },
       { id: 'sep-app', separator: true },
-      { id: 'menu-settings', label: 'Settings', icon: 'gear', run: openSettings },
-      { id: 'menu-fullscreen', label: 'Fullscreen', hint: 'F11', run: toggleFullscreen },
-      { id: 'menu-shortcuts', label: 'Keyboard Shortcuts', icon: 'keyboard', hint: keyHint('Ctrl', '?'), run: () => (dialog = { kind: 'shortcuts' }) },
-      { id: 'menu-donate', label: 'Donate 💝', icon: 'heart', run: donate },
-      { id: 'menu-about', label: 'About Rnote', icon: 'info', run: () => (dialog = { kind: 'about' }) },
-      { id: 'header-appearance', header: 'Appearance' },
-      { id: 'menu-theme-system', label: 'Follow the system', checked: theme === 'system', run: () => setTheme('system') },
-      { id: 'menu-theme-light', label: 'Light', icon: 'sun', checked: theme === 'light', run: () => setTheme('light') },
-      { id: 'menu-theme-dark', label: 'Dark', icon: 'moon', checked: theme === 'dark', run: () => setTheme('dark') },
+      { id: 'menu-settings', label: 'Settings', run: openSettings },
+      { id: 'menu-shortcuts', label: 'Keyboard Shortcuts', hint: keyHint('Ctrl', '?'), run: () => (dialog = { kind: 'shortcuts' }) },
+      { id: 'menu-donate', label: 'Donate 💝', run: donate },
+      { id: 'menu-about', label: 'About Rnote', run: () => (dialog = { kind: 'about' }) },
     ];
   }
 
@@ -819,12 +833,30 @@
   ondragleave={(e) => { if (!e.relatedTarget) dropping = false; }}
   ondrop={(e) => void onDrop(e)}
   onpaste={(e) => void onPaste(e)}
-  onresize={() => (ui.narrow.v = innerWidth < 900)}
+  onresize={() => (ui.narrow.v = innerWidth <= 1250)}
   onfocus={scheduleFileCheck}
   onbeforeunload={onBeforeUnload}
 />
 
 <div class={['app', { 'left-handed': ui.prefs.v.leftHanded }]} data-testid="app">
+  {#if ui.prefs.v.sidebar && showBars && !overviewOpen}
+    <Sidebar
+      appMenuOpen={menu?.kind === 'app'}
+      onAppMenu={(anchor) => openMenu('app', anchor)}
+      {store}
+      page={ui.prefs.v.sidebarPage}
+      {config}
+      {fonts}
+      onChangeConfig={setConfig}
+      onOpenNote={(ref) => void openFromNotebook(ref)}
+      onFollowMove={(from, to) => void notes.followMove(from, to)}
+      onForgetEntry={(where) => notes.forget(where)}
+      onNewNote={() => void notes.add()}
+      onClose={() => setPref('sidebar', false)}
+    />
+  {/if}
+
+  <div class="window">
   <Header
     title={note?.title ?? 'Rnote'}
     subtitle={folder}
@@ -917,21 +949,7 @@
         />
       {/if}
     </main>
-
-    {#if ui.prefs.v.sidebar && showBars && !overviewOpen}
-      <Sidebar
-        {store}
-        page={ui.prefs.v.sidebarPage}
-        {config}
-        {fonts}
-        onChangeConfig={setConfig}
-        onOpenNote={(ref) => void openFromNotebook(ref)}
-        onFollowMove={(from, to) => void notes.followMove(from, to)}
-        onForgetEntry={(where) => notes.forget(where)}
-        onNewNote={() => void notes.add()}
-        onClose={() => setPref('sidebar', false)}
-      />
-    {/if}
+  </div>
   </div>
 
   {#if busy}
@@ -948,7 +966,8 @@
       entries={menuEntries()}
       x={menu.x}
       y={menu.y}
-      width={menu.kind === 'tab' ? 200 : 300}
+      width={menu.kind === 'canvas' ? 300 : menu.kind === 'app' ? 264 : 210}
+      anchor={menu.anchor}
       testId={`${menu.kind}-menu`}
       onClose={() => (menu = null)}
     />
@@ -1011,11 +1030,18 @@
 <style>
   .app {
     display: flex;
-    flex-direction: column;
+    position: relative;
     height: 100dvh;
     width: 100vw;
     overflow: hidden;
     background: var(--app-bg);
+  }
+  .app.left-handed { flex-direction: row-reverse; }
+  .window {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
   .workspace {
     flex: 1 1 auto;
