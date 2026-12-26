@@ -5,6 +5,7 @@ mod penevents;
 use super::PenStyle;
 use super::pensconfig::TypewriterConfig;
 use super::{ClipboardContent, PenBehaviour};
+use crate::StrokeStore;
 use crate::engine::{EngineView, EngineViewMut};
 use crate::store::StrokeKey;
 use crate::strokes::textstroke::{TextAttribute, TextStyle};
@@ -76,6 +77,13 @@ pub struct Typewriter {
     state: TypewriterState,
     pos: Option<na::Vector2<f64>>,
     cursor_visible: bool,
+    /// Whether the latest history entry belongs to the typing going on.
+    /// If not, typing must not be merged into it, because it is a different change.
+    typing_recorded: bool,
+    /// The edited text and its position, kept while undoing because undo can remove it.
+    undo_anchor: Option<(StrokeKey, na::Vector2<f64>)>,
+    /// The text that undo removed while it was edited. Redo continues editing it.
+    undone_text: Option<StrokeKey>,
 }
 
 impl Default for Typewriter {
@@ -84,6 +92,9 @@ impl Default for Typewriter {
             state: TypewriterState::Idle,
             pos: None,
             cursor_visible: true,
+            typing_recorded: false,
+            undo_anchor: None,
+            undone_text: None,
         }
     }
 }
@@ -283,9 +294,32 @@ impl PenBehaviour for Typewriter {
                 Some(Stroke::TextStroke(_))
             );
             if !exists || store.trashed(*stroke_key).unwrap_or(false) {
+                let removed = *stroke_key;
                 self.state = TypewriterState::Idle;
+                // Undoing the first word leaves the cursor there, so that typing can go on
+                if let Some((key, pos)) = self.undo_anchor
+                    && key == removed
+                    && !exists
+                {
+                    self.state = TypewriterState::Start(pos);
+                    self.undone_text = Some(key);
+                }
             }
+        } else if let TypewriterState::Start(_) = &self.state
+            && let Some(key) = self.undone_text
+            && let Some(Stroke::TextStroke(textstroke)) = engine_view.store.get_stroke_ref(key)
+        {
+            let len = textstroke.text.len();
+            self.state = TypewriterState::Modifying {
+                modify_state: ModifyState::Idle,
+                stroke_key: key,
+                cursor: GraphemeCursor::new(len, len, true),
+                pen_down: false,
+            };
+            self.undone_text = None;
         }
+        self.undo_anchor = None;
+        self.typing_recorded = false;
 
         match &mut self.state {
             TypewriterState::Idle | TypewriterState::Start(_) => {}
@@ -456,6 +490,21 @@ impl Typewriter {
 
     pub(crate) fn toggle_cursor_visibility(&mut self) {
         self.cursor_visible = !self.cursor_visible;
+    }
+
+    /// Call before undo. Remembers where the edited text is, see `update_state`.
+    pub(crate) fn prepare_undo(&mut self, store: &StrokeStore) {
+        self.undo_anchor = match &self.state {
+            TypewriterState::Modifying { stroke_key, .. } => {
+                match store.get_stroke_ref(*stroke_key) {
+                    Some(Stroke::TextStroke(t)) => {
+                        Some((*stroke_key, t.transform.translation_part()))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
     }
 
     /// Whether typed text ends up in the document.

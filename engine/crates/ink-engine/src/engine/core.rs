@@ -836,6 +836,9 @@ impl Engine {
         if self.pen_is_down() {
             return WidgetFlags::default();
         }
+        if let Pen::Typewriter(typewriter) = self.penholder.current_pen_mut() {
+            typewriter.prepare_undo(&self.store);
+        }
         self.store.undo(now)
             | self.document.resize_autoexpand(&self.store, &self.camera)
             | self

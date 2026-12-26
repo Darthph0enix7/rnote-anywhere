@@ -280,8 +280,70 @@ fn moving_clicking_an_existing_text_and_undo() {
         let now = t.now();
         let _ = t.engine.undo(now);
     }
-    assert!(t.strokes().is_empty() && !t.engine.accepts_text());
-    assert!(!t.key(KeyboardKey::Unicode('x')));
+    assert!(t.strokes().is_empty());
+}
+
+#[test]
+fn a_click_outside_starts_the_next_text() {
+    let mut t = Typist::new();
+    t.click(100.0, 100.0);
+    t.typed("one");
+    t.click(600.0, 500.0);
+    t.typed("two");
+    // Also while something is selected
+    t.with(&[CTRL], KeyboardKey::Unicode('a'));
+    t.click(100.0, 600.0);
+    t.typed("three");
+    let mut texts: Vec<_> = t.strokes().into_iter().map(|s| s.text).collect();
+    texts.sort();
+    assert_eq!(texts, ["one", "three", "two"]);
+    // A click without typing leaves nothing behind
+    t.click(900.0, 100.0);
+    t.click(900.0, 600.0);
+    assert_eq!(t.strokes().len(), 3);
+}
+
+#[test]
+fn typing_goes_on_after_undoing_the_first_word() {
+    let mut t = Typist::new();
+    t.click(200.0, 200.0);
+    t.typed("abc def");
+    let place = t.strokes()[0].bounds().mins;
+    let now = t.now();
+    let _ = t.engine.undo(now);
+    assert_eq!(t.text(), "abc");
+    let _ = t.engine.undo(now);
+    assert!(t.strokes().is_empty() && t.engine.accepts_text());
+    // Redo continues in the same text instead of putting a second one over it
+    let _ = t.engine.redo(now);
+    t.typed("!");
+    assert_eq!(t.text(), "abc!");
+    while t.engine.can_undo() {
+        let _ = t.engine.undo(now);
+    }
+    t.typed("new");
+    assert_eq!(t.text(), "new");
+    assert!((t.strokes()[0].bounds().mins - place).norm() < 1.0);
+}
+
+#[test]
+fn typing_is_not_merged_into_the_change_before_it() {
+    let mut t = Typist::new();
+    t.click(200.0, 200.0);
+    t.typed("text");
+    let b = t.strokes()[0].bounds();
+    let now = t.now();
+    let _ = t.engine.change_pen_style(PenStyle::Brush, now);
+    t.drag((500.0, 500.0), (700.0, 520.0));
+    let count = |t: &Typist| t.engine.take_snapshot().stroke_components.len();
+    assert_eq!(count(&t), 2);
+    let _ = t.engine.change_pen_style(PenStyle::Typewriter, now);
+    t.click(b.maxs[0] - 1.0, b.center()[1]);
+    t.typed("ure");
+    assert_eq!(t.text(), "texture");
+    let _ = t.engine.undo(now);
+    assert_eq!(t.text(), "text");
+    assert_eq!(count(&t), 2, "the drawing is still there");
 }
 
 #[test]
@@ -303,4 +365,20 @@ fn text_is_drawn_and_the_cursor_blinks() {
     assert!(t.engine.pen_overlay().cmds().len() < shown);
     t.typed("x");
     assert_eq!(t.engine.pen_overlay().cmds().len(), shown);
+}
+
+#[test]
+fn typing_after_moving_a_text_is_a_change_of_its_own() {
+    let mut t = Typist::new();
+    t.click(200.0, 200.0);
+    t.typed("text");
+    let b = t.strokes()[0].bounds();
+    let handle = (b.mins[0] - 9.0, b.mins[1] - 9.0);
+    t.drag(handle, (handle.0 + 50.0, handle.1 + 80.0));
+    let moved = t.strokes()[0].bounds().mins;
+    t.typed("ure");
+    let now = t.now();
+    let _ = t.engine.undo(now);
+    assert_eq!(t.text(), "text");
+    assert!((t.strokes()[0].bounds().mins - moved).norm() < 1.0);
 }

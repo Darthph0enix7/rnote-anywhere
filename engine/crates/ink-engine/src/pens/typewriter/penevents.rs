@@ -16,8 +16,8 @@ impl Typewriter {
     pub(super) fn handle_pen_event_down(
         &mut self,
         element: Element,
-        _modifier_keys: HashSet<ModifierKey>,
-        _now: Instant,
+        modifier_keys: HashSet<ModifierKey>,
+        now: Instant,
         engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
         let mut widget_flags = WidgetFlags::default();
@@ -31,6 +31,8 @@ impl Typewriter {
 
         let event_result = match &mut self.state {
             TypewriterState::Idle | TypewriterState::Start { .. } => {
+                self.typing_recorded = false;
+                self.undone_text = None;
                 let mut refresh_state = false;
                 let mut new_state = TypewriterState::Start(
                     engine_view
@@ -165,7 +167,18 @@ impl Typewriter {
                                 }
                             } else {
                                 // If we click outside, reset to idle
+                                let pressed_outside = !*pen_down;
                                 self.state = TypewriterState::Idle;
+                                if pressed_outside {
+                                    // and use the same click for the next text. Upstream needs a second
+                                    // one, and loses what is typed before it.
+                                    return self.handle_pen_event_down(
+                                        element,
+                                        modifier_keys,
+                                        now,
+                                        engine_view,
+                                    );
+                                }
                                 progress = PenProgress::Finished;
                             }
                         }
@@ -265,7 +278,18 @@ impl Typewriter {
                                 }
                             } else {
                                 // If we click outside, reset to idle
+                                let pressed_outside = !*pen_down;
                                 self.state = TypewriterState::Idle;
+                                if pressed_outside {
+                                    // and use the same click for the next text. Upstream needs a second
+                                    // one, and loses what is typed before it.
+                                    return self.handle_pen_event_down(
+                                        element,
+                                        modifier_keys,
+                                        now,
+                                        engine_view,
+                                    );
+                                }
                                 progress = PenProgress::Finished;
                             }
                         }
@@ -405,6 +429,7 @@ impl Typewriter {
                         };
 
                         widget_flags |= engine_view.store.record(now);
+                        self.typing_recorded = false;
                         widget_flags.store_modified = true;
                     }
                     ModifyState::AdjustTextWidth { .. } => {
@@ -423,6 +448,7 @@ impl Typewriter {
                         };
 
                         widget_flags |= engine_view.store.record(now);
+                        self.typing_recorded = false;
                         widget_flags.store_modified = true;
                     }
                 }
@@ -548,6 +574,7 @@ impl Typewriter {
                     };
 
                     widget_flags |= engine_view.store.record(now);
+                    self.typing_recorded = true;
                     widget_flags.store_modified = true;
 
                     EventResult {
@@ -579,7 +606,8 @@ impl Typewriter {
                                     widget_flags |= engine_view
                                         .document
                                         .resize_autoexpand(store, engine_view.camera);
-                                    if keychar_is_whitespace {
+                                    if keychar_is_whitespace || !self.typing_recorded {
+                                        self.typing_recorded = true;
                                         widget_flags |= store.record(now);
                                     } else {
                                         widget_flags |= store.update_latest_history_entry(now);
@@ -1110,6 +1138,7 @@ impl Typewriter {
                 };
 
                 widget_flags |= engine_view.store.record(now);
+                self.typing_recorded = true;
                 widget_flags.resize = true;
                 widget_flags.store_modified = true;
 
@@ -1140,7 +1169,8 @@ impl Typewriter {
 
                             // only record new history entry if the text contains ascii-whitespace,
                             // else only update history
-                            if text.contains(char::is_whitespace) {
+                            if text.contains(char::is_whitespace) || !self.typing_recorded {
+                                self.typing_recorded = true;
                                 widget_flags |= engine_view.store.record(now);
                             } else {
                                 widget_flags |= engine_view.store.update_latest_history_entry(now);
@@ -1177,7 +1207,8 @@ impl Typewriter {
 
                             // only record new history entry if the text contains ascii-whitespace,
                             // else only update history
-                            if text.contains(char::is_whitespace) {
+                            if text.contains(char::is_whitespace) || !self.typing_recorded {
+                                self.typing_recorded = true;
                                 widget_flags |= engine_view.store.record(now);
                             } else {
                                 widget_flags |= engine_view.store.update_latest_history_entry(now);
