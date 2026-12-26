@@ -3,10 +3,12 @@
 // build named by PROBE_E2E_OUTDIR, never web/dist and never port 8231.
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 8235;
+// Several workers can test at the same time with different ports
+const PORT = Number(process.env.PANELS_PORT ?? 8235);
 
 export default defineConfig({
   testDir: '.',
+  outputDir: `../../engine/target/check/panels-results-${PORT}`,
   testMatch: ['panels.spec.ts'],
   timeout: 120_000,
   expect: { timeout: 15_000 },
@@ -26,7 +28,7 @@ export default defineConfig({
     { name: 'portrait-800x1280', use: { ...devices['Desktop Chrome'], viewport: { width: 800, height: 1280 } } },
   ],
   webServer: {
-    command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort --mode e2e-panels --outDir ${process.env.PROBE_E2E_OUTDIR ?? 'dist'}`,
+    command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort --mode e2e-panels-${PORT} --outDir ${process.env.PROBE_E2E_OUTDIR ?? 'dist'}`,
     url: `http://127.0.0.1:${PORT}/probe.html`,
     reuseExistingServer: false,
     timeout: 60_000,
