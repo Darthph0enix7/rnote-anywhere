@@ -21,12 +21,15 @@
     onFollowMove: (from: { workspace: string; segments: string[]; name: string }, to: { workspace: string; segments: string[]; name: string }) => void;
     onForgetEntry: (where: { workspace: string; segments: string[]; name: string }) => void;
     onNewNote: () => void;
+    onCreateNote: (workspace: string, segments: string[]) => Promise<void>;
+    /** The note of the active tab, if it is in a notebook. */
+    openNote: { workspace: string; segments: string[]; name: string } | null;
     onClose: () => void;
     appMenuOpen: boolean;
     onAppMenu: (anchor: HTMLElement) => void;
   }
 
-  let { store, page, config, fonts, onChangeConfig, onOpenNote, onFollowMove, onForgetEntry, onNewNote, onClose, appMenuOpen, onAppMenu }: Props = $props();
+  let { store, page, config, fonts, onChangeConfig, onOpenNote, onFollowMove, onForgetEntry, onNewNote, onCreateNote, openNote, onClose, appMenuOpen, onAppMenu }: Props = $props();
 
   function pick(next: 'workspace' | 'settings'): void {
     setPref('sidebarPage', next);
@@ -78,7 +81,7 @@
   </div>
   <div class="sb-page">
     {#if page === 'workspace'}
-      <WorkspaceBrowser {store} {onOpenNote} {onFollowMove} {onForgetEntry} {onNewNote} />
+      <WorkspaceBrowser {store} {onOpenNote} {onFollowMove} {onForgetEntry} {onNewNote} {onCreateNote} {openNote} />
     {:else}
       <SettingsPanel {config} {fonts} {onChangeConfig} />
     {/if}

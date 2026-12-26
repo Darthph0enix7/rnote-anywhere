@@ -88,11 +88,11 @@
   </div>
 
   <div class="nb-field nb-colour">
-    <span class="field-label">Colour</span>
+    <span class="field-label">Color</span>
     <button
       class="nb-swatch"
       type="button"
-      aria-label="Colour of the notebook: {color}"
+      aria-label="Color of the notebook: {color}"
       title="Choose a colour"
       data-testid="workspace-color-button"
       onclick={() => (picking = true)}

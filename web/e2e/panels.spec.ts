@@ -533,7 +533,8 @@ test.describe('workspace browser', () => {
     await expect(id(page, 'trash-list')).toContainText('The trash is empty');
     await id(page, 'trash-close').click();
     // Search: the toggle in the head opens the field.
-    await id(page, 'workspace-search-toggle').click();
+    await id(page, 'folder-menu-toggle').click();
+    await id(page, 'folder-menu-search').click();
     await id(page, 'workspace-search').fill('lect');
     await expect(id(page, 'search-results')).toContainText('lecture.rnote');
   });

@@ -34,8 +34,10 @@
     onFollowMove: (from: NoteRef, to: NoteRef) => void;
     onForgetEntry: (where: NoteRef) => void;
     onNewNote: () => void;
+    /** Makes a note in this folder and opens it. */
+    onCreateNote: (workspace: string, segments: string[]) => Promise<void>;
   }
-  let { store, openNote = null, onOpenNote, onFollowMove, onForgetEntry, onNewNote }: Props = $props();
+  let { store, openNote = null, onOpenNote, onFollowMove, onForgetEntry, onNewNote, onCreateNote }: Props = $props();
 
   let workspaces = $state<Workspace[]>([]);
   let currentId = $state<string | null>(null);
@@ -51,6 +53,7 @@
   let trash = $state<TrashItem[]>([]);
   let trashBusy = $state(false);
   let dropTarget = $state<string | null>(null);
+  let overList = $state(false);
   let dragFrom = $state<{ segments: string[]; name: string } | null>(null);
   let booted = false;
   const folderAccess = hasFolderAccess();
@@ -272,11 +275,8 @@
   // ---- Entry actions -----------------------------------------------------
   async function createNote(): Promise<void> {
     if (!store || !currentId) return;
-    try {
-      const entry = await store.createNote(currentId, [...segments], {});
-      await loadFolder();
-      onOpenNote({ workspace: currentId, segments: [...segments], name: entry.name });
-    } catch (e) { toastError(e); }
+    await onCreateNote(currentId, [...segments]);
+    await loadFolder();
   }
 
   function startNewFolder(anchor: Anchor): void {
@@ -465,6 +465,7 @@
   /** A drag that ended or was dropped anywhere: no list or row stays highlighted, and the next drop starts clean. */
   function clearDrag(): void {
     dropTarget = null;
+    overList = false;
     dragFrom = null;
   }
   /** The drag left the file list: nothing in it is a target any more. */
@@ -477,10 +478,11 @@
       const r = list.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
     }
-    clearDrag();
+    // The drag goes on and may come back
+    dropTarget = null;
+    overList = false;
   }
   function onDragStart(e: DragEvent, entry: FolderEntry): void {
-    console.log('DRAGSTART', entry.name);
     dropTarget = null;
     dragFrom = { segments: [...segments], name: entry.name };
     e.dataTransfer?.setData('text/x-rnote-entry', entry.name);
@@ -505,10 +507,12 @@
     } catch (e) { toastError(e); }
   }
   function allowDrop(e: DragEvent, name: string | null): void {
-    console.log('ALLOWDROP', name, dragFrom);
     if (!dragFrom) return;
     e.preventDefault();
+    // Otherwise the list behind a folder takes over as the target
+    e.stopPropagation();
     dropTarget = name;
+    overList = true;
   }
 
 </script>
@@ -538,8 +542,6 @@
           {segments}
           canUp={segments.length > 0}
           onUp={() => void up()}
-          {searchOpen}
-          onToggleSearch={toggleSearch}
           onMenu={(anchor) => openMenu({ kind: 'folder', anchor })}
         />
 
@@ -627,7 +629,7 @@
         {:else}
           <div
             class="wb-list"
-            class:droptarget={dropTarget === null && dragFrom !== null}
+            class:droptarget={overList && dropTarget === null && dragFrom !== null}
             role="list"
             aria-label="Files"
             data-testid="file-list"
@@ -677,6 +679,9 @@
 
 <!-- Menus, pop-ups and dialogs live at the end of <body> so they paint above
      the tool bar whichever stacking context the sidebar has. -->
+<!-- The outer element stays here. Svelte removes a component from its first to its last
+     element, and would remove what follows in the sidebar if the last one had moved away. -->
+<div hidden>
 <div class="wb-overlays" use:portal>
 {#if menu?.kind === 'row'}
   {@const rowMenu = menu}
@@ -765,6 +770,7 @@
   </Dialog>
 {/if}
 </div>
+</div>
 
 <style>
   .wb { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
@@ -773,15 +779,15 @@
   .wb-msg { padding: 12px 14px; color: var(--text-dim); font-size: 0.86rem; }
   .wb-error { color: var(--danger); }
   .wb-notice {
-    display: flex; align-items: center; gap: 10px; margin: 0 8px 6px; padding: 8px 10px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 8px 6px; padding: 8px 10px;
     border-radius: var(--radius-control); background: var(--danger-soft);
     color: var(--text); flex: 0 0 auto;
   }
   .notice-ic { display: inline-flex; color: var(--danger); flex: 0 0 auto; }
-  .notice-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+  .notice-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 190px; }
   .notice-title { font-size: 0.82rem; font-weight: 700; }
   .notice-sub { font-size: 0.76rem; color: var(--text-dim); }
-  .wb-notice .pill { flex: 0 0 auto; padding: 4px 10px; }
+  .wb-notice .pill { flex: 0 0 auto; margin-left: auto; padding: 4px 10px; }
   .wb-search { display: flex; align-items: center; gap: 4px; padding: 2px 8px 6px; position: relative; flex: 0 0 auto; }
   .search-ic { position: absolute; left: 16px; color: var(--text-dim); display: inline-flex; pointer-events: none; }
   .search-input { flex: 1; padding-left: 30px; min-width: 0; }

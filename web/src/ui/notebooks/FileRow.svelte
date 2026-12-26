@@ -123,8 +123,8 @@
     transition: background var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
   }
   .file-row:hover { background: var(--hover); }
-  .file-row.open { background: rgb(from var(--accent) r g b / 12%); }
-  .file-row.open:hover { background: rgb(from var(--accent) r g b / 18%); }
+  .file-row.open { background: rgb(from var(--accent) r g b / 30%); }
+  .file-row.open:hover { background: rgb(from var(--accent) r g b / 38%); }
   .file-row.droptarget { background: var(--accent-soft); outline: 1px dashed var(--accent); }
   .row {
     display: flex;
@@ -143,7 +143,7 @@
     cursor: pointer;
   }
   .row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
-  .row-ic { display: inline-flex; color: var(--text-dim); flex: 0 0 auto; }
+  .row-ic { display: inline-flex; color: var(--text); flex: 0 0 auto; }
   .row-name {
     display: flex;
     min-width: 0;

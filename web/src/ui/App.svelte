@@ -854,6 +854,8 @@
       onFollowMove={(from, to) => void notes.followMove(from, to)}
       onForgetEntry={(where) => notes.forget(where)}
       onNewNote={() => void notes.add()}
+      onCreateNote={(workspace, segments) => notes.createIn(workspace, segments)}
+      openNote={note?.ref ?? null}
       onClose={() => setPref('sidebar', false)}
     />
   {/if}

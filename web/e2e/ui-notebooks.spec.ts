@@ -265,7 +265,8 @@ test.describe('workspace page: row and folder menus', () => {
     }
     await page.keyboard.press('Escape');
     // Search from the head toggle.
-    await id(page, 'workspace-search-toggle').click();
+    await id(page, 'folder-menu-toggle').click();
+    await id(page, 'folder-menu-search').click();
     await id(page, 'workspace-search').fill('nothing like this');
     await expect(id(page, 'search-results')).toContainText('Nothing found');
     await id(page, 'workspace-search-close').click();
@@ -509,4 +510,33 @@ test.describe('workspace page: fingers', () => {
     await expect(id(page, 'notebook-row-menu')).toBeVisible();
     await expect(id(page, 'entry-open-note.rnote')).toBeVisible();
   });
+});
+
+test('a new note opens without a message, is highlighted, and is a complete file', async ({ page }) => {
+  const problems = await openWorkspace(page);
+  await openFolderMenu(page);
+  await id(page, 'new-note').click();
+  await expect(id(page, 'entry-row-note.rnote')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByText('could not be opened')).toHaveCount(0);
+  // Opened again after a reload, so what was written is a note
+  await page.reload();
+  await expect(page.locator('[data-active="true"][data-ready="true"]')).toHaveCount(1);
+  await ensureSidebar(page);
+  await id(page, 'sidebar-tab-workspace').click();
+  await id(page, 'entry-note.rnote').click();
+  await expect(id(page, 'entry-row-note.rnote')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByText('could not be opened')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('the sidebar pages can be switched back and forth', async ({ page }) => {
+  await openWorkspace(page);
+  for (let i = 0; i < 2; i += 1) {
+    await id(page, 'sidebar-tab-settings').click();
+    await expect(id(page, 'settings-panel')).toBeVisible();
+    await expect(id(page, 'workspace-browser')).toHaveCount(0);
+    await id(page, 'sidebar-tab-workspace').click();
+    await expect(id(page, 'file-list')).toBeVisible();
+    await expect(id(page, 'settings-panel')).toHaveCount(0);
+  }
 });
