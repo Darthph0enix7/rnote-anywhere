@@ -108,43 +108,44 @@ export class Renderer {
     });
   }
 
-  /** The size of the view in device pixels. The canvases can be larger for a moment. */
+  /** The size of the view in device pixels. */
   private viewWidth = 1;
   private viewHeight = 1;
-
-  /** Whether the canvases are larger than the view. */
-  get oversized(): boolean {
-    return this.page.width !== this.viewWidth || this.page.height !== this.viewHeight;
-  }
+  /** What the last frame showed. */
+  private shown = '';
 
   /**
-   * A new size clears a canvas and costs time. Unless `exact`, the canvases are therefore only
-   * enlarged, and at once to the size of the window, so that the view can change in every frame.
+   * The canvases always have the size of the window, also when the view is smaller. A new size
+   * clears them and costs time, and the view changes in every frame while the sidebar moves.
    */
-  resize(width: number, height: number, dpr: number, exact: boolean): void {
-    const same = dpr === this.dpr;
+  resize(width: number, height: number, dpr: number): void {
     this.dpr = dpr;
     this.viewWidth = Math.max(1, Math.round(width * dpr));
     this.viewHeight = Math.max(1, Math.round(height * dpr));
-    let [w, h] = [this.viewWidth, this.viewHeight];
-    if (!exact && same) {
-      const fits = this.page.width >= w && this.page.height >= h;
-      w = fits ? this.page.width : Math.max(w, this.page.width, Math.round(window.innerWidth * dpr));
-      h = fits ? this.page.height : Math.max(h, this.page.height, Math.round(window.innerHeight * dpr));
-    }
+    const w = Math.max(this.viewWidth, Math.round(window.innerWidth * dpr));
+    const h = Math.max(this.viewHeight, Math.round(window.innerHeight * dpr));
     for (const canvas of [this.page, this.live, this.over, this.overlay, this.ink]) {
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      canvas.style.width = `${w === this.viewWidth ? width : w / dpr}px`;
-      canvas.style.height = `${h === this.viewHeight ? height : h / dpr}px`;
+      canvas.style.width = `${w / dpr}px`;
+      canvas.style.height = `${h / dpr}px`;
     }
-    this.settleZoom();
+    this.tileScale = this.scale();
   }
 
-  /** Draw in this frame instead of the next one. */
-  drawNow(): void {
+  private frameKey(): string {
+    const b = this.bounds;
+    return [...this.origin(), this.scale(), this.page.width, this.page.height, b.x0, b.y0, b.x1, b.y1].join();
+  }
+
+  /** Draw in this frame instead of the next one, if there is anything new to show. */
+  drawResized(): void {
+    const waiting = this.frame !== 0;
+    this.update();
+    const dirty = [...this.tiles.values()].some((tile) => tile.dirty && tile.lastUsed === this.clock);
     cancelAnimationFrame(this.frame);
-    this.drawFrame(performance.now());
+    this.frame = 0;
+    if (waiting || dirty || this.frameKey() !== this.shown) this.drawFrame(performance.now());
   }
 
   /** Draw tiles at the current zoom. While zooming, the old ones are shown scaled instead. */
@@ -362,14 +363,14 @@ export class Renderer {
 
   /** A small picture of what is shown at the moment. */
   thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
-    const { width, height } = this.page;
+    const { viewWidth: width, viewHeight: height } = this;
     const factor = Math.min(1, maxWidth / width, maxHeight / height);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * factor));
     canvas.height = Math.max(1, Math.round(height * factor));
     const ctx = context(canvas);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(this.page, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(this.page, 0, 0, width, height, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
 
@@ -407,6 +408,7 @@ export class Renderer {
     cancelAnimationFrame(this.overlayFrame);
     this.overlayFrame = 0;
     this.clock++;
+    this.shown = this.frameKey();
     const start = performance.now();
     const [ox, oy] = this.origin();
     const scale = this.scale();

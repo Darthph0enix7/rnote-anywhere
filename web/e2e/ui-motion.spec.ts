@@ -68,11 +68,8 @@ test('next to the page, sidebar and page move together without a gap', async ({ 
     const moving = frames.filter((f) => f.stage[0] > 2 && f.stage[0] < 430);
     expect(moving.length, `${step} has steps in between`).toBeGreaterThan(3);
   }
-  // Afterwards the canvas has exactly the size of the view again
-  await expect.poll(() => page.evaluate(() => {
-    const c = document.querySelector<HTMLCanvasElement>('[data-active="true"] canvas')!;
-    return c.width === Math.round(c.parentElement!.clientWidth * devicePixelRatio);
-  })).toBe(true);
+  // The canvas never changed its size, because that would cost a frame
+  expect(await page.evaluate(() => document.querySelector<HTMLCanvasElement>('[data-active="true"] canvas')!.width === Math.round(innerWidth * devicePixelRatio))).toBe(true);
 });
 
 test('over the page, only the sidebar moves', async ({ page }) => {

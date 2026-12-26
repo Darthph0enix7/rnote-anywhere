@@ -100,8 +100,6 @@ const ZOOM_SETTLE_MS = 150;
 /** A recovery copy is written this long after the last change, but at the latest after the second time. */
 const RECOVERY_IDLE_MS = 1500;
 const RECOVERY_MAX_MS = 10000;
-/** The canvases get their exact size when the view kept its size for this long. */
-const TRIM_MS = 250;
 
 export class Editor implements InputTarget, TextTarget {
   private readonly renderer: Renderer;
@@ -130,8 +128,6 @@ export class Editor implements InputTarget, TextTarget {
   private active = true;
   /** The view changed its size while the note was hidden. */
   private sizeStale = false;
-  private sized = false;
-  private trimTimer: ReturnType<typeof setTimeout> | undefined;
 
   static async create(host: HTMLElement): Promise<Editor> {
     // Both before the editor exists, because it accepts strokes from then on. Otherwise the first
@@ -192,7 +188,6 @@ export class Editor implements InputTarget, TextTarget {
     this.disposed = true;
     editors.delete(this);
     clearTimeout(this.zoomTimer);
-    clearTimeout(this.trimTimer);
     clearTimeout(this.recoveryTimer);
     document.removeEventListener('visibilitychange', this.onHidden);
     clearInterval(this.blinkTimer);
@@ -215,36 +210,25 @@ export class Editor implements InputTarget, TextTarget {
     this.active = active;
     this.input.reset();
     this.syncText();
-    if (active && this.sizeStale) this.fit(false);
+    if (active && this.sizeStale) this.fit();
     else if (active) this.renderer.update();
   }
 
   private resize(): void {
     // Hidden notes would make every step of an animation slower
-    if (this.active) this.fit(false);
+    if (this.active) this.fit();
     else this.sizeStale = true;
   }
 
   /** Adapt to the size of the view. Drawn at once, because a resized canvas is black until then. */
-  private fit(exact: boolean): void {
-    clearTimeout(this.trimTimer);
+  private fit(): void {
     this.sizeStale = false;
     const { width, height } = this.host.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     this.engine.set_view_size(width, height, dpr);
-    this.renderer.resize(width, height, dpr, exact || !this.sized);
-    this.sized = true;
-    this.renderer.update();
-    this.renderer.drawNow();
-    if (this.renderer.oversized) this.trimTimer = setTimeout(() => this.trim(), TRIM_MS);
+    this.renderer.resize(width, height, dpr);
+    this.renderer.drawResized();
     this.viewChanged();
-  }
-
-  private trim(): void {
-    if (this.disposed) return;
-    // It would clear the stroke that is being drawn
-    if (this.penIsDown) this.trimTimer = setTimeout(() => this.trim(), TRIM_MS);
-    else this.fit(true);
   }
 
   // State for the user interface
@@ -299,7 +283,7 @@ export class Editor implements InputTarget, TextTarget {
 
   /** A small picture of what the note shows, not larger than the given size in pixels. */
   thumbnail(maxWidth: number, maxHeight: number): HTMLCanvasElement {
-    if (this.sizeStale || (this.renderer.oversized && !this.penIsDown)) this.fit(true);
+    if (this.sizeStale) this.fit();
     return this.renderer.thumbnail(maxWidth, maxHeight);
   }
 
