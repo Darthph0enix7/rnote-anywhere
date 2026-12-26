@@ -132,7 +132,7 @@ export function splitForMiddle(name: string): { head: string; tail: string } {
   const hasExt = dot > 0 && dot < name.length - 1 && dot > name.lastIndexOf('/');
   const stem = hasExt ? name.slice(0, dot) : name;
   const ext = hasExt ? name.slice(dot) : '';
-  const tailMax = Math.max(4, Math.min(18, Math.floor(chars.length / 2)));
+  const tailMax = Math.max(4, Math.min(24, Math.floor(chars.length / 2)));
   const tailStemMax = tailMax - ext.length;
   let tailStem = '';
   if (hasExt) {

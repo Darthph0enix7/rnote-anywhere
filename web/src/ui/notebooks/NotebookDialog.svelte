@@ -407,4 +407,7 @@
     .icon-pop-grid :global(.icon-btn) { min-height: 40px; }
     .headbar-btn { min-height: var(--tap); }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .icon-pop, .ws-book { animation: none; transition: none; }
+  }
 </style>

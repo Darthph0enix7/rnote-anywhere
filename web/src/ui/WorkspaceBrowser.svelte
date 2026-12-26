@@ -20,6 +20,7 @@
   import NotebookDialog from './notebooks/NotebookDialog.svelte';
   import WorkspaceHead from './notebooks/WorkspaceHead.svelte';
   import FileRow from './notebooks/FileRow.svelte';
+  import type { MimeKind } from './notebooks/MimeIcon.svelte';
   import InlineName from './notebooks/InlineName.svelte';
   import { portal } from './notebooks/portal';
   import { isOpenNote } from './notebooks/notebook-model';
@@ -626,6 +627,18 @@
     } catch (e) { toastError(e); }
   }
 
+  // The desktop's file list shows the GIO mimetype icon of each entry
+  // (crates/rnote-ui/src/workspacebrowser/mod.rs: standard::icon): a folder for
+  // folders, the page for notes and PDFs, the coloured picture for images.
+  function mimeFor(entry: FolderEntry): MimeKind {
+    if (entry.kind === 'folder') return 'folder';
+    const n = entry.name.toLowerCase();
+    if (n.endsWith('.rnote')) return 'note';
+    if (n.endsWith('.pdf')) return 'pdf';
+    if (n.endsWith('.svg') || n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image';
+    if (n.endsWith('.txt')) return 'text';
+    return 'other';
+  }
   function iconFor(entry: FolderEntry): IconName {
     if (entry.kind === 'folder') return 'folder';
     const n = entry.name.toLowerCase();
@@ -878,7 +891,7 @@
 {#snippet entryRow(entry: FolderEntry)}
   <FileRow
     {entry}
-    icon={iconFor(entry)}
+    mime={mimeFor(entry)}
     open={isOpen(entry)}
     droptarget={dropTarget === entry.name}
     onActivate={() => void activate(entry)}
