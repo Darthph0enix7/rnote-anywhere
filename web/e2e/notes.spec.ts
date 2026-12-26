@@ -77,7 +77,7 @@ test('closing asks only for notes without a place, and cancelling keeps them', a
   await expect(id(page, 'tab-view')).toHaveCount(2);
   await expect(id(page, 'undo')).toBeDisabled();
 
-  await page.locator('[data-testid^="tab-select-"], [role="tab"]').first().click();
+  await id(page, 'tabbar').getByRole('tab').first().click();
   await expect(id(page, 'undo')).toBeEnabled();
   const close = page.locator('[data-testid^="tab-close-"]').first();
   await close.click();
@@ -157,6 +157,8 @@ test('renaming a note keeps it a note, and the open tab follows', async ({ conte
   await expect(id(page, 'doc-title')).toContainText('After');
   const before = await noteSize(page, 'After.rnote');
   expect(before).toBeGreaterThan(0);
+  if (await id(page, 'sidebar-close').isVisible()) await id(page, 'sidebar-close').click();
+  await expect(page.locator('.shade')).toHaveCount(0);
   await draw(page, 2);
   await expect.poll(() => noteSize(page, 'After.rnote'), { timeout: 15_000 }).toBeGreaterThan(before);
   expect(await noteSize(page, 'Before.rnote')).toBe(0);
