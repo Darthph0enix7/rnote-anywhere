@@ -1135,7 +1135,7 @@ async function makeTabs(page: Page, extra: number): Promise<void> {
 }
 
 test.describe('tab reorder by drag', () => {
-  test('mouse: a drag moves a tab with a visible insertion mark; a click still selects', async ({ page }) => {
+  test('mouse: a drag moves a tab and the others make room; a click still selects', async ({ page }) => {
     const problems = await start(page);
     await makeTabs(page, 2);
     const before = await tabOrder(page);
@@ -1145,8 +1145,8 @@ test.describe('tab reorder by drag', () => {
     await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
     await page.mouse.down();
     await page.mouse.move(first.x + first.width / 2 + 20, first.y + first.height / 2, { steps: 3 });
-    // The insertion mark is drawn while dragging.
-    const mark = id(page, 'tab-drop-mark');
+    // The dragged tab is marked and follows the pointer.
+    const mark = page.locator('.tab.drag-source');
     await expect(mark).toBeVisible();
     const markBox = (await mark.boundingBox())!;
     expect(markBox.width).toBeGreaterThanOrEqual(2);
@@ -1186,9 +1186,9 @@ test.describe('tab reorder by drag', () => {
     await pen('mousePressed', last.x + last.width / 2, 1);
     await pen('mouseMoved', last.x + last.width / 2 - 20, 1);
     await pen('mouseMoved', 20, 1);
-    await expect(id(page, 'tab-drop-mark')).toBeVisible();
+    await expect(page.locator('.tab.drag-source')).toBeVisible();
     await pen('mouseReleased', 20, 0);
-    await expect(id(page, 'tab-drop-mark')).toHaveCount(0);
+    await expect(page.locator('.tab.drag-source')).toHaveCount(0);
     expect(await tabOrder(page)).toEqual([before[2], before[0], before[1]]);
   });
 });
@@ -1224,22 +1224,22 @@ test.describe('touch tab reorder', () => {
     await id(page, 'tabbar').evaluate((el) => { el.scrollLeft = 0; });
     await page.waitForTimeout(150);
     const b = (await page.locator(`[data-testid="${before[0]}"]`).boundingBox())!;
-    // Where the tabs are now; the finger travels to the middle of the third tab.
+    // Where the tabs are now; the finger travels to just before the middle of the third tab.
     const tabsNow = await page.locator('[data-testid="tabbar"] .tab').evaluateAll((els) =>
       els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width }; }),
     );
     const target = tabsNow[2]!;
     await type('touchStart', b.x + b.width / 2, cy);
     await page.waitForTimeout(480);
-    await expect(id(page, 'tab-drop-mark')).toBeVisible();
+    await expect(page.locator('.tab.drag-source')).toBeVisible();
     const steps = 8;
     for (let i = 1; i <= steps; i += 1) {
-      const x = b.x + b.width / 2 + ((target.x + target.w / 2 - (b.x + b.width / 2)) * i) / steps;
+      const x = b.x + b.width / 2 + ((target.x + target.w * 0.4 - (b.x + b.width / 2)) * i) / steps;
       await type('touchMove', x, cy);
       await page.waitForTimeout(16);
     }
     await type('touchEnd', 0, 0);
-    await expect(id(page, 'tab-drop-mark')).toHaveCount(0);
+    await expect(page.locator('.tab.drag-source')).toHaveCount(0);
     // The first tab moved one place to the right.
     expect(await tabOrder(page)).toEqual([before[1], before[0], ...before.slice(2)]);
   });

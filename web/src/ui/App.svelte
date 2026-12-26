@@ -76,7 +76,15 @@
   const note = $derived(notes.active);
   const editor = $derived(note?.editor ?? null);
   const config = $derived(note?.config ?? null);
-  const tool = $derived(note?.state?.tool ?? 'brush');
+  /** The tool of the last note that had one, so that the bars do not change while a new note starts. */
+  let lastTool: PenStyle = 'brush';
+  const tool = $derived.by(() => (lastTool = note?.state?.tool ?? lastTool));
+  const barConfig = $derived(config ?? pens);
+  /** The note that is visible: the active one as soon as it can be drawn. */
+  let shownId = $state(0);
+  $effect.pre(() => {
+    if (note && (note.editor || !notes.list.some((n) => n.id === untrack(() => shownId)))) shownId = note.id;
+  });
   const showBars = $derived(!ui.prefs.v.focusMode);
   const fixedSize = $derived(ui.document.v?.layout === 'fixed_size');
   const folder = $derived.by(() => {
@@ -908,7 +916,7 @@
   <div class="workspace">
     <main class="stage-wrap" data-testid="stage-wrap">
       {#each notes.list as open (open.id)}
-        <EditorView note={open} {notes} config={() => pens} {onReady} />
+        <EditorView note={open} shown={open.id === shownId} {notes} config={() => pens} {onReady} />
       {/each}
 
       {#if showBars && !overviewOpen}
@@ -922,8 +930,8 @@
           onRedo={() => editor?.redo()}
           onToolBlocked={() => (ui.panel.v = 'tool')}
         />
-        {#if ui.panel.v === 'tool' && config}
-          <SettingsBar {config} {tool} {fonts} onChange={setConfig} onTextFormat={formatText} onInsertText={(text) => editor?.insertText(text)} onSelection={selectionAction} />
+        {#if ui.panel.v === 'tool' && barConfig}
+          <SettingsBar config={barConfig} {tool} {fonts} onChange={setConfig} onTextFormat={formatText} onInsertText={(text) => editor?.insertText(text)} onSelection={selectionAction} />
         {/if}
       {/if}
 
@@ -1039,7 +1047,8 @@
     position: relative;
     height: 100dvh;
     width: 100vw;
-    overflow: hidden;
+    /* Can not be scrolled to what is still outside, unlike hidden */
+    overflow: clip;
     background: var(--app-bg);
   }
   .app.left-handed { flex-direction: row-reverse; }

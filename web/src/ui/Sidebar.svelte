@@ -4,8 +4,8 @@
   // Settings tab holds the preferences of the app and the page.
   import type { EngineConfig } from '../editor/config';
   import type { WorkspaceStore } from '../workspace';
-  import { fly, fade } from 'svelte/transition';
-  import { quadOut } from 'svelte/easing';
+  import { fade } from 'svelte/transition';
+  import { duration, SIDEBAR_MS, spring } from './motion';
   import { ui, setPref } from './state.svelte';
   import Icon from './Icon.svelte';
   import WorkspaceBrowser from './WorkspaceBrowser.svelte';
@@ -35,10 +35,17 @@
     setPref('sidebarPage', next);
   }
   const right = $derived(ui.prefs.v.leftHanded);
-  let width = $state(380);
-  /** The page takes its final size at once, and the sidebar slides over it. Resizing it in steps would redraw it each time. */
-  let leaving = $state(false);
-  const slide = () => ({ x: right ? width : -width, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250, easing: quadOut, opacity: 1 });
+  /** Next to the page, the page moves along and gets narrower. Over the page, only the sidebar moves. */
+  function slide(node: HTMLElement) {
+    const width = node.offsetWidth;
+    const over = ui.narrow.v;
+    const side = right ? 'right' : 'left';
+    return {
+      duration: duration(SIDEBAR_MS),
+      easing: spring,
+      css: (_: number, u: number) => (over ? `transform: translateX(${(right ? u : -u) * width}px)` : `margin-${side}: ${-u * width}px`),
+    };
+  }
   /** Notes can be dragged from the list onto the page, also through the dimmed area. */
   let dragging = $state(false);
   let menuButton = $state<HTMLButtonElement | null>(null);
@@ -48,17 +55,14 @@
 
 {#if ui.narrow.v}
   <!-- Over the page there is no room for both, so the rest is dimmed and closes the sidebar -->
-  <div class={['shade', { dragging }]} role="presentation" transition:fade={{ duration: 200 }} onpointerdown={onClose}></div>
+  <div class={['shade', { dragging }]} role="presentation" transition:fade={{ duration: duration(SIDEBAR_MS), easing: spring }} onpointerdown={onClose}></div>
 {/if}
 <!-- On the left, unless the user chose the other side in the app menu -->
 <aside
-  class={['sidebar chrome', { right, over: ui.narrow.v || leaving }]}
+  class={['sidebar chrome', { right, over: ui.narrow.v }]}
   aria-label="Sidebar"
   data-testid="sidebar"
-  bind:clientWidth={width}
-  transition:fly={slide()}
-  onoutrostart={() => (leaving = true)}
-  onintrostart={() => (leaving = false)}
+  transition:slide
 >
   <div class="sb-head">
     <div class="sb-tabs" role="tablist" aria-label="Sidebar pages">
@@ -81,9 +85,9 @@
   </div>
   <div class="sb-page">
     {#if page === 'workspace'}
-      <WorkspaceBrowser {store} {onOpenNote} {onFollowMove} {onForgetEntry} {onNewNote} {onCreateNote} {openNote} />
+      <div class="sb-fill" in:fade={{ duration: duration(150) }}><WorkspaceBrowser {store} {onOpenNote} {onFollowMove} {onForgetEntry} {onNewNote} {onCreateNote} {openNote} /></div>
     {:else}
-      <SettingsPanel {config} {fonts} {onChangeConfig} />
+      <div in:fade={{ duration: duration(150) }}><SettingsPanel {config} {fonts} {onChangeConfig} /></div>
     {/if}
   </div>
 </aside>
@@ -99,6 +103,8 @@
     background: var(--app-bg);
     border-right: 1px solid var(--border-soft);
     z-index: calc(var(--z-header) + 2);
+    /* Its many rows need no new layout while it moves */
+    contain: layout style;
   }
   .sidebar.right { border-right: 0; border-left: 1px solid var(--border-soft); }
   .sidebar.over { position: absolute; top: 0; bottom: 0; left: 0; width: min(var(--sidebar-width), 92vw); box-shadow: var(--shadow-2); }
@@ -128,4 +134,5 @@
   .sb-tab:hover { background: var(--hover); }
   .sb-tab[aria-selected='true'] { background: var(--selected); }
   .sb-page { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .sb-fill { height: 100%; }
 </style>

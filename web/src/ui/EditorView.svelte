@@ -10,13 +10,15 @@
 
   interface Props {
     note: Note;
+    /** Still visible, because the active note can not be drawn yet. */
+    shown: boolean;
     notes: Notes;
     /** Pen settings a new note starts with. */
     config: () => EngineConfig | null;
     onReady: (note: Note, editor: Editor) => void;
   }
 
-  let { note, notes, config, onReady }: Props = $props();
+  let { note, shown, notes, config, onReady }: Props = $props();
   let host: HTMLDivElement;
   let error = $state<string | null>(null);
   /** The editor of this note, for the scrollbars once it exists. */
@@ -73,7 +75,7 @@
 </script>
 
 <div
-  class={['editor-view', { hidden: !note.active }]}
+  class={['editor-view', { hidden: !note.active && !shown }]}
   data-tab={note.id}
   data-ready={note.editor !== null}
   data-active={note.active}
@@ -114,5 +116,6 @@
     padding: 24px;
     text-align: center;
     color: var(--danger);
+    background: var(--app-bg);
   }
 </style>

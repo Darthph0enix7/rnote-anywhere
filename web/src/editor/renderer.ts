@@ -108,15 +108,43 @@ export class Renderer {
     });
   }
 
-  resize(width: number, height: number, dpr: number): void {
+  /** The size of the view in device pixels. The canvases can be larger for a moment. */
+  private viewWidth = 1;
+  private viewHeight = 1;
+
+  /** Whether the canvases are larger than the view. */
+  get oversized(): boolean {
+    return this.page.width !== this.viewWidth || this.page.height !== this.viewHeight;
+  }
+
+  /**
+   * A new size clears a canvas and costs time. Unless `exact`, the canvases are therefore only
+   * enlarged, and at once to the size of the window, so that the view can change in every frame.
+   */
+  resize(width: number, height: number, dpr: number, exact: boolean): void {
+    const same = dpr === this.dpr;
     this.dpr = dpr;
+    this.viewWidth = Math.max(1, Math.round(width * dpr));
+    this.viewHeight = Math.max(1, Math.round(height * dpr));
+    let [w, h] = [this.viewWidth, this.viewHeight];
+    if (!exact && same) {
+      const fits = this.page.width >= w && this.page.height >= h;
+      w = fits ? this.page.width : Math.max(w, this.page.width, Math.round(window.innerWidth * dpr));
+      h = fits ? this.page.height : Math.max(h, this.page.height, Math.round(window.innerHeight * dpr));
+    }
     for (const canvas of [this.page, this.live, this.over, this.overlay, this.ink]) {
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      canvas.style.width = `${w === this.viewWidth ? width : w / dpr}px`;
+      canvas.style.height = `${h === this.viewHeight ? height : h / dpr}px`;
     }
     this.settleZoom();
+  }
+
+  /** Draw in this frame instead of the next one. */
+  drawNow(): void {
+    cancelAnimationFrame(this.frame);
+    this.drawFrame(performance.now());
   }
 
   /** Draw tiles at the current zoom. While zooming, the old ones are shown scaled instead. */
@@ -322,7 +350,7 @@ export class Renderer {
     ];
     const [width, height, margin] = [270, 100, 20];
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const right = this.overlay.width / this.dpr - margin;
+    const right = this.viewWidth / this.dpr - margin;
     ctx.fillStyle = 'rgba(26, 26, 26, 0.8)';
     ctx.fillRect(right - width, margin, width, height);
     ctx.fillStyle = 'rgb(204, 255, 255)';

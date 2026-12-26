@@ -5,7 +5,7 @@
 // menus stay in popovers: the brush styles, the shape builders, the brush and
 // shape configurations, the vertical-space options and the font list.
 // On a phone the bar folds into a slim row that scrolls sideways.
-import { tick } from 'svelte';
+import { tick, untrack } from 'svelte';
 import type { EngineConfig, PressureCurve, ShapeBuilder, BrushStyle } from '../editor/config';
 import { ui, setSlotWidth } from './state.svelte';
 import {
@@ -17,6 +17,7 @@ import {
 import { withConfig, brushOptionsFor, shaperConfig, type ShaperView } from './penconfig';
 import { SHAPE_ICON } from './penicons';
 import EmojiPicker from './EmojiPicker.svelte';
+import { duration, STACK_EASE, STACK_MS } from './motion';
 import Icon from './Icon.svelte';
 import type { TextFormat, SelectionAction } from './textformat';
 
@@ -56,6 +57,46 @@ $effect(() => {
   pop = null;
   editPreset = null;
 });
+
+// ---- Change of the tool -------------------------------------------------
+// The old buttons slide out while the new ones slide in, in the order of the tools
+// (penssidebar.ui). What slides out is a copy, so that every button exists only once.
+const ORDER = ['brush', 'shaper', 'typewriter', 'eraser', 'selector', 'tools'];
+let bar = $state<HTMLDivElement | null>(null);
+let page = $state<HTMLDivElement | null>(null);
+let shownTool = untrack(() => tool);
+
+$effect.pre(() => {
+  const next = tool;
+  if (next === shownTool) return;
+  const forward = ORDER.indexOf(next) > ORDER.indexOf(shownTool);
+  shownTool = next;
+  untrack(() => slidePage(forward));
+});
+
+function slidePage(forward: boolean): void {
+  const time = duration(STACK_MS);
+  if (!bar || !page || time === 0) return;
+  for (const old of bar.querySelectorAll('.sb-ghost')) old.remove();
+  // A quick second change goes on from where the buttons are
+  const from = getComputedStyle(page).transform;
+  for (const running of page.getAnimations()) running.cancel();
+  const ghost = page.cloneNode(true) as HTMLDivElement;
+  const values = page.querySelectorAll('input');
+  ghost.querySelectorAll('input').forEach((input, i) => (input.value = values[i]!.value));
+  for (const el of ghost.querySelectorAll('[data-testid]')) el.removeAttribute('data-testid');
+  ghost.classList.add('sb-ghost');
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  bar.append(ghost);
+  ghost.scrollTo(page.scrollLeft, page.scrollTop);
+  page.scrollTo(0, 0);
+  const width = bar.clientWidth * (forward ? 1 : -1);
+  const timing = { duration: time, easing: STACK_EASE };
+  page.animate([{ transform: `translateX(${width}px)` }, { transform: 'none' }], timing);
+  const leaving = ghost.animate([{ transform: from }, { transform: `translateX(${-width}px)` }], { ...timing, fill: 'forwards' });
+  leaving.onfinish = () => ghost.remove();
+}
 
 /** Escape closes the open popover before the editor or the app sees the key. */
 $effect(() => {
@@ -357,7 +398,8 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
 </script>
 
 <div class="sb-anchor" class:flipped={ui.prefs.v.leftHanded}>
-  <div class="settings-bar floating chrome" role="region" aria-label="{toolTitle} settings" data-testid="settings-bar" data-tool={tool}>
+  <div class="settings-bar floating chrome" role="region" aria-label="{toolTitle} settings" data-testid="settings-bar" data-tool={tool} bind:this={bar}>
+  <div class={['sb-tools', { text: tool === 'typewriter' }]} bind:this={page}>
 
     <!-- Brush: the style button shows the current style, then the configuration gear and the width picker -->
     {#if tool === 'brush'}
@@ -680,6 +722,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
       </div>
     {/if}
   </div>
+  </div>
 
   <!-- Popovers, next to the bar -->
   {#if pop === 'tool' && tool === 'brush'}
@@ -883,25 +926,33 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
   }
   .sb-anchor.flipped { left: auto; right: 9px; }
   .settings-bar {
+    position: relative;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 6px;
     width: 100%;
     /* All tools share one height, so the bar does not jump when changing the tool */
     min-height: min(100%, 532px);
     max-height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
+    overflow: hidden;
     border-radius: var(--radius-bar);
     background: var(--bar-bg);
     color: var(--text);
     box-shadow: 0 3px 6px rgb(0 0 6 / 25%);
     border: 1px solid var(--border);
   }
+  .sb-tools {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 6px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .settings-bar :global(.sb-ghost) { position: absolute; inset: 0; pointer-events: none; }
   .sb-tool {
     display: inline-flex;
     flex: 0 0 auto;
@@ -914,6 +965,7 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     background: transparent;
     color: var(--text);
     cursor: pointer;
+    transition: background var(--normal) var(--ease);
   }
   .sb-tool:hover { background: var(--hover); }
   .sb-tool.on { background: var(--selected); }
@@ -1006,6 +1058,14 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     font: inherit;
     font-size: 0.8rem;
     text-align: center;
+  }
+
+  /* With the many text buttons, the bar keeps the height it has for the other tools */
+  @media (hover: hover) and (min-width: 561px) {
+    .text { gap: 3px; }
+    .text .sb-tool { height: 34px; }
+    .text .sb-group { gap: 0; }
+    .text .sb-sep { margin: 0; }
   }
 
   /* Popovers, next to the anchor */
@@ -1145,16 +1205,13 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
       max-width: none;
     }
     .sb-anchor.flipped { left: 6px; right: 6px; }
-    .settings-bar {
-      min-height: 0;
+    .settings-bar { min-height: 0; max-height: none; }
+    .sb-tools {
       flex-direction: row;
-      align-items: center;
       flex-wrap: nowrap;
       gap: 2px;
       padding: 4px 6px;
-      max-height: none;
-      overflow-x: auto;
-      overflow-y: hidden;
+      overflow: auto hidden;
       overscroll-behavior-x: contain;
       -webkit-overflow-scrolling: touch;
     }

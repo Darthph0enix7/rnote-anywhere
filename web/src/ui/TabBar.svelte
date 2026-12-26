@@ -7,7 +7,9 @@
   // starts the drag, so a quick swipe still scrolls the tab bar. A tap (no
   // movement) selects the tab as before, and the menu entries stay for
   // keyboard users.
+  import { tick, untrack } from 'svelte';
   import type { TabView } from './types';
+  import { duration, TAB_EASE, TAB_MOVE_MS, TAB_MS, tabEase } from './motion';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -32,8 +34,9 @@
   let dragId = $state<number | null>(null);
   /** The index among the tabs where the dragged tab will land (its final index). */
   let dropIndex = $state<number | null>(null);
-  /** Pixels from the left edge of the bar where the insertion mark is drawn. */
-  let markX = $state<number | null>(null);
+  /** How far the dragged tab is from its place. */
+  let dragX = $state(0);
+  let dragWidth = $state(0);
   /** True while a drag is in progress. */
   let dragging = $state(false);
   /** True once the pointer moved far enough to count as a drag, not a tap. */
@@ -58,31 +61,65 @@
     return bar ? Array.from(bar.querySelectorAll<HTMLElement>('.tab')) : [];
   }
 
-  /** The index a pointer at `clientX` over the tab strip wants, counting the dragged tab in its old place. */
+  /** The place a pointer at `clientX` wants among the other tabs, which is also the final index of the dragged one. */
   function indexAt(clientX: number, excludeId: number): number {
-    const remaining = tabElements().filter((el) => Number(el.dataset['tabId']) !== excludeId);
-    let index = 0;
-    for (const el of remaining) {
-      const r = el.getBoundingClientRect();
-      if (clientX > r.left + r.width / 2) index += 1;
-      else break;
-    }
-    // `index` is a place among the other tabs, which is also the final index of the dragged tab.
-    return index;
+    if (!bar) return 0;
+    // Where the tabs belong, because they are moving to make room
+    const x = clientX - bar.getBoundingClientRect().left + bar.scrollLeft;
+    const others = tabElements().filter((el) => Number(el.dataset['tabId']) !== excludeId);
+    const index = others.findIndex((el) => x <= el.offsetLeft + el.offsetWidth / 2);
+    return index < 0 ? others.length : index;
   }
 
-  /** The x where the insertion mark is drawn: the left edge of the tab at `index`, or the right edge of the last. */
-  function markFor(index: number, excludeId: number): number {
-    if (!bar) return 0;
-    const els = tabElements().filter((el) => Number(el.dataset['tabId']) !== excludeId);
-    const barRect = bar.getBoundingClientRect();
-    if (index >= els.length) {
-      const last = els[els.length - 1];
-      if (!last) return 0;
-      return last.getBoundingClientRect().right - barRect.left + bar.scrollLeft + 1;
-    }
-    return els[index]!.getBoundingClientRect().left - barRect.left + bar.scrollLeft - 1;
+  /** The dragged tab follows the pointer, and the others make room for it. */
+  function shift(id: number, index: number): number {
+    if (!dragging || dragId === null || dropIndex === null) return 0;
+    if (id === dragId) return dragX;
+    const from = tabs.findIndex((t) => t.id === dragId);
+    if (index > from && index <= dropIndex) return -dragWidth;
+    if (index < from && index >= dropIndex) return dragWidth;
+    return 0;
   }
+
+  /** Lets the tabs glide from where they are now to their next places. */
+  let settling = false;
+  function settle(): void {
+    const time = duration(TAB_MOVE_MS);
+    if (settling || time === 0) return;
+    settling = true;
+    const before = new Map(tabElements().map((el) => [el, el.getBoundingClientRect().left]));
+    void tick().then(() => {
+      settling = false;
+      for (const [el, left] of before) {
+        if (!el.isConnected) continue;
+        const x = left - el.getBoundingClientRect().left;
+        if (Math.abs(x) >= 1) el.animate([{ transform: `translateX(${x}px)` }, { transform: 'none' }], { duration: time, easing: TAB_EASE });
+      }
+    });
+  }
+
+  let order: number[] = [];
+  $effect.pre(() => {
+    const ids = tabs.map((t) => t.id);
+    untrack(() => {
+      const moved = ids.length === order.length && ids.some((id, i) => id !== order[i]) && order.every((id) => ids.includes(id));
+      order = ids;
+      if (moved) settle();
+    });
+  });
+
+  /** The bar opens when there is a second tab. */
+  const reveal = (_: Element) => ({
+    duration: duration(TAB_MS),
+    easing: tabEase,
+    css: (t: number) => `height: ${t * 40}px; padding-block: ${t * 3}px; opacity: ${t}`,
+  });
+  /** A tab grows out of nothing, and the others make room. */
+  const grow = (_: Element) => ({
+    duration: duration(TAB_MS),
+    easing: tabEase,
+    css: (t: number) => `flex: ${t} 0 ${t * 104}px; min-width: 0; overflow: hidden; opacity: ${t}`,
+  });
 
   function listen(on: boolean): void {
     const fn = on ? window.addEventListener : window.removeEventListener;
@@ -96,9 +133,9 @@
     pending.active = true;
     dragMoved = false;
     dragId = pending.id;
-    const index = indexAt(pending.startX, pending.id);
-    dropIndex = index;
-    markX = markFor(index, pending.id);
+    dropIndex = indexAt(pending.startX, pending.id);
+    dragX = 0;
+    dragWidth = (tabElements().find((el) => Number(el.dataset['tabId']) === dragId)?.offsetWidth ?? 0) + 2;
     dragging = true;
   }
 
@@ -113,9 +150,9 @@
     const to = dropIndex;
     const moved = dragMoved;
     const from = tabs.findIndex((t) => t.id === id);
+    if (moved) settle();
     dragId = null;
     dropIndex = null;
-    markX = null;
     dragging = false;
     dragMoved = false;
     clearPending();
@@ -131,7 +168,6 @@
     clearPending();
     dragId = null;
     dropIndex = null;
-    markX = null;
     dragging = false;
     dragMoved = false;
     suppressClick = false;
@@ -161,9 +197,8 @@
     }
     if (pending.pointerType === 'touch') e.preventDefault();
     dragMoved = true;
-    const index = indexAt(e.clientX, pending.id);
-    dropIndex = index;
-    markX = markFor(index, pending.id);
+    dragX = dx;
+    dropIndex = indexAt(e.clientX, pending.id);
   }
 
   function onPointerUp(e: PointerEvent): void {
@@ -198,9 +233,10 @@
 </script>
 
 {#if tabs.length > 1}
-  <div class="tabbar chrome" class:dragging={dragging} bind:this={bar} role="tablist" aria-label="Open notes" data-testid="tabbar">
-    {#each tabs as tab (tab.id)}
-      <div class="tab" class:active={tab.id === activeId} class:drag-source={dragId === tab.id} role="presentation" data-tab-id={tab.id}>
+  <div class="tabbar chrome" class:dragging={dragging} bind:this={bar} role="tablist" aria-label="Open notes" data-testid="tabbar" transition:reveal>
+    {#each tabs as tab, index (tab.id)}
+      {@const x = shift(tab.id, index)}
+      <div class="tab" class:active={tab.id === activeId} class:drag-source={dragId === tab.id} role="presentation" data-tab-id={tab.id} style:transform={x === 0 ? undefined : `translateX(${x}px)`} transition:grow>
         <button
           class="tab-btn"
           type="button"
@@ -239,9 +275,6 @@
     <button class="tab-add" type="button" aria-label="New tab" title="New tab" data-testid="tab-add" onclick={onNewTab}>
       <Icon name="plus" size={16} />
     </button>
-    {#if dragging && markX !== null}
-      <div class="tab-mark" aria-hidden="true" data-testid="tab-drop-mark" style="left: {markX}px"></div>
-    {/if}
   </div>
 {/if}
 
@@ -255,7 +288,7 @@
     padding: 3px 6px;
     background: var(--header-bg);
     border-bottom: 1px solid var(--border-soft);
-    overflow-x: auto;
+    overflow: auto hidden;
     scrollbar-width: thin;
     flex: 0 0 auto;
   }
@@ -272,7 +305,8 @@
   }
   .tab:hover { background: var(--hover); }
   .tab.active { background: var(--selected); }
-  .tab.drag-source { opacity: 0.45; }
+  .tabbar.dragging .tab { transition: transform var(--tab-move-time) var(--ease); }
+  .tabbar.dragging .tab.drag-source { z-index: 1; background: var(--surface); box-shadow: var(--shadow-1); transition: none; }
   .tabbar.dragging { cursor: grabbing; }
   .tabbar.dragging .tab-btn { cursor: grabbing; }
   .tab-btn {
@@ -323,18 +357,6 @@
     background: transparent;
     color: var(--text-dim);
     cursor: pointer;
-  }
-  /* The insertion mark: a thin accent bar in the gap where the tab would land. */
-  .tab-mark {
-    position: absolute;
-    top: 4px;
-    bottom: 1px;
-    width: 3px;
-    margin-left: -1px;
-    border-radius: 2px;
-    background: var(--accent);
-    pointer-events: none;
-    z-index: 2;
   }
   .tab-add:hover { background: var(--hover); color: var(--text); }
   @media (max-width: 560px) {
