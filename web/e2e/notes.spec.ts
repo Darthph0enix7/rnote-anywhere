@@ -148,12 +148,13 @@ test('renaming a note keeps it a note, and the open tab follows', async ({ conte
   await draw(page);
   await saveInNotebook(page, 'Before');
   if (!(await id(page, 'sidebar').isVisible())) await id(page, 'sidebar-toggle').click();
-  await id(page, 'entry-rename-Before.rnote').dispatchEvent('click');
+  await id(page, 'entry-menu-Before.rnote').click();
+  await id(page, 'entry-rename-Before.rnote').click();
   await expect(id(page, 'rename-input')).toBeFocused();
   // Typed over the selection, as a user would
   await page.keyboard.type('After');
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-dialog="rename-dialog"]')).toHaveCount(0);
+  await expect(id(page, 'rename-input')).toHaveCount(0);
   await expect(id(page, 'doc-title')).toContainText('After');
   const before = await noteSize(page, 'After.rnote');
   expect(before).toBeGreaterThan(0);
