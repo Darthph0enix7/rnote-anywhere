@@ -4,6 +4,9 @@
   import { onMount } from 'svelte';
   import { Editor, type EngineConfig } from '../editor/editor';
   import type { Note, Notes } from './notes.svelte';
+  import { ui } from './state.svelte';
+  import Scrollbars from './settings/Scrollbars.svelte';
+  import { newDocumentConfig } from './settings/presets';
 
   interface Props {
     note: Note;
@@ -16,16 +19,28 @@
   let { note, notes, config, onReady }: Props = $props();
   let host: HTMLDivElement;
   let error = $state<string | null>(null);
+  /** The editor of this note, for the scrollbars once it exists. */
+  let editor = $state<Editor | null>(null);
 
   onMount(() => {
     // The component belongs to one note for its whole life
     const own = note;
     let closed = false;
-    let editor: Editor | null = null;
+    let made: Editor | null = null;
     Editor.create(host).then(
       (created) => {
         if (closed) return created.dispose();
+        made = created;
         editor = created;
+        // A new note starts with the document look and page format that were saved as presets
+        const first = created.documentConfig;
+        const preset = newDocumentConfig(first, ui.prefs.v);
+        if (JSON.stringify(preset) !== JSON.stringify(first)) {
+          created.documentConfig = preset;
+          // Choosing the look of a new note is not a change the user made
+          void created.discardChanges();
+        }
+        created.setSecondButtonMovesPage(ui.prefs.v.secondButtonMovesPage);
         const stored = config();
         if (stored) {
           try {
@@ -45,8 +60,15 @@
     return () => {
       closed = true;
       notes.detach(own);
-      editor?.dispose();
+      made?.dispose();
+      editor = null;
     };
+  });
+
+  // The settings that belong to the drawing area of every note
+  $effect(() => {
+    const moves = ui.prefs.v.secondButtonMovesPage;
+    editor?.setSecondButtonMovesPage(moves);
   });
 </script>
 
@@ -60,6 +82,7 @@
   inert={!note.active}
 >
   <div class="stage" bind:this={host} data-testid="stage" role="application" aria-label="Drawing area"></div>
+  <Scrollbars {editor} visible={ui.prefs.v.showScrollbars} />
   {#if error}
     <div class="stage-error" role="alert">{error}</div>
   {/if}

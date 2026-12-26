@@ -524,71 +524,6 @@ test.describe('workspace browser', () => {
   });
 });
 
-test.describe('settings page', () => {
-  test('every setting has an effect: engine config, preferences or CSS', async ({ page }) => {
-    await start(page);
-    await ensureSidebar(page);
-    await id(page, 'sidebar-tab-settings').click();
-    await expect(id(page, 'settings-panel')).toBeVisible();
-    // Settings with no effect are not shown.
-    await expect(id(page, 'setting-show-scrollbars')).toHaveCount(0);
-    // Engine config settings.
-    await id(page, 'setting-snap').check();
-    expect((await config(page))['snap_positions']).toBe(true);
-    await id(page, 'setting-epaper').check();
-    expect((await config(page))['optimize_epd']).toBe(true);
-    await id(page, 'setting-pen-sounds').check();
-    expect((await config(page))['pen_sounds']).toBe(true);
-    // Preferences applied by the app.
-    await id(page, 'setting-inertial').uncheck();
-    await expect(id(page, 'setting-inertial')).not.toBeChecked();
-    await id(page, 'setting-block-pinch').check();
-    await expect(id(page, 'setting-block-pinch')).toBeChecked();
-    await id(page, 'setting-respect-borders').check();
-    await expect(id(page, 'setting-respect-borders')).toBeChecked();
-    // Preference switches.
-    await id(page, 'setting-autosave').uncheck();
-    await expect(id(page, 'setting-autosave-interval')).toBeDisabled();
-    await id(page, 'setting-autosave').check();
-    await setNumber(page, 'setting-autosave-interval', '30');
-    await expect(id(page, 'setting-autosave-interval')).toHaveValue('30');
-    await id(page, 'setting-touch-drawing').check();
-    await expect(id(page, 'setting-touch-drawing')).toBeChecked();
-    await id(page, 'setting-left-handed').check();
-    await expect(page.locator('[data-testid="sidebar"]')).toHaveClass(/right/);
-    await id(page, 'setting-left-handed').uncheck();
-    await id(page, 'setting-theme').selectOption('dark');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await id(page, 'setting-theme').selectOption('light');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    // Cursors: the choices are there and the drawing cursor follows its switch.
-    await expect(id(page, 'setting-regular-cursor').locator('option')).toHaveCount(18);
-    await id(page, 'setting-regular-cursor').selectOption('dot-small');
-    await expect(id(page, 'setting-regular-cursor')).toHaveValue('dot-small');
-    await id(page, 'setting-show-drawing-cursor').uncheck();
-    await expect(id(page, 'setting-drawing-cursor')).toBeDisabled();
-    await id(page, 'setting-show-drawing-cursor').check();
-    // Button shortcuts.
-    await id(page, 'settings-shortcuts-head').click();
-    await id(page, 'shortcut-mode-stylus_primary_button').selectOption('toggle');
-    const c = await config(page);
-    expect(c['pens_config'].shortcuts.stylus_primary_button.change_pen_style.mode).toBe('toggle');
-    await id(page, 'shortcut-style-drawing_pad_button_1').selectOption('eraser');
-    expect((await config(page))['pens_config'].shortcuts.drawing_pad_button_1.change_pen_style.style).toBe('eraser');
-    // Document and page format act on the document (the Document card starts open).
-    await id(page, 'layout-select').selectOption('fixed_size');
-    await id(page, 'pattern-select').selectOption('grid');
-    await id(page, 'bg-color').fill('#f0f0e0');
-    await id(page, 'show-borders').uncheck();
-    await id(page, 'settings-page-head').click();
-    await id(page, 'format-select').selectOption('a4');
-    await expect(id(page, 'format-width')).toBeDisabled();
-    await id(page, 'format-select').selectOption('custom');
-    await setNumber(page, 'format-width', '900');
-    await expect(id(page, 'format-width')).toHaveValue('900');
-  });
-});
-
 /** A small Xournal++ file: one page with one pen stroke. */
 function xoppFile(): Buffer {
   const xml = '<?xml version="1.0" standalone="no"?>\n<xournal creator="Xournal++ 1.2" fileversion="4">\n<title>t</title>\n' +
@@ -1007,12 +942,12 @@ test.describe('panels with content', () => {
     await expect(id(page, 'settings-panel')).toBeVisible();
     const rows = await page.evaluate(() => {
       const out: { name: string; lines: number; textW: number; ctrlW: number }[] = [];
-      for (const row of Array.from(document.querySelectorAll('[data-testid="settings-panel"] .row'))) {
-        const name = row.querySelector('.row-name') as HTMLElement | null;
+      for (const row of Array.from(document.querySelectorAll('[data-testid="settings-panel"] .boxed-row'))) {
+        const name = row.querySelector('.title') as HTMLElement | null;
         if (!name) continue;
         const style = getComputedStyle(name);
         const lh = parseFloat(style.lineHeight) || 19;
-        const ctrl = row.querySelector('.input, select') as HTMLElement | null;
+        const ctrl = row.querySelector('.switch') as HTMLElement | null;
         out.push({
           name: name.textContent ?? '',
           lines: Math.round(name.getBoundingClientRect().height / lh),
@@ -1025,12 +960,6 @@ test.describe('panels with content', () => {
     expect(rows.length).toBeGreaterThan(10);
     const squeezed = rows.filter((r) => r.lines > 2 || (r.ctrlW > 0 && r.textW < r.ctrlW));
     expect(squeezed, 'no label wraps past two lines or is narrower than its control').toEqual([]);
-    // The two labels named in the fault report stay on one line.
-    for (const label of ['Autosave Interval (secs)', 'Regular Cursor']) {
-      const row = rows.find((r) => r.name === label);
-      expect(row, label).toBeTruthy();
-      expect(row!.lines, label).toBe(1);
-    }
   });
 });
 

@@ -43,6 +43,11 @@ export interface InputOptions {
   blockPinchZoom: boolean;
   /** The page keeps moving for a while after a finger pushed it. */
   inertia: boolean;
+  /**
+   * The second side button of a pen moves the page. When off, it uses its shortcut like desktop:
+   * the shortcut's pen style while the button is held, or permanently, depending on its mode.
+   */
+  secondButtonMovesPage: boolean;
 }
 
 /** A stroke this short before the pan button was pressed is an accident, not ink. */
@@ -85,6 +90,7 @@ export class PointerInput {
     touchDrawing: false,
     blockPinchZoom: false,
     inertia: false,
+    secondButtonMovesPage: true,
     hoverTipIsButton: /Android|Harmony/i.test(globalThis.navigator?.userAgent ?? ''),
   };
   private drawing: {
@@ -112,6 +118,8 @@ export class PointerInput {
   private liftTimer: ReturnType<typeof setTimeout> | undefined;
   /** This pointer may start a stroke with a movement, because its pointerdown was used up. */
   private mayStart: { id: number; button: PenButton } | null = null;
+  /** The second side button of a pen was pressed and has not been released yet. */
+  private secondHeld = false;
   private readonly log: string[] = [];
   /** After panning with the tip on the surface, nothing is drawn until this pointer is lifted. */
   private waitForLift: number | null = null;
@@ -206,6 +214,7 @@ export class PointerInput {
     this.stopGliding();
     this.hoverButton = PenButton.Tip;
     this.waitForLift = null;
+    this.secondHeld = false;
   }
 
   private point(e: MouseEvent): Point {
@@ -240,7 +249,10 @@ export class PointerInput {
     this.waitForLift = null;
     this.mayStart = null;
     // Pen buttons can be set to a middle click, so this is not only for mice
-    if (e.button === 1 || (e.buttons & MIDDLE_BUTTON) !== 0) return this.startPan(e, 'middle');
+    if (e.button === 1 || (e.buttons & MIDDLE_BUTTON) !== 0) {
+      if (this.secondSide(e)) return this.secondSideDown(e);
+      return this.startPan(e, 'middle');
+    }
     if (e.altKey && e.button === 0) return this.startPan(e, e.shiftKey ? 'zoom' : 'alt');
     if (!this.wantsInk(e)) {
       // The tip can touch while this button is held, which is only reported as a movement
@@ -262,6 +274,21 @@ export class PointerInput {
     if (e.pointerType !== 'pen') return PenButton.Tip;
     if ((e.buttons & ERASER_BUTTON) !== 0) return PenButton.EraserEnd;
     return (e.buttons & BARREL_BUTTON) !== 0 ? PenButton.Side : this.hoverButton;
+  }
+
+  /** Whether this event is the second side button of a pen, which then uses its shortcut. */
+  private secondSide(e: PointerEvent): boolean {
+    return e.pointerType === 'pen' && !this.options.secondButtonMovesPage;
+  }
+
+  /**
+   * Pressing the second side button of a pen with the option off. Like the first side button, it
+   * waits for the tip to touch; the engine then runs the button's shortcut and draws with it.
+   */
+  private secondSideDown(e: PointerEvent): void {
+    this.secondHeld = true;
+    if (this.wantsInk(e)) this.startInk(e, PenButton.SecondSide);
+    else this.mayStart = { id: e.pointerId, button: PenButton.SecondSide };
   }
 
   private startInk(e: PointerEvent, button: PenButton): void {
@@ -391,7 +418,16 @@ export class PointerInput {
       }
     }
     const middle = (e.buttons & MIDDLE_BUTTON) !== 0;
-    if (middle && !this.panning) this.startPan(e, 'middle');
+    if (!middle) this.secondHeld = false;
+    if (middle && !this.panning) {
+      if (!this.secondSide(e)) this.startPan(e, 'middle');
+      else if (!this.secondHeld) {
+        this.secondHeld = true;
+        // The second side button appeared as a movement, as buttons often do
+        if (this.touches(e)) this.startInk(e, PenButton.SecondSide);
+        else this.mayStart = { id: e.pointerId, button: PenButton.SecondSide };
+      }
+    }
     if (e.buttons === 0 && e.pointerId === this.waitForLift) this.waitForLift = null;
 
     if (this.panning) {
@@ -457,6 +493,7 @@ export class PointerInput {
     if (e.pointerType === 'pen') {
       this.lastPen = e.timeStamp;
       this.hoverButton = PenButton.Tip;
+      this.secondHeld = false;
     }
     if (this.waitForLift === e.pointerId) this.waitForLift = null;
     if (this.mayStart?.id === e.pointerId) this.mayStart = null;
