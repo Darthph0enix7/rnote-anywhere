@@ -241,10 +241,8 @@ fun WorkspaceBrowserContent(
                                 dragging = null
                                 dropTarget = null
                                 overList = false
-                                // A drag still ends when the list changed under it (a folder was made
-                                // or a row went away while the finger was down): the entry is dropped
-                                // on what is under the finger now, or onto the list itself.
-                                if (from != null) actions.dropEntry(from, on)
+                                // A drag let go outside the list is cancelled, as on the web.
+                                if (from != null && over) actions.dropEntry(from, on)
                             },
                             onDragCancel = {
                                 dragging = null
