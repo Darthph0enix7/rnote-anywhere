@@ -1,9 +1,11 @@
 package com.rnote.android.ui.notebooks
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +20,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,10 +42,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.rnote.android.ui.components.RnoteIconButton
 import com.rnote.android.ui.components.rnoteClickable
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.theme.LocalRnoteColors
@@ -55,9 +52,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import kotlin.math.roundToInt
 
-/** The width of the strip of notebooks at the left edge (47 px, 42 px on a narrow sidebar). */
+/** The width of the strip of notebooks at the left edge (47 px). */
 val StripWidth = 47.dp
-val StripWidthNarrow = 42.dp
 
 /** The height of one book row: 58 px, at least 48 dp touch target. */
 val BookRowHeight = 58.dp
@@ -80,12 +76,11 @@ fun NotebookStrip(
     onRemove: () -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
-    narrow: Boolean = false,
     removeBusy: Boolean = false,
 ) {
     val colors = LocalRnoteColors.current
     val density = LocalDensity.current
-    val width = if (narrow) StripWidthNarrow else StripWidth
+    val width = StripWidth
     val listState = rememberLazyListState()
     val index = workspaces.indexOfFirst { it.id == currentId }.let { if (it < 0) 0 else it }
     val canRemove = workspaces.size > 1 && currentId != null

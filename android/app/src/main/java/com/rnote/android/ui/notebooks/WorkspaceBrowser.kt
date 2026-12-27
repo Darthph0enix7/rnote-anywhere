@@ -1,35 +1,30 @@
 package com.rnote.android.ui.notebooks
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,10 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,11 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.rnote.android.ui.components.RnoteAnchor
 import com.rnote.android.ui.components.RnoteButton
 import com.rnote.android.ui.components.RnoteButtonKind
@@ -67,9 +55,6 @@ import com.rnote.android.ui.components.rnoteClickable
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteDimens
-import com.rnote.android.ui.theme.RnoteType
-import kotlinx.coroutines.CoroutineScope
-import kotlin.math.roundToInt
 
 /**
  * What the Workspace page opens over the window: the folder menu, the row menu, the inline
@@ -104,7 +89,6 @@ fun WorkspaceBrowser(
     engine: NotebooksEngine,
     modifier: Modifier = Modifier,
     overlay: WorkspaceOverlayState = rememberWorkspaceOverlayState(),
-    onOpenWorkspaceFolder: () -> Unit = { engine.actions.addWorkspaceFolder() },
 ) {
     LaunchedEffect(engine) { engine.start() }
     val state = engine.state
@@ -116,7 +100,6 @@ fun WorkspaceBrowser(
         listReady = engine.isListReady(),
         needsPermission = engine.needsPermission(engine.current),
         isOpen = engine::isOpen,
-        onOpenWorkspaceFolder = onOpenWorkspaceFolder,
         overlay = overlay,
         modifier = modifier,
     )
@@ -137,7 +120,6 @@ fun WorkspaceBrowserContent(
     needsPermission: Boolean = current != null && current.kind == NotebooksKind.Folder &&
         (current.permission == NotebooksPermission.Prompt || current.permission == NotebooksPermission.Denied),
     isOpen: (NotebooksEntry) -> Boolean = { isOpenNote(state.openNote, state.workspaceId, state.segments, it.name) },
-    onOpenWorkspaceFolder: () -> Unit = actions::addWorkspaceFolder,
     overlay: WorkspaceOverlayState = rememberWorkspaceOverlayState(),
 ) {
     val colors = LocalRnoteColors.current
@@ -353,7 +335,6 @@ fun WorkspaceOverlays(
                 actions = actions,
                 windowSize = windowSize,
                 onEndpoint = { actions.dismissDialog() },
-                onBack = { actions.dismissDialog() },
                 colorPicker = colorPicker,
             )
         }

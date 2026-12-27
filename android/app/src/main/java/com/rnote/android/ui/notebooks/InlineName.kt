@@ -1,5 +1,8 @@
 package com.rnote.android.ui.notebooks
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.border
@@ -12,10 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -39,14 +40,12 @@ import com.rnote.android.ui.components.RnoteAnchor
 import com.rnote.android.ui.components.RnoteButton
 import com.rnote.android.ui.components.RnoteButtonKind
 import com.rnote.android.ui.components.RnotePopup
-import com.rnote.android.ui.components.RnoteTextField
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteDimens
 import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.rnoteShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 

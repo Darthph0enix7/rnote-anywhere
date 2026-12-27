@@ -1,8 +1,10 @@
 package com.rnote.android.ui.notebooks
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,17 +24,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -51,7 +50,6 @@ import com.rnote.android.ui.components.RnoteAnchor
 import com.rnote.android.ui.components.RnoteButton
 import com.rnote.android.ui.components.RnoteButtonKind
 import com.rnote.android.ui.components.RnoteDialog
-import com.rnote.android.ui.components.RnoteIconButton
 import com.rnote.android.ui.components.RnotePopup
 import com.rnote.android.ui.components.rememberRnoteAnchor
 import com.rnote.android.ui.components.rnoteAnchor
@@ -69,7 +67,6 @@ fun NotebookDialogLayer(
     actions: NotebooksActions,
     windowSize: IntSize,
     onEndpoint: () -> Unit,
-    onBack: () -> Unit,
     colorPicker: (@Composable (color: String, onPick: (String) -> Unit, onCancel: () -> Unit) -> Unit)? = null,
 ) {
     when (dialog) {

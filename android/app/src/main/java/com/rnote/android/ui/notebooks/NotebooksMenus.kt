@@ -1,7 +1,6 @@
 package com.rnote.android.ui.notebooks
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.rnote.android.ui.components.MenuEntry

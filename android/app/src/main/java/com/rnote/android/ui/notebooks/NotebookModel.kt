@@ -20,12 +20,6 @@ fun hexToRgb(hex: String): FloatArray {
 
 private val HEX_COLOR = Regex("^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
 
-/** A colour as `#rrggbb`. */
-fun rgbToHex(r: Float, g: Float, b: Float): String {
-    fun h(v: Float) = (v.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255).toString(16).padStart(2, '0')
-    return "#" + h(r) + h(g) + h(b)
-}
-
 /** Luma as the desktop computes it: 0.2126 r + 0.7152 g + 0.0722 b. */
 fun luma(hex: String): Float {
     val c = hexToRgb(hex)

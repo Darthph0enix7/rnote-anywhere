@@ -1,8 +1,9 @@
 package com.rnote.android.ui.notebooks
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -513,15 +514,6 @@ class NotebooksEngine(
     }
 
     // ---- Entries: menu actions and the inline fields ----------------------------------
-
-    private fun setSearchAndTrash(searchOpen: Boolean? = null, trashOpen: Boolean? = null, clearQuery: Boolean = false) {
-        state = state.copy(
-            searchOpen = searchOpen ?: state.searchOpen,
-            trashOpen = trashOpen ?: state.trashOpen,
-            query = if (clearQuery) "" else state.query,
-            hits = if (clearQuery) emptyList() else state.hits,
-        )
-    }
 
     private fun startNewFolder() {
         state = state.copy(inline = NotebooksInline(entry = null, value = ""))
