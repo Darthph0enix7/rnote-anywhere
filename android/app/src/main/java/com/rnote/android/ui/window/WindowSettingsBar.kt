@@ -1,5 +1,11 @@
 package com.rnote.android.ui.window
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
@@ -103,6 +109,7 @@ internal fun WindowSettingsBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRnoteColors.current
+    val motion = LocalRnoteMotion.current
     val pens = config.pens
     val brush = pens.brush
     val shaper = pens.shaper
@@ -140,6 +147,23 @@ internal fun WindowSettingsBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // The left bar slides left or right by the order of the tools (penssidebar.ui, GtkStack).
+                AnimatedContent(
+                    targetState = tool,
+                    transitionSpec = {
+                        val forward = WindowTools.indexOf(targetState) > WindowTools.indexOf(initialState)
+                        val slide = motion.tween<androidx.compose.ui.unit.IntOffset>(RnoteMotion.STACK_MS, RnoteMotion.StackEase)
+                        val fade = motion.tween<Float>(RnoteMotion.STACK_MS, RnoteMotion.StackEase)
+                        (slideInHorizontally(slide) { w -> if (forward) w else -w } + fadeIn(fade)) togetherWith
+                            (slideOutHorizontally(slide) { w -> if (forward) -w else w } + fadeOut(fade))
+                    },
+                    label = "settingsPage",
+                ) { tool ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                 when (tool) {
                     "brush" -> {
                         BarButton(
@@ -378,6 +402,8 @@ internal fun WindowSettingsBar(
                         },
                     )
                     if (tool == "shaper") BarSeparator()
+                }
+                    }
                 }
             }
             pop?.let { which ->

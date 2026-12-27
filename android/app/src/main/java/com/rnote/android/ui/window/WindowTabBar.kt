@@ -69,6 +69,8 @@ private class TabDrag {
     var dragWidth by mutableStateOf(0f)
     var dragging by mutableStateOf(false)
     var onDrop: ((Long, Int) -> Unit)? = null
+    /** The tabs of the latest composition, so a drag that is already running sees a reorder. */
+    var tabs: List<WindowTab> = emptyList()
     val bounds = mutableStateMapOf<Long, Rect>()
 }
 
@@ -119,6 +121,7 @@ internal fun WindowTabBar(
 
     val drag = remember { TabDrag() }
     drag.onDrop = onMove
+    drag.tabs = tabs
     val scroll = rememberScrollState()
     var suppressClick by remember { mutableStateOf(false) }
 
@@ -171,7 +174,6 @@ internal fun WindowTabBar(
                             dragTab(
                                 id = tab.id,
                                 drag = drag,
-                                tabs = tabs,
                                 suppress = { suppressClick = true },
                                 clearSuppress = { suppressClick = false },
                                 onBegin = { drag.dragWidth = (tabWidth * s.appear.value).toPx() },
@@ -282,7 +284,6 @@ private fun indexAt(tabs: List<WindowTab>, drag: TabDrag, x: Float, exclude: Lon
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
     id: Long,
     drag: TabDrag,
-    tabs: List<WindowTab>,
     suppress: () -> Unit,
     clearSuppress: () -> Unit,
     onBegin: () -> Unit,
@@ -318,15 +319,15 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
                 drag.dragId = id
                 drag.dragging = true
                 onBegin()
-                drag.dropIndex = indexAt(tabs, drag, baseLeft + down.position.x, id)
+                drag.dropIndex = indexAt(drag.tabs, drag, baseLeft + down.position.x, id)
             }
             drag.dragX = dx
-            drag.dropIndex = indexAt(tabs, drag, baseLeft + change.position.x, id)
+            drag.dropIndex = indexAt(drag.tabs, drag, baseLeft + change.position.x, id)
             change.consume()
         }
         val to = drag.dropIndex
         val moved = started
-        val from = tabs.indexOfFirst { it.id == id }
+        val from = drag.tabs.indexOfFirst { it.id == id }
         drag.dragId = null
         drag.dropIndex = null
         drag.dragging = false
