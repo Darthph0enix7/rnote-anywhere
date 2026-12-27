@@ -37,6 +37,7 @@ internal fun PageFormatGroup(
     onRestorePreset: () -> Unit,
     canRestore: Boolean,
     modifier: Modifier = Modifier,
+    hasDoc: Boolean = true,
 ) {
     val colors = LocalRnoteColors.current
     // The format of the note, when it changed from outside (another note, undo, a restore)
@@ -48,6 +49,10 @@ internal fun PageFormatGroup(
     var unitW by remember { mutableStateOf(MeasureUnit.PX) }
     var unitH by remember { mutableStateOf(MeasureUnit.PX) }
     val portrait = isPortrait(widthPx, heightPx)
+    // A typed number in Width, Height or Dpi is taken by Apply and thrown away by Revert
+    val pendingW = remember { PendingCommit() }
+    val pendingH = remember { PendingCommit() }
+    val pendingDpi = remember { PendingCommit() }
 
     fun updatePreset() {
         presetId = detectFormatPreset(widthPx, heightPx, dpi)
@@ -76,11 +81,11 @@ internal fun PageFormatGroup(
         testTag = "page-format-group",
         modifier = modifier,
         actions = {
-            GroupIconButton("save", "Save as Preset", onSavePreset, testTag = "format-save-preset")
-            GroupIconButton("restore", "Restore From Preset", onRestorePreset, enabled = canRestore, testTag = "format-restore-preset")
+            GroupIconButton("save", "Save as Preset", onSavePreset, enabled = hasDoc, testTag = "format-save-preset")
+            GroupIconButton("restore", "Restore From Preset", onRestorePreset, enabled = hasDoc && canRestore, testTag = "format-restore-preset")
         },
     ) {
-        ControlRow("Format", "Choose a format") {
+        ControlRow("Format", "Choose a format", enabled = hasDoc) {
             RnoteDropdown(
                 options = FormatPresets.map { RnoteOption(it.id, it.label) },
                 selected = presetId,
@@ -88,13 +93,14 @@ internal fun PageFormatGroup(
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Format",
+                enabled = hasDoc,
                 modifier = Modifier.width(150.dp).rnoteAnchor(anchor),
                 testTag = "format-select",
                 menuTestTag = "format-select-menu",
             )
         }
         RowLine()
-        ControlRow("Orientation", "Set the format orientation") {
+        ControlRow("Orientation", "Set the format orientation", enabled = hasDoc) {
             RnoteSegmented(
                 options = listOf(SegmentOption("portrait", "Portrait"), SegmentOption("landscape", "Landscape")),
                 selected = if (portrait) setOf("portrait") else setOf("landscape"),
@@ -102,11 +108,12 @@ internal fun PageFormatGroup(
                 modifier = Modifier.width(168.dp),
                 pill = false,
                 activeColor = colors.text.copy(alpha = 0.30f),
+                enabled = hasDoc,
                 testTagPrefix = "orientation",
             )
         }
         RowLine()
-        ControlRow("Width", "Set the format width") {
+        ControlRow("Width", "Set the format width", enabled = hasDoc) {
             UnitEntry(
                 valuePx = widthPx, dpi = dpi, minPx = MIN_FORMAT_SIZE, maxPx = MAX_FORMAT_SIZE,
                 label = "Width", unit = unitW, onUnit = { unitW = it },
@@ -114,13 +121,14 @@ internal fun PageFormatGroup(
                     widthPx = roundPx(it)
                     updatePreset()
                 },
-                enabled = presetId == "custom",
+                enabled = hasDoc && presetId == "custom",
                 testTag = "format-width",
                 windowSize = windowSize,
+                pending = pendingW,
             )
         }
         RowLine()
-        ControlRow("Height", "Set the format height") {
+        ControlRow("Height", "Set the format height", enabled = hasDoc) {
             UnitEntry(
                 valuePx = heightPx, dpi = dpi, minPx = MIN_FORMAT_SIZE, maxPx = MAX_FORMAT_SIZE,
                 label = "Height", unit = unitH, onUnit = { unitH = it },
@@ -128,13 +136,14 @@ internal fun PageFormatGroup(
                     heightPx = roundPx(it)
                     updatePreset()
                 },
-                enabled = presetId == "custom",
+                enabled = hasDoc && presetId == "custom",
                 testTag = "format-height",
                 windowSize = windowSize,
+                pending = pendingH,
             )
         }
         RowLine()
-        ControlRow("Dpi", "Set the Dpi (dots per inch). Defaults to 96.") {
+        ControlRow("Dpi", "Set the Dpi (dots per inch). Defaults to 96.", enabled = hasDoc) {
             SpinRow(
                 value = dpi, min = MIN_DPI, max = MAX_DPI, step = 1.0, digits = 0,
                 label = "Dpi",
@@ -142,7 +151,9 @@ internal fun PageFormatGroup(
                     dpi = it.coerceIn(MIN_DPI, MAX_DPI)
                     updatePreset()
                 },
+                enabled = hasDoc,
                 testTag = "format-dpi",
+                pending = pendingDpi,
             )
         }
         RowLine()
@@ -157,10 +168,16 @@ internal fun PageFormatGroup(
                 dpi = document.dpi
                 // Desktop reverts the format choice to Custom; the size stays that of the note
                 presetId = "custom"
-            }, testTag = "format-revert")
+                pendingW.clear()
+                pendingH.clear()
+                pendingDpi.clear()
+            }, enabled = hasDoc, testTag = "format-revert")
             SettingsPill("Apply", {
+                pendingW.now()
+                pendingH.now()
+                pendingDpi.now()
                 onDocument(DocumentConfigEditor(document.json).withFormatSize(roundPx(widthPx), roundPx(heightPx), dpi))
-            }, suggested = true, testTag = "format-apply")
+            }, enabled = hasDoc, suggested = true, testTag = "format-apply")
         }
     }
 }
@@ -179,9 +196,12 @@ internal fun DocumentGroup(
     onRestorePreset: () -> Unit,
     canRestore: Boolean,
     modifier: Modifier = Modifier,
+    hasDoc: Boolean = true,
 ) {
     val colors = LocalRnoteColors.current
     val pattern = document.pattern
+    var patternUnitW by remember { mutableStateOf(MeasureUnit.PX) }
+    var patternUnitH by remember { mutableStateOf(MeasureUnit.PX) }
     val anchorLayout = rememberRnoteAnchor()
     val anchorPattern = rememberRnoteAnchor()
     val dpi = document.dpi
@@ -190,11 +210,11 @@ internal fun DocumentGroup(
         testTag = "document-group",
         modifier = modifier,
         actions = {
-            GroupIconButton("save", "Save as Preset", onSavePreset, testTag = "doc-save-preset")
-            GroupIconButton("restore", "Restore From Preset", onRestorePreset, enabled = canRestore, testTag = "doc-restore-preset")
+            GroupIconButton("save", "Save as Preset", onSavePreset, enabled = hasDoc, testTag = "doc-save-preset")
+            GroupIconButton("restore", "Restore From Preset", onRestorePreset, enabled = hasDoc && canRestore, testTag = "doc-restore-preset")
         },
     ) {
-        ControlRow("Document Layout", "Set the document layout") {
+        ControlRow("Document Layout", "Set the document layout", enabled = hasDoc) {
             RnoteDropdown(
                 options = LayoutOptions.map { RnoteOption(it.first, it.second) },
                 selected = document.layout,
@@ -202,6 +222,7 @@ internal fun DocumentGroup(
                 anchor = anchorLayout,
                 windowSize = windowSize,
                 label = "Document Layout",
+                enabled = hasDoc,
                 modifier = Modifier.width(170.dp).rnoteAnchor(anchorLayout),
                 testTag = "layout-select",
                 menuTestTag = "layout-select-menu",
@@ -213,29 +234,31 @@ internal fun DocumentGroup(
             subtitle = "Set whether the format borders are shown",
             checked = document.showBorders,
             onCheckedChange = { onDocument(document.withShowBorders(it)) },
+            enabled = hasDoc,
             testTag = "show-borders",
         )
         RowLine()
-        ControlRow("Format Border Color", "Set the format border color", enabled = document.showBorders) {
+        ControlRow("Format Border Color", "Set the format border color", enabled = hasDoc && document.showBorders) {
             ColorSwatchButton(
                 color = document.borderColor,
                 onClick = { onPicking(ColorTarget.BORDER) },
                 contentDescription = "Format Border Color",
-                enabled = document.showBorders,
+                enabled = hasDoc && document.showBorders,
                 testTag = "border-color",
             )
         }
         RowLine()
-        ControlRow("Color", "Set the background color") {
+        ControlRow("Color", "Set the background color", enabled = hasDoc) {
             ColorSwatchButton(
                 color = document.backgroundColor,
                 onClick = { onPicking(ColorTarget.PAGE) },
                 contentDescription = "Background Color",
+                enabled = hasDoc,
                 testTag = "bg-color",
             )
         }
         RowLine()
-        ControlRow("Pattern", "Choose a background pattern") {
+        ControlRow("Pattern", "Choose a background pattern", enabled = hasDoc) {
             RnoteDropdown(
                 options = PatternOptions.map { RnoteOption(it.first, it.second) },
                 selected = pattern,
@@ -243,49 +266,51 @@ internal fun DocumentGroup(
                 anchor = anchorPattern,
                 windowSize = windowSize,
                 label = "Pattern",
+                enabled = hasDoc,
                 modifier = Modifier.width(170.dp).rnoteAnchor(anchorPattern),
                 testTag = "pattern-select",
                 menuTestTag = "pattern-select-menu",
             )
         }
         RowLine()
-        ControlRow("Pattern Color", "Set the background pattern color") {
+        ControlRow("Pattern Color", "Set the background pattern color", enabled = hasDoc) {
             ColorSwatchButton(
                 color = document.patternColor,
                 onClick = { onPicking(ColorTarget.PATTERN) },
                 contentDescription = "Pattern Color",
+                enabled = hasDoc,
                 testTag = "pattern-color",
             )
         }
         RowLine()
-        ControlRow("Pattern Width", "Set the background pattern width", enabled = patternHasWidth(pattern)) {
+        ControlRow("Pattern Width", "Set the background pattern width", enabled = hasDoc && patternHasWidth(pattern)) {
             UnitEntry(
                 valuePx = document.patternSize[0], dpi = dpi, minPx = 1.0, maxPx = 128.0,
-                label = "Pattern Width", unit = MeasureUnit.PX, onUnit = {},
+                label = "Pattern Width", unit = patternUnitW, onUnit = { patternUnitW = it },
                 onChangePx = { onDocument(document.withPatternSize(0, clampPatternSize(it))) },
-                enabled = patternHasWidth(pattern),
+                enabled = hasDoc && patternHasWidth(pattern),
                 testTag = "pattern-size-w",
                 windowSize = windowSize,
             )
         }
         RowLine()
-        ControlRow("Pattern Height", "Set the background pattern height", enabled = patternHasHeight(pattern)) {
+        ControlRow("Pattern Height", "Set the background pattern height", enabled = hasDoc && patternHasHeight(pattern)) {
             UnitEntry(
                 valuePx = document.patternSize[1], dpi = dpi, minPx = 1.0, maxPx = 128.0,
-                label = "Pattern Height", unit = MeasureUnit.PX, onUnit = {},
+                label = "Pattern Height", unit = patternUnitH, onUnit = { patternUnitH = it },
                 onChangePx = { onDocument(document.withPatternSize(1, clampPatternSize(it))) },
-                enabled = patternHasHeight(pattern),
+                enabled = hasDoc && patternHasHeight(pattern),
                 testTag = "pattern-height",
                 windowSize = windowSize,
             )
         }
         RowLine()
-        ControlRow("Pattern Thickness", "Set the thickness of the pattern lines and dots", enabled = patternHasThickness(pattern)) {
+        ControlRow("Pattern Thickness", "Set the thickness of the pattern lines and dots", enabled = hasDoc && patternHasThickness(pattern)) {
             SpinRow(
                 value = document.patternWidth, min = 0.25, max = 4.0, step = 0.25, digits = 2,
                 label = "Pattern Thickness",
                 onChange = { onDocument(document.withPatternWidth(clampPatternWidth(it))) },
-                enabled = patternHasThickness(pattern),
+                enabled = hasDoc && patternHasThickness(pattern),
                 testTag = "pattern-width",
             )
         }
@@ -295,11 +320,12 @@ internal fun DocumentGroup(
             subtitle = "Set whether the document origin indicator is shown",
             checked = document.showOriginIndicator,
             onCheckedChange = { onDocument(document.withShowOriginIndicator(it)) },
+            enabled = hasDoc,
             testTag = "show-origin",
         )
         RowLine()
-        ControlRow("Invert Color Brightness", "Invert the brightness of the background and pattern colors") {
-            SettingsPill("Invert", { onDocument(document.inverted()) }, testTag = "invert-colors")
+        ControlRow("Invert Color Brightness", "Invert the brightness of the background and pattern colors", enabled = hasDoc) {
+            SettingsPill("Invert", { onDocument(document.inverted()) }, enabled = hasDoc, testTag = "invert-colors")
         }
     }
 }

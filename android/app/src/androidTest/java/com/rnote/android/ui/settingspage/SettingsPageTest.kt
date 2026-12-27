@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
@@ -22,6 +25,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -57,7 +63,8 @@ class SettingsPageTest {
         var copied: String? = null
     }
 
-    private fun show(dark: Boolean = false, width: Int = 1280, state: State = State()): State {
+    private fun show(dark: Boolean = false, width: Int = 1280, state: State = State(), withDocument: Boolean = true): State {
+        if (!withDocument) state.document = null
         compose.setContent {
             RnoteTheme(darkTheme = dark) {
                 // The tablet is 2560 x 1600 px at density 2: the window is 1280 x 800 dp
@@ -118,7 +125,7 @@ class SettingsPageTest {
             "shortcut-stylus_secondary_button", "shortcut-mouse_secondary_button", "shortcut-touch_two_finger_long_press",
             "shortcut-keyboard_ctrl_space", "shortcut-drawing_pad_button_0", "shortcut-drawing_pad_button_3",
             "setting-second-button-moves-page", "setting-touch-drawing", "setting-block-pinch", "setting-snap",
-            "setting-pen-sounds", "setting-left-handed", "setting-eraser-end", "setting-low-latency", "setting-hover-pointer",
+            "setting-pen-sounds", "setting-left-handed", "setting-eraser-end", "setting-low-latency",
             "setting-two-finger-tap", "setting-three-finger-tap", "setting-volume-keys", "setting-keep-screen-on",
             "setting-orientation", "setting-theme", "pen-test", "pen-test-copy", "format-save-preset", "doc-save-preset",
         )
@@ -241,6 +248,54 @@ class SettingsPageTest {
         assertTrue(state.engine.pens.shortcuts["stylus_secondary_button"]!!.toString().contains("permanent"))
     }
 
+    /** The text field inside the control with [tag]. */
+    private fun field(tag: String) = compose.onNode(
+        hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),
+        useUnmergedTree = true,
+    )
+
+    @Test
+    fun aTypedNumberIsTakenWithoutDone() {
+        val state = show()
+        scrollTo("setting-autosave-interval")
+        compose.onNodeWithTag("setting-autosave-interval", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        field("setting-autosave-interval").performTextReplacement("77")
+        compose.waitForIdle()
+        // Still typed, not committed
+        assertEquals(120, state.settings.autosaveIntervalSecs)
+        // The plus button acts on the typed number, not on the old value
+        click("setting-autosave-interval-plus")
+        assertEquals(78, state.settings.autosaveIntervalSecs)
+
+        // A typed number followed by a tap on another number field is taken when that field takes focus
+        compose.onNodeWithTag("setting-autosave-interval", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        field("setting-autosave-interval").performTextReplacement("33")
+        compose.waitForIdle()
+        scrollTo("format-dpi")
+        compose.onNodeWithTag("format-dpi", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertEquals(33, state.settings.autosaveIntervalSecs)
+    }
+
+    @Test
+    fun applyUsesATypedDpi() {
+        val state = show()
+        scrollTo("page-format-group")
+        pick("format-select", "format-select-menu-a4")
+        scrollTo("format-dpi")
+        compose.onNodeWithTag("format-dpi", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        field("format-dpi").performTextReplacement("200")
+        compose.waitForIdle()
+        // Apply without Done: the document takes the typed dpi
+        click("format-apply")
+        assertEquals(200.0, DocumentConfigEditor(state.document!!).dpi, 0.0)
+        assertEquals(794.0, DocumentConfigEditor(state.document!!).width, 1.0)
+        assertEquals(1123.0, DocumentConfigEditor(state.document!!).height, 1.0)
+    }
+
     @Test
     fun spinRowAndPresets() {
         val state = show()
@@ -268,6 +323,28 @@ class SettingsPageTest {
         click("format-revert")
         click("format-apply")
         assertEquals("portrait", DocumentConfigEditor(state.document!!).orientation)
+    }
+
+    @Test
+    fun withoutANoteTheFormatAndDocumentGroupsAreDisabled() {
+        val state = show(withDocument = false)
+        for (tag in listOf("format-select", "format-apply", "format-revert", "format-save-preset", "format-restore-preset", "orientation-portrait", "orientation-landscape", "layout-select", "show-borders", "pattern-select", "pattern-color", "show-origin", "invert-colors", "bg-color", "doc-save-preset", "doc-restore-preset")) {
+            scrollTo(tag)
+            val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            var disabled = false
+            var n: androidx.compose.ui.semantics.SemanticsNode? = node
+            while (n != null) {
+                if (n.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)) disabled = true
+                n = n.parent
+            }
+            assertTrue("$tag must be disabled for accessibility without a note", disabled)
+        }
+        // Touching them changes nothing: they are really off, not just pale
+        for (tag in listOf("format-apply", "format-revert", "invert-colors", "show-borders", "pattern-select")) {
+            compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().performTouchInput { click() }
+            compose.waitForIdle()
+        }
+        assertEquals(null, state.document)
     }
 
     @Test

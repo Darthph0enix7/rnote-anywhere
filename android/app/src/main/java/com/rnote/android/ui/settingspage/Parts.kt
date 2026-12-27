@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -63,6 +66,32 @@ import kotlin.math.abs
  * SpinRow, UnitEntry, the colour swatch of EditDocument and the cursor picker.
  */
 
+/**
+ * Lets a button act on a typed number that was not confirmed with Done yet, and lets Revert
+ * put the field back to the value it shows. A row registers its field here on each composition.
+ */
+internal class PendingCommit {
+    private var text: (() -> String)? = null
+    private var commit: ((String) -> Unit)? = null
+    private var reset: (() -> Unit)? = null
+
+    fun register(text: () -> String, commit: (String) -> Unit, reset: () -> Unit) {
+        this.text = text
+        this.commit = commit
+        this.reset = reset
+    }
+
+    /** Takes a number that was typed but not confirmed. */
+    fun now() {
+        commit?.invoke(text?.invoke() ?: return)
+    }
+
+    /** Puts the field back to the value it shows, throwing away a number that was typed. */
+    fun clear() {
+        reset?.invoke()
+    }
+}
+
 /** A number with minus and plus buttons, after SpinRow.svelte: value, minus, plus. */
 @Composable
 internal fun SpinRow(
@@ -76,6 +105,7 @@ internal fun SpinRow(
     digits: Int = 0,
     enabled: Boolean = true,
     testTag: String? = null,
+    pending: PendingCommit? = null,
 ) {
     val colors = LocalRnoteColors.current
     val focusManager = LocalFocusManager.current
@@ -96,9 +126,17 @@ internal fun SpinRow(
         if (!sameNumber(v, value)) onChange(v)
     }
     fun bump(delta: Double) {
-        val v = rounded((value + delta).coerceIn(min, max))
+        // A number that was typed and not confirmed yet is the one the step goes from
+        val typed = parseNumber(text)?.let { rounded(it.coerceIn(min, max)) }
+        val from = typed ?: value
+        val v = rounded((from + delta).coerceIn(min, max))
         if (!sameNumber(v, value)) onChange(v)
     }
+    val latestText by rememberUpdatedState(text)
+    val latestCommit by rememberUpdatedState<(String) -> Unit> { commit(it) }
+    // A typed number is taken when the field loses focus or the row goes away, not only with Done
+    DisposableEffect(Unit) { onDispose { latestCommit(latestText) } }
+    pending?.register({ latestText }, { latestCommit(it) }, { text = shown })
     Row(
         modifier = modifier.alpha(if (enabled) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically,
@@ -111,6 +149,7 @@ internal fun SpinRow(
                 commit(text)
                 focusManager.clearFocus()
             },
+            onFocusChange = { focused -> if (!focused) commit(text) },
             contentDescription = label,
             enabled = enabled,
             testTag = testTag,
@@ -141,6 +180,7 @@ private fun NumberField(
     value: String,
     onValueChange: (String) -> Unit,
     onDone: () -> Unit,
+    onFocusChange: (Boolean) -> Unit,
     contentDescription: String,
     enabled: Boolean,
     testTag: String?,
@@ -148,6 +188,7 @@ private fun NumberField(
     val colors = LocalRnoteColors.current
     Box(
         modifier = Modifier
+            .onFocusChanged { onFocusChange(it.hasFocus) }
             .widthIn(min = 56.dp)
             .heightIn(min = RnoteDimens.tap)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
@@ -263,6 +304,7 @@ internal fun UnitEntry(
     enabled: Boolean = true,
     testTag: String? = null,
     windowSize: androidx.compose.ui.unit.IntSize = androidx.compose.ui.unit.IntSize.Zero,
+    pending: PendingCommit? = null,
 ) {
     val colors = LocalRnoteColors.current
     val focusManager = LocalFocusManager.current
@@ -282,10 +324,17 @@ internal fun UnitEntry(
         if (!sameNumber(px, valuePx)) onChangePx(px)
     }
     fun bump(sign: Double) {
-        val current = MeasureUnit.convert(valuePx, MeasureUnit.PX, dpi, unit, dpi)
+        // A number that was typed and not confirmed yet is the one the step goes from
+        val typed = parseNumber(text)?.let { toPx(it).coerceIn(minPx, maxPx) }
+        val current = typed?.let { MeasureUnit.convert(it, MeasureUnit.PX, dpi, unit, dpi) }
+            ?: MeasureUnit.convert(valuePx, MeasureUnit.PX, dpi, unit, dpi)
         val px = toPx(current + sign * unit.step).coerceIn(minPx, maxPx)
         if (!sameNumber(px, valuePx)) onChangePx(px)
     }
+    val latestText by rememberUpdatedState(text)
+    val latestCommit by rememberUpdatedState<(String) -> Unit> { commit(it) }
+    DisposableEffect(Unit) { onDispose { latestCommit(latestText) } }
+    pending?.register({ latestText }, { latestCommit(it) }, { text = shown })
     val anchor = rememberRnoteAnchor()
     val atMin = valuePx <= minPx + 1e-9
     val atMax = valuePx >= maxPx - 1e-9
@@ -301,6 +350,7 @@ internal fun UnitEntry(
                 commit(text)
                 focusManager.clearFocus()
             },
+            onFocusChange = { focused -> if (!focused) commit(text) },
             contentDescription = "$label (${unit.label.lowercase()})",
             enabled = enabled,
             testTag = testTag,

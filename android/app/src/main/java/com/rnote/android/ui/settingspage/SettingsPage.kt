@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
@@ -185,27 +184,25 @@ fun SettingsPage(
                 verticalArrangement = Arrangement.spacedBy(32.dp),
             ) {
                 GeneralGroup(settings, onSettings, engine, onEngine, doc != null)
-                Box(modifier = Modifier.alpha(if (doc != null) 1f else 0.5f)) {
-                    PageFormatGroup(
-                        document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
-                        windowSize = windowSize,
-                        onDocument = { onDocument(it.json) },
-                        onSavePreset = { doc?.let { d -> onSettings { it.copy(pageFormat = d.pageFormat()) } } },
-                        onRestorePreset = { settings.pageFormat?.let { f -> doc?.let { onDocument(it.withPageFormat(f).json) } } },
-                        canRestore = isPageFormat(settings.pageFormat),
-                    )
-                }
-                Box(modifier = Modifier.alpha(if (doc != null) 1f else 0.5f)) {
-                    DocumentGroup(
-                        document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
-                        windowSize = windowSize,
-                        onDocument = { onDocument(it.json) },
-                        onPicking = { target -> onPickColor(target, doc?.colorOf(target) ?: DocumentConfigEditor(defaultDocumentConfig()).colorOf(target)) },
-                        onSavePreset = { doc?.let { d -> onSettings { s -> s.copy(documentLook = d.look()) } } },
-                        onRestorePreset = { settings.documentLook?.let { look -> doc?.let { onDocument(it.withLook(look).json) } } },
-                        canRestore = isDocumentLook(settings.documentLook),
-                    )
-                }
+                PageFormatGroup(
+                    document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
+                    windowSize = windowSize,
+                    onDocument = { onDocument(it.json) },
+                    onSavePreset = { doc?.let { d -> onSettings { it.copy(pageFormat = d.pageFormat()) } } },
+                    onRestorePreset = { settings.pageFormat?.let { f -> doc?.let { onDocument(it.withPageFormat(f).json) } } },
+                    canRestore = isPageFormat(settings.pageFormat),
+                    hasDoc = doc != null,
+                )
+                DocumentGroup(
+                    document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
+                    windowSize = windowSize,
+                    onDocument = { onDocument(it.json) },
+                    onPicking = { target -> onPickColor(target, doc?.colorOf(target) ?: DocumentConfigEditor(defaultDocumentConfig()).colorOf(target)) },
+                    onSavePreset = { doc?.let { d -> onSettings { it.copy(documentLook = d.look()) } } },
+                    onRestorePreset = { settings.documentLook?.let { look -> doc?.let { onDocument(it.withLook(look).json) } } },
+                    canRestore = isDocumentLook(settings.documentLook),
+                    hasDoc = doc != null,
+                )
                 ButtonShortcutsGroup(settings, onSettings, engine, onEngine, windowSize)
                 TouchGroup(settings, onSettings, engine, onEngine, windowSize)
                 PenGroup(settings, onSettings, windowSize)

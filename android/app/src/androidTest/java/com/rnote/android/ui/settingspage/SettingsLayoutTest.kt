@@ -51,7 +51,7 @@ class SettingsLayoutTest {
     private val clickableTags = listOf(
         "setting-autosave", "setting-epaper", "setting-inertial", "setting-snap", "setting-pen-sounds", "setting-left-handed",
         "setting-touch-drawing", "setting-block-pinch", "setting-respect-borders", "setting-show-drawing-cursor",
-        "setting-eraser-end", "setting-low-latency", "setting-hover-pointer", "setting-two-finger-tap", "setting-three-finger-tap",
+        "setting-eraser-end", "setting-low-latency", "setting-two-finger-tap", "setting-three-finger-tap",
         "setting-volume-keys", "setting-keep-screen-on", "setting-orientation", "setting-theme",
         "setting-autosave-interval-minus", "setting-autosave-interval-plus", "format-select", "format-apply", "format-revert",
         "format-save-preset", "format-restore-preset", "doc-save-preset", "doc-restore-preset", "layout-select", "pattern-select",
