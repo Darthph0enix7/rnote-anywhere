@@ -61,14 +61,16 @@ internal fun DialogGroup(
 ) {
     val colors = LocalRnoteColors.current
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = title,
-                style = RnoteType.sectionTitle,
-                color = colors.text,
-                modifier = Modifier.weight(1f),
-            )
-            if (header != null) header()
+        if (title.isNotEmpty() || header != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = RnoteType.sectionTitle,
+                    color = colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+                if (header != null) header()
+            }
         }
         Column(
             modifier = Modifier
