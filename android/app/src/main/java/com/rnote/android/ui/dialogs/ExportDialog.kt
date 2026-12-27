@@ -504,7 +504,9 @@ private fun ExportOptionsColumn(
                 DialogRow(
                     title = "Bitmap Scale-Factor",
                     subtitle = "Set the bitmap scale factor in relation to the actual size on the document",
-                    enabled = !running,
+                    // The row is off with Svg, as its field: the web dims the texts of a row
+                    // that holds a disabled control (`.boxed-row:has(:disabled) > .texts`).
+                    enabled = bitmap && !running,
                     control = {
                         SmallField(
                             value = numberScale,
@@ -523,7 +525,8 @@ private fun ExportOptionsColumn(
                 DialogRow(
                     title = "Jpeg Quality",
                     subtitle = "Set the quality of the Jpeg image (1 - 100)",
-                    enabled = !running,
+                    // Off unless the format is Jpg, as its field.
+                    enabled = options.format == "jpeg" && !running,
                     control = {
                         SmallField(
                             value = numberQuality,

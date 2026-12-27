@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -173,6 +174,9 @@ internal fun SmallField(
         modifier = modifier
             .height(RnoteDimens.tap)
             .width(width.dp)
+            // A field that is off is pale, text and ring alike, as `.spin input:disabled`
+            // (opacity 0.45) of the web.
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, if (focused) colors.accent else colors.border, shape),
