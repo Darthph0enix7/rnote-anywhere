@@ -360,6 +360,40 @@ class WorkspaceStoreDeviceTest {
     }
 
     @Test
+    fun aProviderWithMoveSupportMovesItsDocuments() = runBlocking {
+        // TestDocumentsProvider says it supports moving, so a folder moved into another folder of
+        // the same picked workspace goes by DocumentsContract.moveDocument, hidden files included.
+        val (store, _) = storeWith(granted = true)
+        val workspace = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk"))
+        store.createFolder(workspace.id, emptyList(), "from")
+        store.createFolder(workspace.id, emptyList(), "to")
+        store.createFolder(workspace.id, listOf("from"), "book")
+        store.createNote(workspace.id, listOf("from", "book"), name = "in", content = bytes("in"))
+        val moved = store.moveEntry(EntryRef(workspace.id, listOf("from"), "book"), EntryRef(workspace.id, listOf("to"), "book"))
+        assertEquals("book", moved.name)
+        assertEquals(listOf("to"), moved.segments)
+        assertEquals("in", text(store.readNote(NoteRef(workspace.id, listOf("to", "book"), "in.rnote")).bytes))
+        assertEquals(emptyList<String>(), store.listFolder(workspace.id, listOf("from")).map { it.name })
+    }
+
+    @Test
+    fun aBigFileInAPickedFolderCanBeTrashed() = runBlocking {
+        val (store, _) = storeWith(granted = true)
+        val workspace = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk"))
+        val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
+        // A file larger than the note-reading limit, made of many blocks so no giant buffer stays in memory.
+        val big = root.createFile("big.pdf") { out ->
+            val block = ByteArray(1024 * 1024) { 1 }
+            repeat(4) { out.write(block) }
+        }
+        assertEquals("big.pdf", big)
+        val trashed = store.trashEntry(workspace.id, emptyList(), "big.pdf")
+        assertEquals("big.pdf", trashed.name)
+        assertTrue(root.rawNames().none { it == "big.pdf" })
+        assertEquals(listOf("big.pdf"), store.listTrash(workspace.id).map { it.name })
+    }
+
+    @Test
     fun reassignFolderRefusesAPrivateWorkspace() = runBlocking {
         val (store, _) = storeWith(granted = true)
         val privateWs = store.createPrivateWorkspace(WorkspaceFields(name = "School"))

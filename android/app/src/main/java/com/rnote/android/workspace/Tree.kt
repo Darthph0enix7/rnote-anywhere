@@ -87,10 +87,12 @@ internal object Tree {
 
     /**
      * Whether the note at `name` is still the one the stamp was taken from. When the folder reports
-     * both a size and a modified time and both are unchanged, it is. Otherwise (a time or size the
-     * provider did not report, or a time that did not change in the same second) the file is read
-     * and its SHA-256 compared with the stamp's. A change of the same size made elsewhere is
-     * caught by the hash; a time that moved without a byte changing is not a change.
+     * a modified time, and both the size and the time match the stamp's, it is taken as unchanged
+     * and the bytes are not read: a change of the same size within the same second (the same size
+     * and the same time) is therefore not caught here. Otherwise (the folder reports no time, or
+     * the size or time differs) the file is read and its SHA-256 compared with the stamp's, so a
+     * change of the same size made elsewhere is caught by the hash, and a time that moved without
+     * a byte changing is not a change.
      */
     fun isUnchanged(dir: FsDir, name: String, stamp: NoteStamp): Boolean {
         val entry = findChild(dir, name)

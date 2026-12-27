@@ -97,7 +97,11 @@ public class TestDocumentsProvider extends ContentProvider {
                 .add(Document.COLUMN_MIME_TYPE, file.isDirectory() ? Document.MIME_TYPE_DIR : "application/octet-stream")
                 .add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
                 .add(Document.COLUMN_SIZE, file.isDirectory() ? null : file.length())
-                .add(Document.COLUMN_FLAGS, 0);
+                .add(Document.COLUMN_FLAGS,
+                        Document.FLAG_SUPPORTS_RENAME
+                        | Document.FLAG_SUPPORTS_DELETE
+                        | Document.FLAG_SUPPORTS_MOVE
+                        | (file.isDirectory() ? Document.FLAG_DIR_SUPPORTS_CREATE : 0));
     }
 
     @Override
@@ -111,6 +115,8 @@ public class TestDocumentsProvider extends ContentProvider {
                 return deleteDocument(extras);
             case "android:isChildDocument":
                 return isChildDocument(extras);
+            case "android:moveDocument":
+                return moveDocument(extras);
             default:
                 return null;
         }
@@ -170,6 +176,24 @@ public class TestDocumentsProvider extends ContentProvider {
         }
         Bundle out = new Bundle();
         out.putBoolean("result", result);
+        return out;
+    }
+
+    /** DocumentsContract.moveDocument: moves the document (a folder with its children) under another parent. */
+    private Bundle moveDocument(Bundle extras) {
+        Uri sourceUri = extras.getParcelable("uri");
+        Uri parentUri = extras.getParcelable("parentUri");
+        if (sourceUri == null || parentUri == null) {
+            throw new IllegalStateException("moveDocument extras: keys=" + extras.keySet()
+                    + " uri=" + sourceUri + " parentUri=" + parentUri);
+        }
+        File source = fileOf(documentIdOf(sourceUri));
+        File targetParent = fileOf(documentIdOf(parentUri));
+        File target = new File(targetParent, source.getName());
+        if (target.exists()) throw new IllegalStateException("already there: " + target.getName());
+        if (!source.renameTo(target)) throw new IllegalStateException("could not move " + source.getName());
+        Bundle out = new Bundle();
+        out.putParcelable("uri", DocumentsContract.buildDocumentUri(AUTHORITY, idOf(target)));
         return out;
     }
 
