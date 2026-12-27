@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rnote.android.MainActivity
+import com.rnote.android.startApp
 import com.rnote.android.engine.Snapshot
 import java.io.File
 import kotlin.math.sin
@@ -30,7 +31,7 @@ class CanvasTest {
 
     @Before
     fun start() {
-        scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario = startApp()
         waitIdle()
     }
 

@@ -93,7 +93,7 @@ data class RnoteWindowState(
     val subtitle: String = "",
     val dirty: Boolean = false,
     val canSave: Boolean = false,
-    /** `saved`, `saving` or `failed`. */
+    /** `saved`, `waiting`, `saving` or `failed`. */
     val saveState: String = "saved",
     val zoom: Float = 1f,
     /** The document is in fixed-size layout, so the page quick buttons work. */

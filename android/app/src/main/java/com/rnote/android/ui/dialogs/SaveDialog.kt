@@ -341,7 +341,7 @@ private fun SaveNameRow(
                                     indication = null,
                                     onClick = { focusRequester.requestFocus() },
                                 ),
-                            contentAlignment = Alignment.CenterStart,
+                            contentAlignment = Alignment.CenterEnd,
                         ) { inner() }
                     },
                 )

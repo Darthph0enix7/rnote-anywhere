@@ -1,5 +1,6 @@
 package com.rnote.android.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +48,7 @@ import com.rnote.android.ui.theme.RnoteDimens
 import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.RnoteType
 import com.rnote.android.ui.theme.rnoteShadow
+import com.rnote.android.ui.window.keepTouches
 
 /**
  * The frame of the dialogs, after libadwaita's AdwDialog as `Dialog.svelte` draws it:
@@ -56,6 +61,8 @@ import com.rnote.android.ui.theme.rnoteShadow
  *
  * [visible] keeps the dialog composed while it animates out, so the caller
  * must keep the strings and content stable until it is gone.
+ *
+ * Back closes it. A tap outside closes only questions ([alert]), as in the web app.
  */
 @Composable
 fun RnoteDialog(
@@ -76,6 +83,9 @@ fun RnoteDialog(
 ) {
     val colors = LocalRnoteColors.current
     val motion = LocalRnoteMotion.current
+    val dismiss by rememberUpdatedState(onDismiss)
+    val open by rememberUpdatedState(visible)
+    BackHandler(enabled = visible) { dismiss() }
 
     Box(modifier = modifier.fillMaxSize()) {
         // The dimmed window behind the dialog; it keeps what is under it from being touched.
@@ -88,13 +98,8 @@ fun RnoteDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(colors.scrim)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent().changes.forEach { it.consume() }
-                            }
-                        }
-                    },
+                    .keepTouches()
+                    .pointerInput(alert) { detectTapGestures { if (alert && open) dismiss() } },
             )
         }
         AnimatedVisibility(
@@ -178,6 +183,8 @@ private fun DialogCard(
         )
         .clip(shape)
         .background(colors.surface)
+        // Otherwise a tap on the card would count as one outside of it
+        .keepTouches()
         .semantics { contentDescription = title }
     if (testTag != null) cardModifier = cardModifier.testTag(testTag)
     Column(modifier = cardModifier) {

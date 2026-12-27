@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rnote.android.MainActivity
+import com.rnote.android.startApp
 import com.rnote.android.canvas.Editor
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ class ClipboardTest {
     /** Only the app in front may read the clipboard. */
     @Before
     fun start() {
-        scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario = startApp()
         scenario.onActivity { editor = it.canvas.editor!! }
         val end = SystemClock.uptimeMillis() + 5000
         var focused = false

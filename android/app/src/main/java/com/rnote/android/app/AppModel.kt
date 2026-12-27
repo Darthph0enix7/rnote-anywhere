@@ -30,6 +30,7 @@ import com.rnote.android.ui.settingspage.isDocumentLook
 import com.rnote.android.ui.settingspage.isPageFormat
 import com.rnote.android.ui.window.WindowSelectionAction
 import com.rnote.android.ui.window.WindowTextFormat
+import com.rnote.android.workspace.EntryFilter
 import com.rnote.android.workspace.NoteRef
 import com.rnote.android.workspace.WorkspaceFields
 import com.rnote.android.workspace.WorkspaceStore
@@ -386,6 +387,9 @@ class AppModel(
         return notes.saveToFile(note, pickers.create(file, "application/octet-stream") ?: return false)
     }
 
+    suspend fun foldersIn(workspace: String, segments: List<String>): List<String> =
+        checkNotNull(store).listEntries(workspace, segments, EntryFilter.FOLDERS).map { it.name }
+
     fun closeNote(id: Long) {
         scope.launch {
             if (notes.close(id)) return@launch
@@ -434,6 +438,7 @@ class AppModel(
         applyPresets(editor)
         applyTo(editor, current)
         editor.visualDebug = visualDebug
+        editor.deskColor = deskColor
         editor.onContextMenu = { x, y -> contextMenu = Offset(x.toFloat(), y.toFloat()) }
         editor.onTap = { fingers -> run(if (fingers == 2) current.twoFingerTap else current.threeFingerTap) }
         editor.input.onContact = { contextMenu = null }
@@ -558,6 +563,27 @@ class AppModel(
     fun toggleFocusMode() = settings.update { it.copy(focusMode = !it.focusMode) }
     fun toggleFullscreen() = settings.update { it.copy(fullscreen = !it.fullscreen) }
 
+    /** The colour around the page. It belongs to the theme. */
+    var deskColor = 0xFFE0E0E3.toInt()
+        set(value) {
+            field = value
+            for (note in notes.list) note.editor.deskColor = value
+        }
+
+    /** Opens the print window. Only an activity can do that. */
+    var printer: (suspend (Note) -> Unit)? = null
+
+    fun print() = run("Printing did not work.") {
+        val note = notes.active
+        val printer = printer
+        if (note != null && printer != null) whileBusy("Preparing to print…") { printer(note) }
+    }
+
+    fun exportJson(suffix: String, text: String) = run("The file could not be saved.") {
+        val name = fileNameOf(notes.active?.title ?: "Rnote") + suffix
+        pickers.create(name, "application/json")?.let { files.write(it, text.encodeToByteArray()) }
+    }
+
     // Clipboard
 
     fun copy(cut: Boolean = false) = run("That could not be copied.") { editor?.let { clipboard.copy(it, cut) } }
@@ -641,6 +667,7 @@ class AppModel(
             KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_T -> { { notes.add() } }
             KeyEvent.KEYCODE_W -> { { closeNote(notes.activeId) } }
             KeyEvent.KEYCODE_L -> ::clearDocument
+            KeyEvent.KEYCODE_P -> { { print() } }
             KeyEvent.KEYCODE_0 -> { { editor.zoomTo(1.0) } }
             KeyEvent.KEYCODE_C -> { { copy() } }
             KeyEvent.KEYCODE_X -> { { copy(cut = true) } }
