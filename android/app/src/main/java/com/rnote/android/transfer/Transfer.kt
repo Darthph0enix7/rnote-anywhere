@@ -1,6 +1,7 @@
 package com.rnote.android.transfer
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import com.rnote.android.canvas.Editor
@@ -71,6 +72,23 @@ class Transfer(private val editor: Editor) {
         val content = editor.engine.selectionForExport() ?: throw TransferException(TransferException.Code.NOTHING_TO_EXPORT)
         val output = background { Exporter.selection(content, prefsJson.encodeToString(prefs)) }
         return collect(listOf(output), typeOf(prefs.format))
+    }
+
+    /** Pictures of the pages as an export makes them. Has to be closed, but not while [PagePreview.page] runs. */
+    suspend fun openPreview(): PagePreview {
+        editor.loadFontsForExport()
+        val snapshot = editor.snapshot()
+        return PagePreview(background { snapshot.use { Exporter(it.write(fast = true)) } })
+    }
+
+    class PagePreview internal constructor(private val exporter: Exporter) : AutoCloseable by exporter {
+        /** The number of pages, and the picture of one of them, counted from 0. */
+        suspend fun page(prefs: PagesExportPrefs, index: Int): Pair<Int, Bitmap?> = background {
+            val count = exporter.selectPages(prefsJson.encodeToJsonElement(PageOrder.serializer(), prefs.order).jsonPrimitive.content)
+            if (count == 0) return@background 0 to null
+            val file = exporter.page(index.coerceIn(0, count - 1), prefsJson.encodeToString(prefs.copy(format = PageFormat.PNG))).bytes
+            count to BitmapFactory.decodeByteArray(file, 0, file.size)
+        }
     }
 
     private suspend fun <T> withExporter(work: suspend (Exporter) -> T): T {
