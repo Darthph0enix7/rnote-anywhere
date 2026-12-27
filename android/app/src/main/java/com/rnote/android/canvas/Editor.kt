@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 data class EditorState(
     /** The pen in use, including one that is only active while a button is held. */
@@ -131,6 +135,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     }
 
     var deskColor: Int by renderer::deskColor
+    var visualDebug: Boolean by renderer::debug
 
     /** Whether everything visible is drawn. */
     val isIdle get() = renderer.isIdle
@@ -343,6 +348,13 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
             if (t < 1) Choreographer.getInstance().postFrameCallback { step() }
         }
         step()
+    }
+
+    /** The page with a margin on both sides fills the width of the view. */
+    fun zoomToPageWidth() {
+        val format = Json.parseToJsonElement(documentConfig).jsonObject.getValue("format").jsonObject
+        zoomTo(width / (format.getValue("width").jsonPrimitive.double + 2 * PAGE_MARGIN))
+        returnToOrigin()
     }
 
     /** Move the visible part so that its left upper corner is at this point of the document. */
@@ -591,6 +603,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         const val MULTI_CLICK_DP = 12
         const val CURSOR_MARGIN = 24
         const val INSERT_OFFSET = 32
+        const val PAGE_MARGIN = 96
 
         val TEXT_SHORTCUTS = mapOf(
             KeyEvent.KEYCODE_B to """{"font_weight":700}""",

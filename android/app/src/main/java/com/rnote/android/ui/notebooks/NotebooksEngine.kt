@@ -112,6 +112,11 @@ class NotebooksEngine(
         }
     }
 
+    /** The note in the active tab, or null: its row is marked. */
+    fun showOpenNote(ref: NotebooksNoteRef?) {
+        if (state.openNote != ref) state = state.copy(openNote = ref)
+    }
+
     private suspend fun refreshTrashQuiet() {
         val id = state.workspaceId ?: return
         try {

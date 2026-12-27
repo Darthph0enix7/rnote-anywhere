@@ -85,6 +85,9 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
     /** The second side button moves the page instead of using its shortcut. */
     var secondButtonMovesPage = false
 
+    /** The eraser end of a pen erases. Otherwise it is used like the tip. */
+    var eraserEndErases = true
+
     /** Told before a contact is handled, for the interface to close menus. */
     var onContact: () -> Unit = {}
 
@@ -174,7 +177,7 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
         e.middleButton || (secondButtonMovesPage && isPen(p.tool) && e.secondaryButton)
 
     private fun buttonOf(e: PointerEvent, p: Pointer) = when {
-        p.tool == Tool.ERASER -> PenButton.ERASER_END
+        p.tool == Tool.ERASER -> if (eraserEndErases) PenButton.ERASER_END else PenButton.TIP
         p.tool == Tool.MOUSE -> if (e.secondaryButton) PenButton.RIGHT_MOUSE else PenButton.TIP
         e.secondaryButton -> PenButton.SECOND_SIDE
         e.primaryButton -> PenButton.SIDE
@@ -230,7 +233,7 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
         if (isPen(p.tool)) dropTouch()
         if (wantsPan(e, p)) return if (panning == null) startPan(p, PanBy.BUTTON) else pan(p)
         panning = null
-        if (drawing == null) target.penHover(p.tool == Tool.ERASER, p.last)
+        if (drawing == null) target.penHover(p.tool == Tool.ERASER && eraserEndErases, p.last)
     }
 
     private fun startDrawing(p: Pointer, button: PenButton, time: Double) {

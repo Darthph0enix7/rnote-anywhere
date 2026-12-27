@@ -301,7 +301,37 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
         live?.let { if (!it.belowInk) drawStroke(canvas, it) }
         val overlay = engine.penOverlay()
         if (overlay.isNotEmpty()) inDocument(canvas) { DrawList.decode(overlay).draw(it) }
+        if (debug) drawDebug(canvas)
     }
+
+    private fun drawDebug(canvas: Canvas) {
+        inDocument(canvas) { DrawList.decode(engine.debugOverlay()).draw(it) }
+        val (total, inView, selected, trashed) = engine.debugStatistics()
+        val lines = listOf(
+            "strokes in store: $total", "strokes in current viewport: $inView", "strokes selected: $selected",
+            "strokes trashed: $trashed", "tiles: ${tiles.size}",
+        )
+        val dp = density.toFloat()
+        val right = canvas.width - 20 * dp
+        // Below the colour bar
+        val top = 76 * dp
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = 0xCC1A1A1A.toInt()
+        canvas.drawRect(right - 270 * dp, top, right, top + 100 * dp, paint)
+        paint.color = 0xFFCCFFFF.toInt()
+        paint.typeface = android.graphics.Typeface.MONOSPACE
+        paint.textSize = 12 * dp
+        paint.textAlign = android.graphics.Paint.Align.RIGHT
+        lines.forEachIndexed { i, line -> canvas.drawText(line, right - 10 * dp, top + (22 + i * 17) * dp, paint) }
+    }
+
+    /** Shows bounds, hitboxes and positions, for finding problems. */
+    var debug = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestFrame()
+        }
 
     private fun drawDocument(canvas: Canvas) {
         drawPage(canvas)

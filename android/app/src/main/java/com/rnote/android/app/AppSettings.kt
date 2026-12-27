@@ -7,6 +7,7 @@ import com.rnote.android.transfer.SelectionExportPrefs
 import com.rnote.android.ui.settings.EngineConfig
 import com.rnote.android.ui.settings.NamedColor
 import com.rnote.android.ui.settings.PaletteDefaults
+import com.rnote.android.ui.settings.PenSlots
 import com.rnote.android.ui.settings.RnoteColor
 import com.rnote.android.ui.settings.defaultConfigJson
 import java.io.File
@@ -137,6 +138,24 @@ object RnoteColorSerializer : KSerializer<RnoteColor> {
 @Serializable
 data class StoredColor(val name: String, @Serializable(with = RnoteColorSerializer::class) val color: RnoteColor)
 
+/** The quick widths of the brush, the shaper and the eraser. */
+@Serializable
+data class StoredSlots(
+    val brush: List<Double> = PenSlots().brush,
+    val shaper: List<Double> = PenSlots().shaper,
+    val eraser: List<Double> = PenSlots().eraser,
+) {
+    fun toSlots() = PenSlots(brush, shaper, eraser)
+
+    companion object {
+        fun of(slots: PenSlots) = StoredSlots(slots.brush, slots.shaper, slots.eraser)
+    }
+}
+
+/** The place of a note in a workspace. */
+@Serializable
+data class StoredNote(val workspace: String, val segments: List<String>, val name: String)
+
 @Serializable
 data class AppSettings(
     // General
@@ -196,6 +215,20 @@ data class AppSettings(
     @SerialName("pages_export") val pagesExport: JsonObject = PagesExportPrefs().asJsonObject(PagesExportPrefs.serializer()),
     @SerialName("selection_export") val selectionExport: JsonObject = SelectionExportPrefs().asJsonObject(SelectionExportPrefs.serializer()),
     @SerialName("pdf_import") val pdfImport: JsonObject = PdfImportPrefs().asJsonObject(PdfImportPrefs.serializer()),
+
+    // The window as it was left
+    /** Null until the user opened or closed it: then the width of the window decides. */
+    val sidebar: Boolean? = null,
+    /** `workspace` or `settings`. */
+    @SerialName("sidebar_page") val sidebarPage: String = "workspace",
+    @SerialName("focus_mode") val focusMode: Boolean = false,
+    /** The colour pad in use: `stroke` or `fill`. */
+    @SerialName("palette_active") val paletteActive: String = "stroke",
+    @SerialName("pen_slots") val penSlots: StoredSlots = StoredSlots(),
+    @SerialName("open_notes") val openNotes: List<StoredNote> = emptyList(),
+    @SerialName("active_note") val activeNote: StoredNote? = null,
+    /** The first workspace was made. It is not made again if the user removes it. */
+    @SerialName("first_workspace") val firstWorkspace: Boolean = false,
 ) {
     val engineConfig: EngineConfig
         get() = runCatching { EngineConfig.parse(engine) }.getOrNull() ?: EngineConfig(defaultConfigJson())
@@ -510,6 +543,12 @@ internal fun AppSettings.normalized(): AppSettings = copy(
     autosaveIntervalSecs = autosaveIntervalSecs.coerceIn(5, 9999),
     palette = if (palette.size == PaletteDefaults.size) palette else PaletteDefaults.map { StoredColor(it.name, it.color) },
     customColors = customColors.take(8),
+    sidebarPage = if (sidebarPage == "settings") "settings" else "workspace",
+    paletteActive = if (paletteActive == "fill") "fill" else "stroke",
+    penSlots = StoredSlots().let { d ->
+        fun usable(widths: List<Double>, default: List<Double>) = if (widths.size == 3 && widths.all { it.isFinite() && it > 0 }) widths else default
+        StoredSlots(usable(penSlots.brush, d.brush), usable(penSlots.shaper, d.shaper), usable(penSlots.eraser, d.eraser))
+    },
     regularCursor = regularCursor.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-medium",
     drawingCursor = drawingCursor.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-small",
 )

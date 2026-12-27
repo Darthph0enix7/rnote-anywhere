@@ -92,6 +92,15 @@ class PointerInputTest {
     }
 
     @Test
+    fun theEraserEndCanBeUsedLikeTheTip() {
+        input.eraserEndErases = false
+        pen(Action.HOVER, 0.0, tool = Tool.ERASER)
+        pen(Action.DOWN, 0.0, tool = Tool.ERASER); pen(Action.UP, 0.0, tool = Tool.ERASER)
+        assertEquals(listOf(PenButton.TIP), buttons)
+        assertEquals(listOf("hover", "down", "up"), calls)
+    }
+
+    @Test
     fun secondButtonCanMoveThePage() {
         input.secondButtonMovesPage = true
         pen(Action.HOVER, 0.0, second = true)
