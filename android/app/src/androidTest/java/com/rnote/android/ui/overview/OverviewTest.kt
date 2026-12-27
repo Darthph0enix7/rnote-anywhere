@@ -293,4 +293,95 @@ class OverviewTest {
         assertTrue("inactive ring is grey: rgb($qr,$qg,$qb)", qb < 240 && Math.abs(qb - qr) < 25)
     }
 
+    @Test
+    fun overviewWithOneThreeNineTabsLightDark() {
+        var dark by mutableStateOf(false)
+        var tabs by mutableStateOf(listOf(OverviewTab(1, "One note")))
+        rule.setContent {
+            RnoteTheme(darkTheme = dark, reducedMotion = true) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    TabOverview(
+                        tabs = tabs,
+                        activeId = 1,
+                        pageBounds = Rect(0f, 48f, 1000f, 760f),
+                        thumbnail = { _, w, h -> picture(w, h) },
+                        onSelect = {},
+                        onClose = {},
+                        onNewTab = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+        val counts = listOf(
+            1 to listOf(OverviewTab(1, "One note")),
+            3 to listOf(OverviewTab(1, "One note", true), OverviewTab(2, "Two note pw"), OverviewTab(3, "Three note pw")),
+            9 to (1..9).map { OverviewTab(it, "Note $it") },
+        )
+        for ((count, list) in counts) {
+            tabs = list
+            for (d in listOf(false, true)) {
+                dark = d
+                rule.waitForIdle()
+                rule.onRoot().captureToImage().asAndroidBitmap().write("overview-$count-${if (d) "dark" else "light"}.png")
+            }
+        }
+    }
+
+    @Test
+    fun overviewInTheMiddleOfTheZoom() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            RnoteTheme(reducedMotion = false) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    TabOverview(
+                        tabs = listOf(OverviewTab(1, "One note"), OverviewTab(2, "Two note"), OverviewTab(3, "Three note")),
+                        activeId = 2,
+                        pageBounds = Rect(0f, 48f, 1000f, 760f),
+                        thumbnail = { _, w, h -> picture(w, h) },
+                        onSelect = {},
+                        onClose = {},
+                        onNewTab = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(200)
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.onRoot().captureToImage().asAndroidBitmap().write("overview-zoom-middle-light.png")
+        rule.mainClock.advanceTimeBy(300)
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.onRoot().captureToImage().asAndroidBitmap().write("overview-settled-light.png")
+    }
+
+    @Test
+    fun openingScrollsToTheActiveCard() {
+        val many = (1..12).map { OverviewTab(it, "Note $it") }
+        rule.setContent {
+            RnoteTheme(reducedMotion = true) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    TabOverview(
+                        tabs = many,
+                        activeId = 12,
+                        pageBounds = Rect(0f, 48f, 1000f, 760f),
+                        thumbnail = { _, w, h -> picture(w, h) },
+                        onSelect = {},
+                        onClose = {},
+                        onNewTab = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.waitForIdle()
+        val root = rule.onRoot().fetchSemanticsNode().boundsInWindow
+        val active = rule.onNodeWithTag("overview-card-12", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        assertTrue("the active card is in the visible part: ${active.top}..${active.bottom} in $root", active.top >= root.top && active.bottom <= root.bottom)
+    }
+
 }
