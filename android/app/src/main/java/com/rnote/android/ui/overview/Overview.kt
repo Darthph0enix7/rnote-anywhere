@@ -691,7 +691,6 @@ private fun Card(
                     onClick = onClose,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 1.dp, y = (-1).dp)
                         .testTag("overview-close-${tab.id}"),
                 )
             }
@@ -754,6 +753,8 @@ private fun CardCloseButton(
     ) {
         Box(
             modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 6.dp, end = 6.dp)
                 .size(34.dp)
                 .clip(CircleShape)
                 .background(com.rnote.android.ui.theme.rgba(40, 40, 44, 0.85f)),
