@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -70,19 +72,38 @@ import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
 
 /**
+ * What the Workspace page opens over the window: the folder menu, the row menu, the inline
+ * name field and the workspace dialog, with the anchors they point at. The page fills it
+ * ([WorkspaceBrowser]) and the app shows it in a layer above everything ([WorkspaceOverlays]),
+ * so a dialog dims the whole window, not only the sidebar.
+ */
+@Stable
+class WorkspaceOverlayState {
+    internal var folderAnchor by mutableStateOf<RnoteAnchor?>(null)
+    internal var rowMenu by mutableStateOf<Pair<NotebooksEntry, RnoteAnchor>?>(null)
+    internal var inlineAnchor by mutableStateOf<RnoteAnchor?>(null)
+}
+
+@Composable
+fun rememberWorkspaceOverlayState(): WorkspaceOverlayState = remember { WorkspaceOverlayState() }
+
+/**
  * The Workspace page of the sidebar, after `web/src/ui/WorkspaceBrowser.svelte` and desktop
  * Rnote's `workspacebrowser.ui`: the strip of notebooks at the edge (47 dp), the folder
- * head with its path and its buttons, then the file list, search, the trash or the folder
- * notices. Every action goes through [NotebooksActions]; the page never calls the storage.
+ * head with its path and its buttons, then the file list, search or the trash.
+ * Every action goes through [NotebooksActions]; the page never calls the storage.
  * It fills the space it is given, from 320 dp wide phones to tablets.
  *
- * [engine] is the page's state machine ([NotebooksEngine]) and [actions] its actions; the
- * app may instead give [state] with [NotebooksActions] within [NotebooksActionsScope].
+ * The menus, the inline name field and the workspace dialog are not drawn here: they go to
+ * [overlay], which the app draws over the whole window with [WorkspaceOverlays].
+ *
+ * [engine] is the page's state machine ([NotebooksEngine]) and [actions] its actions.
  */
 @Composable
 fun WorkspaceBrowser(
     engine: NotebooksEngine,
     modifier: Modifier = Modifier,
+    overlay: WorkspaceOverlayState = rememberWorkspaceOverlayState(),
     onOpenWorkspaceFolder: () -> Unit = { engine.actions.addWorkspaceFolder() },
 ) {
     LaunchedEffect(engine) { engine.start() }
@@ -94,16 +115,17 @@ fun WorkspaceBrowser(
         current = engine.current,
         listReady = engine.isListReady(),
         needsPermission = engine.needsPermission(engine.current),
-        mayLoseNotes = engine.mayLoseNotes(),
         isOpen = engine::isOpen,
         onOpenWorkspaceFolder = onOpenWorkspaceFolder,
+        overlay = overlay,
         modifier = modifier,
     )
 }
 
 /**
  * The page from a plain [NotebooksState] and its actions, without the engine: for previews
- * and tests of the look, and for an app that drives the page itself.
+ * and tests of the look, and for an app that drives the page itself. The menus and dialogs
+ * go to [overlay] and are shown by [WorkspaceOverlays].
  */
 @Composable
 fun WorkspaceBrowserContent(
@@ -114,18 +136,13 @@ fun WorkspaceBrowserContent(
     listReady: Boolean = state.listReady,
     needsPermission: Boolean = current != null && current.kind == NotebooksKind.Folder &&
         (current.permission == NotebooksPermission.Prompt || current.permission == NotebooksPermission.Denied),
-    mayLoseNotes: Boolean = state.storage != null && !state.storage.persistent && current?.kind != NotebooksKind.Folder,
     isOpen: (NotebooksEntry) -> Boolean = { isOpenNote(state.openNote, state.workspaceId, state.segments, it.name) },
     onOpenWorkspaceFolder: () -> Unit = actions::addWorkspaceFolder,
+    overlay: WorkspaceOverlayState = rememberWorkspaceOverlayState(),
 ) {
     val colors = LocalRnoteColors.current
-    // What the app opens is a menu or a field over the page: the popups.
-    var folderAnchor by remember { mutableStateOf<RnoteAnchor?>(null) }
-    var rowMenu by remember { mutableStateOf<Pair<NotebooksEntry, RnoteAnchor>?>(null) }
-    var inlineAnchor by remember { mutableStateOf<RnoteAnchor?>(null) }
     // The anchors of the rows (their bounds are in window pixels), so a menu or a field can point at a row.
     val rowAnchors = remember { mutableMapOf<String, RnoteAnchor>() }
-    var windowSize by remember { mutableStateOf(IntSize.Zero) }
     // Drag of a list entry: the entry picked up, its finger in the list and the folder it is over.
     var dragging by remember { mutableStateOf<NotebooksEntry?>(null) }
     var dropTarget by remember { mutableStateOf<String?>(null) }
@@ -134,21 +151,9 @@ fun WorkspaceBrowserContent(
 
     fun anchorOfRow(name: String): RnoteAnchor = rowAnchors.getOrPut(name) { RnoteAnchor() }
 
-    BackHandler(enabled = folderAnchor != null || rowMenu != null || state.inline != null || state.dialog != null) {
-        when {
-            state.dialog != null -> actions.dismissDialog()
-            state.inline != null -> actions.cancelInline()
-            rowMenu != null -> rowMenu = null
-            folderAnchor != null -> folderAnchor = null
-        }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                windowSize = IntSize(coords.size.width, coords.size.height)
-            }
             .testTag("workspace-browser"),
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
@@ -172,7 +177,7 @@ fun WorkspaceBrowserContent(
                     segments = state.segments,
                     canUp = state.segments.isNotEmpty(),
                     onUp = actions::up,
-                    onMenu = { folderAnchor = menuAnchor },
+                    onMenu = { overlay.folderAnchor = menuAnchor },
                     modifier = Modifier.rnoteAnchor(menuAnchor),
                 )
                 if (needsPermission && current != null) {
@@ -185,18 +190,6 @@ fun WorkspaceBrowserContent(
                         buttonTag = "workspace-permission",
                         onButton = actions::requestPermission,
                         testTag = "permission-notice",
-                    )
-                }
-                if (mayLoseNotes && !needsPermission) {
-                    Notice(
-                        icon = "warning",
-                        title = "These notes are kept in the app only",
-                        sub = "They are deleted when the app is uninstalled. Keep them in a folder on this device to protect them.",
-                        button = "Keep on this device",
-                        buttonKind = RnoteButtonKind.Pill,
-                        buttonTag = "persist-request",
-                        onButton = actions::makePersistent,
-                        testTag = "storage-warning",
                     )
                 }
                 if (state.searchOpen) {
@@ -228,7 +221,7 @@ fun WorkspaceBrowserContent(
                             listReady = listReady,
                             isOpen = isOpen,
                             anchorOf = ::anchorOfRow,
-                            onMenu = { entry, anchor -> rowMenu = entry to anchor },
+                            onMenu = { entry, anchor -> overlay.rowMenu = entry to anchor },
                             onListBounds = { listBounds = it },
                             dragging = dragging,
                             dropTarget = dropTarget,
@@ -269,9 +262,41 @@ fun WorkspaceBrowserContent(
                 }
             }
         }
+    }
+}
 
-        // ---- Popups and dialogs over the page -------------------------------------
-        folderAnchor?.let { anchor ->
+/**
+ * The menus, the inline name field and the workspace dialog of the Workspace page, drawn
+ * over the whole window in the app's layer above everything: the dialog dims the whole
+ * window and a popup is placed against the window, not against the sidebar. The page
+ * ([WorkspaceBrowser]) sets the anchors and what is open; this shows it.
+ *
+ * [colorPicker] is the colour picker of the workspace dialog (built by another part of the
+ * app): the colour it opens with, the callback with the picked colour and the cancel.
+ */
+@Composable
+fun WorkspaceOverlays(
+    state: NotebooksState,
+    actions: NotebooksActions,
+    overlay: WorkspaceOverlayState = rememberWorkspaceOverlayState(),
+    modifier: Modifier = Modifier,
+    onOpenWorkspaceFolder: () -> Unit = actions::addWorkspaceFolder,
+    colorPicker: (@Composable (color: String, onPick: (String) -> Unit, onCancel: () -> Unit) -> Unit)? = null,
+) {
+    // The popups are placed against the window, whatever the size of the sidebar is.
+    val windowSize = LocalWindowInfo.current.containerSize
+
+    BackHandler(enabled = overlay.folderAnchor != null || overlay.rowMenu != null || state.inline != null || state.dialog != null) {
+        when {
+            state.dialog != null -> actions.dismissDialog()
+            state.inline != null -> actions.cancelInline()
+            overlay.rowMenu != null -> overlay.rowMenu = null
+            overlay.folderAnchor != null -> overlay.folderAnchor = null
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        overlay.folderAnchor?.let { anchor ->
             FolderMenuPopup(
                 anchor = anchor,
                 windowSize = windowSize,
@@ -279,19 +304,18 @@ fun WorkspaceBrowserContent(
                     searchOpen = state.searchOpen,
                     storage = state.storage,
                     onNewFolder = {
-                        inlineAnchor = anchor
+                        overlay.inlineAnchor = anchor
                         actions.startNewFolder()
                     },
                     onOpenWorkspaceFolder = onOpenWorkspaceFolder,
                     onNewNote = actions::createNote,
                     onToggleSearch = { if (state.searchOpen) actions.closeSearch() else actions.openSearch() },
                     onTrash = actions::openTrash,
-                    onPersist = actions::makePersistent,
                 ),
-                onClose = { folderAnchor = null },
+                onClose = { overlay.folderAnchor = null },
             )
         }
-        rowMenu?.let { (entry, anchor) ->
+        overlay.rowMenu?.let { (entry, anchor) ->
             RowMenuPopup(
                 anchor = anchor,
                 windowSize = windowSize,
@@ -299,24 +323,24 @@ fun WorkspaceBrowserContent(
                     entry = entry,
                     onOpen = { actions.activate(entry) },
                     onRename = {
-                        inlineAnchor = anchor
+                        overlay.inlineAnchor = anchor
                         actions.startRename(entry)
                     },
                     onDuplicate = { actions.duplicate(entry) },
                     onTrash = { actions.trash(entry) },
                 ),
-                onClose = { rowMenu = null },
+                onClose = { overlay.rowMenu = null },
             )
         }
         state.inline?.let { inline ->
             InlineNamePopup(
                 inline = inline,
-                anchor = inlineAnchor,
+                anchor = overlay.inlineAnchor,
                 windowSize = windowSize,
                 onValue = actions::setInlineValue,
                 onConfirm = actions::confirmInline,
                 onCancel = {
-                    inlineAnchor = null
+                    overlay.inlineAnchor = null
                     actions.cancelInline()
                 },
                 busy = state.busy == NotebooksBusy.Inline,
@@ -330,6 +354,7 @@ fun WorkspaceBrowserContent(
                 windowSize = windowSize,
                 onEndpoint = { actions.dismissDialog() },
                 onBack = { actions.dismissDialog() },
+                colorPicker = colorPicker,
             )
         }
     }

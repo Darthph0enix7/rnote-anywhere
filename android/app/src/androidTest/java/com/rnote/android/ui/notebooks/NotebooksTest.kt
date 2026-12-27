@@ -16,6 +16,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -49,11 +50,14 @@ class NotebooksTest {
             val scope = rememberCoroutineScope()
             val e = remember { NotebooksEngine(fake, scope, store = fake) }
             engine = e
+            val overlay = rememberWorkspaceOverlayState()
             RnoteTheme(darkTheme = dark, reducedMotion = true) {
                 Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White)) {
                     Box(modifier = Modifier.fillMaxHeight().width(width.dp)) {
-                        WorkspaceBrowser(e)
+                        WorkspaceBrowser(e, overlay = overlay)
                     }
+                    // The app puts the menus and dialogs above everything, over the whole window.
+                    WorkspaceOverlays(e.state, e.actions, overlay = overlay)
                 }
             }
         }
@@ -397,6 +401,29 @@ class NotebooksTest {
         rule.waitUntil(3000) { rule.onAllNodesWithTag("workspace-dialog").fetchSemanticsNodes().isEmpty() }
         // It was accepted as a real folder change, not refused as "already is the workspace".
         assertTrue(fake.log.any { it.startsWith("setWorkspaceFolder w1 content://tree/a%3Atwo/School") })
+    }
+
+    @Test
+    fun dialogCoversTheWholeWindowNotOnlyTheSidebar() {
+        val fake = FakeNotebooks(
+            mutableListOf(FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder")),
+        )
+        show(fake, width = 360)
+        waitFor("file-list")
+        rule.onNodeWithTag("workspace-edit").performClick()
+        waitFor("workspace-dialog")
+        rule.waitForIdle()
+        val card = rule.onNodeWithTag("workspace-dialog").fetchSemanticsNode().boundsInWindow
+        val root = rule.onRoot().fetchSemanticsNode().boundsInWindow
+        // The dialog card is centred in the whole window, not in the 360 dp sidebar at its left.
+        assertTrue(
+            "card=" + card + " root=" + root,
+            kotlin.math.abs(card.center.x - root.center.x) < 4f,
+        )
+        assertTrue(
+            "card=" + card + " root=" + root,
+            kotlin.math.abs(card.center.y - root.center.y) < 4f,
+        )
     }
 
     @Test

@@ -30,7 +30,6 @@ class FakeNotebooks(
     /** The tree Uri of each folder workspace, by workspace id. */
     val folderUris = mutableMapOf<String, String>()
     var preview: NotebooksDeletionPreview? = NotebooksDeletionPreview(notes = 2, others = 1, folders = 1)
-    var permanent = false
     /** True: countWorkspaceContent throws, as when the listing fails. */
     var countFails = false
     var listWorkspacesGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -242,11 +241,6 @@ class FakeNotebooks(
 
     override fun workspaceSelected(id: String) {
         selectedIds += id
-    }
-
-    override suspend fun persistNotes() {
-        log += "persistNotes"
-        permanent = true
     }
 
     private fun uniqueName(dir: List<NotebooksEntry>, name: String): String {

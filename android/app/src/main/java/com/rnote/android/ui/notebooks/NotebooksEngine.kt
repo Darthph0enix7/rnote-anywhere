@@ -193,12 +193,6 @@ class NotebooksEngine(
         workspace != null && workspace.kind == NotebooksKind.Folder &&
             (workspace.permission == NotebooksPermission.Prompt || workspace.permission == NotebooksPermission.Denied)
 
-    /** True when the notes of the workspace shown live in the app's storage and may be lost with it. */
-    fun mayLoseNotes(): Boolean {
-        val storage = state.storage ?: return false
-        return !storage.persistent && current?.kind != NotebooksKind.Folder
-    }
-
     fun isOpen(entry: NotebooksEntry): Boolean = isOpenNote(state.openNote, state.workspaceId, state.segments, entry.name)
 
     // ---- Workspaces --------------------------------------------------------------------
@@ -400,24 +394,6 @@ class NotebooksEngine(
                 val list = callbacks.listWorkspaces()
                 state = state.copy(workspaces = list)
                 if (list.firstOrNull { it.id == w.id }?.permission == NotebooksPermission.Granted) loadFolder()
-            } catch (e: Throwable) {
-                if (e is CancellationException) throw e
-                state = state.copy(loadError = errorMessage(e))
-            }
-        }
-    }
-
-    private fun makePersistent() {
-        scope.launch {
-            try {
-                callbacks.persistNotes()
-                val storage = try {
-                    callbacks.storageInfo()
-                } catch (e: Throwable) {
-                    if (e is CancellationException) throw e
-                    null
-                }
-                state = state.copy(storage = storage)
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
@@ -813,7 +789,6 @@ class NotebooksEngine(
         override fun applyWorkspace(fields: NotebooksFields) = this@NotebooksEngine.applyWorkspace(fields)
         override fun addWorkspaceFolder() = this@NotebooksEngine.addWorkspaceFolder()
         override fun requestPermission() = this@NotebooksEngine.requestPermission()
-        override fun makePersistent() = this@NotebooksEngine.makePersistent()
         override fun openHit(hit: NotebooksSearchHit) = this@NotebooksEngine.openHit(hit)
         override fun notifyChanged() = this@NotebooksEngine.notifyChanged()
     }

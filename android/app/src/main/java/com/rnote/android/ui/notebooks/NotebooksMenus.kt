@@ -45,7 +45,6 @@ fun folderMenuEntries(
     onNewNote: () -> Unit,
     onToggleSearch: () -> Unit,
     onTrash: () -> Unit,
-    onPersist: () -> Unit,
 ): List<MenuEntry> {
     val list = mutableListOf<MenuEntry>(
         MenuEntry.Item("new-folder", "Create new Folder", icon = "folder", run = onNewFolder),
@@ -59,9 +58,6 @@ fun folderMenuEntries(
         list += MenuEntry.Separator("sep-folder-2")
         val quota = if (storage.quota != null && storage.quota > 0) " of ${formatBytes(storage.quota)}" else ""
         list += MenuEntry.Item("storage-info", "${formatBytes(storage.usage)} used$quota", icon = "info", disabled = true, run = {})
-        if (!storage.persistent) {
-            list += MenuEntry.Item("folder-menu-persist", "Keep on this device", icon = "lock", run = onPersist)
-        }
     }
     return list
 }

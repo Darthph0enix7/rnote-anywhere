@@ -229,7 +229,6 @@ interface NotebooksActions {
 
     fun addWorkspaceFolder()
     fun requestPermission()
-    fun makePersistent()
     fun openHit(hit: NotebooksSearchHit)
     /** The app saved a note: the list refreshes. */
     fun notifyChanged()
@@ -298,9 +297,6 @@ interface NotebooksCallbacks {
 
     /** The user picked a workspace: the app remembers it. */
     fun workspaceSelected(id: String) {}
-
-    /** "Keep on this device": the app asks the platform to keep its storage. */
-    suspend fun persistNotes() {}
 }
 
 /**
