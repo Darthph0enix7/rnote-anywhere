@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -80,6 +82,7 @@ import com.rnote.android.ui.components.RnoteIconButton
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.motion.RnoteMotion
 import com.rnote.android.ui.theme.LocalRnoteColors
+import com.rnote.android.ui.theme.LocalRnoteContentColor
 import com.rnote.android.ui.theme.LocalRnoteMotion
 import com.rnote.android.ui.theme.RnoteDimens
 import com.rnote.android.ui.theme.RnoteShadows
@@ -383,8 +386,12 @@ fun TabOverview(
             }
         }
 
-        BackHandler(enabled = !leaving) {
-            if (searching) {
+        // Back closes the search field first, then the overview; while the overview is leaving
+        // it stays consumed, so it never reaches the app below (the web stops its key there).
+        BackHandler(enabled = true) {
+            if (leaving) {
+                // the layer is on its way out: ignore the key
+            } else if (searching) {
                 searching = false
                 query = ""
             } else {
@@ -403,6 +410,31 @@ fun TabOverview(
 
         val processing = leaving
         Box(modifier = Modifier.fillMaxSize().testTag("overview")) {
+            // The input of the layer, after `inert={overviewOpen && !overviewLeaving}` and
+            // `.overview.leaving { pointer-events: none }` of App.svelte and Overview.svelte:
+            // while the overview is open a full-size layer takes every touch (also in the empty
+            // places of the header and beside the cards), so nothing reaches the app below; while
+            // it is leaving the layer is not there any more, the touches reach the app below and
+            // the body below drops its click modifiers so that they are not hit on the way out.
+            // The layer sits after the body and before the flying picture, so the pen draws on
+            // the page while the card grows back to it.
+            if (processing) {
+                // Nothing here: the layer is not there any more and touches reach the app below
+                // (the body's buttons and cards lost their click modifiers for the same reason).
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("overview-sink")
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                )
+            }
             // The body: header, cards, New Tab. It takes no input while leaving.
             Box(
                 modifier = Modifier
@@ -429,7 +461,9 @@ fun TabOverview(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(scroll)
+                            // While leaving the grid scrolls nowhere: a scrollable still takes
+                            // the drags and taps of its area, which have to go to the page below.
+                            .then(if (processing) Modifier else Modifier.verticalScroll(scroll))
                             .padding(top = OverviewLayout.PAD_TOP.dp, bottom = OverviewLayout.BOTTOM.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
@@ -527,8 +561,6 @@ fun TabOverview(
                         }
                         .testTag("overview-zoom"),
                 )
-                // Touch nothing while it flies
-                Box(modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -559,16 +591,22 @@ private fun OverviewHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        RnoteIconButton(
-            icon = "search",
-            contentDescription = "Search tabs",
-            onClick = onToggleSearch,
-            selected = searching,
-            enabled = enabled,
-            iconSize = 18.dp,
-            visualSize = 40.dp,
-            testTag = "overview-search-toggle",
-        )
+        // While leaving, no button: `RnoteIconButton` stays clickable when it is disabled (a
+        // disabled Compose button still takes its hits), so it would swallow the touch that has
+        // to reach the app below. The icon is drawn the same way without a button.
+        if (enabled) {
+            RnoteIconButton(
+                icon = "search",
+                contentDescription = "Search tabs",
+                onClick = onToggleSearch,
+                selected = searching,
+                iconSize = 18.dp,
+                visualSize = 40.dp,
+                testTag = "overview-search-toggle",
+            )
+        } else {
+            IconButtonPlaceholder(icon = "search", selected = searching, contentDescription = "Search tabs", testTag = "overview-search-toggle")
+        }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (searching) {
                 BasicTextField(
@@ -604,15 +642,50 @@ private fun OverviewHeader(
                 )
             }
         }
-        RnoteIconButton(
-            icon = "close",
-            contentDescription = "Close Tab Overview",
-            onClick = onClose,
-            enabled = enabled,
-            iconSize = 18.dp,
-            visualSize = 40.dp,
-            testTag = "overview-close",
-        )
+        if (enabled) {
+            RnoteIconButton(
+                icon = "close",
+                contentDescription = "Close Tab Overview",
+                onClick = onClose,
+                iconSize = 18.dp,
+                visualSize = 40.dp,
+                testTag = "overview-close",
+            )
+        } else {
+            IconButtonPlaceholder(icon = "close", contentDescription = "Close Tab Overview", testTag = "overview-close")
+        }
+    }
+}
+
+/**
+ * The same icon button as `RnoteIconButton` for a compact 40 dp visual, drawn without any
+ * click: the 48 dp box the touch target would be, the icon centred in it. Used while the
+ * overview is leaving, where a touch must reach the app below.
+ */
+@Composable
+private fun IconButtonPlaceholder(
+    icon: String,
+    contentDescription: String,
+    testTag: String,
+    selected: Boolean = false,
+) {
+    val colors = LocalRnoteColors.current
+    Box(
+        modifier = Modifier
+            .sizeIn(minWidth = RnoteDimens.tap, minHeight = RnoteDimens.tap)
+            .semantics { this.contentDescription = contentDescription }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(RnoteDimens.radiusControl))
+                .background(if (selected) colors.selected else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            RnoteIcon(name = icon, size = 18.dp, tint = LocalRnoteContentColor.current)
+        }
     }
 }
 
@@ -662,13 +735,20 @@ private fun Card(
                 .clip(shape)
                 .background(colors.desk)
                 .onGloballyPositioned { onBounds(it.boundsInWindow()) }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = enabled,
-                    onClickLabel = tab.title + (if (tab.dirty) ", unsaved changes" else ""),
-                    role = Role.Button,
-                    onClick = onOpen,
+                .then(
+                    // A disabled clickable still takes the hits of its area: while the overview
+                    // is leaving there is no click at all, so the touch reaches the page below.
+                    if (enabled) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = tab.title + (if (tab.dirty) ", unsaved changes" else ""),
+                            role = Role.Button,
+                            onClick = onOpen,
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
                 .semantics { if (active) contentDescription = "Current tab: ${tab.title}" }
                 .testTag("overview-thumb-${tab.id}"),
@@ -741,12 +821,17 @@ private fun CardCloseButton(
         modifier = modifier
             .size(RnoteDimens.tap)
             .clip(CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
+            .then(
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .semantics { contentDescription = "Close $title" },
         contentAlignment = Alignment.Center,
@@ -775,12 +860,17 @@ private fun NewTabButton(onClick: () -> Unit, modifier: Modifier = Modifier, ena
             .rnoteShadow(RnoteDimens.radiusButton, RnoteShadows.Shadow1)
             .clip(shape)
             .background(colors.accent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
+            .then(
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .padding(horizontal = 18.dp)
             .testTag("overview-new"),
