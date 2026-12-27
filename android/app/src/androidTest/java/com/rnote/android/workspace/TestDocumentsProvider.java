@@ -147,6 +147,10 @@ public class TestDocumentsProvider extends ContentProvider {
         Uri uri = extras.getParcelable("uri");
         String name = extras.getString(Document.COLUMN_DISPLAY_NAME);
         File source = fileOf(documentIdOf(uri));
+        // A provider that answers a rename with another name than asked: a name starting with
+        // "weird" comes back as "give-<name>", as some providers do. SafDir must put the old name
+        // back and let the caller copy under the name asked for.
+        if (name != null && name.startsWith("weird")) name = "give-" + name;
         File target = new File(source.getParentFile(), name);
         if (target.exists()) throw new IllegalStateException("already there: " + name);
         if (!source.renameTo(target)) throw new IllegalStateException("could not rename");

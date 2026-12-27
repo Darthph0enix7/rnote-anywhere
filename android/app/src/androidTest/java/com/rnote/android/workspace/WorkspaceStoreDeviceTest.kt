@@ -394,6 +394,20 @@ class WorkspaceStoreDeviceTest {
     }
 
     @Test
+    fun aProviderThatRenamesToAnotherNameDoesNotLeaveTheNoteMisnamed() = runBlocking {
+        // TestDocumentsProvider renames a name starting with "weird" to "give-weird...". The rename
+        // must not leave the note under a name nobody asked for: it is back under the old name and
+        // copied under the new one.
+        val (store, _) = storeWith(granted = true)
+        val workspace = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk"))
+        val created = store.createNote(workspace.id, emptyList(), name = "note", content = bytes("one"))
+        val renamed = store.renameEntry(workspace.id, emptyList(), created.name, "weird.rnote")
+        assertEquals("weird.rnote", renamed.name)
+        assertEquals("one", text(store.readNote(NoteRef(workspace.id, emptyList(), "weird.rnote")).bytes))
+        assertEquals(listOf("weird.rnote"), store.listEntries(workspace.id, emptyList(), EntryFilter.NOTES).map { it.name })
+    }
+
+    @Test
     fun reassignFolderRefusesAPrivateWorkspace() = runBlocking {
         val (store, _) = storeWith(granted = true)
         val privateWs = store.createPrivateWorkspace(WorkspaceFields(name = "School"))
