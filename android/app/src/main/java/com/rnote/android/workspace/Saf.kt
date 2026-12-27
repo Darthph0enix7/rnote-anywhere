@@ -252,29 +252,34 @@ internal class SafDir(
 
     /**
      * Moves a document into another folder of the same provider with DocumentsContract.moveDocument,
-     * where the provider says it can (FLAG_SUPPORTS_MOVE) and the target name is free. The provider
+     * where the provider says it can (FLAG_SUPPORTS_MOVE) and the target name is free. A provider's
+     * move keeps the name, so an entry that needs another one is copied by the caller. The provider
      * moves the whole document, children of a folder included. Returns false when the provider can
-     * not move it; a failure the provider reports throws, and [Tree] then copies and verifies.
+     * not move it. A failure throws, and [Tree] looks where the entry is before it copies.
      */
     override fun moveEntry(fromDir: FsDir, fromName: String, destination: FsDir, destinationName: String): Boolean {
         if (fromDir !is SafDir || destination !is SafDir) return false
         if (fromDir.authority != authority || destination.authority != authority) return false
+        if (fromName != destinationName) return false
         val found = fromDir.row(fromName)
             ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
         if (found.flags and Document.FLAG_SUPPORTS_MOVE == 0) return false
         if (destination.rows().any { it.name.lowercase() == destinationName.lowercase() }) return false
-        val moved = DocumentsContract.moveDocument(resolver, fromDir.docUri(found.id), fromDir.docUri(), docUri()) ?: return false
+        val moved = DocumentsContract.moveDocument(resolver, fromDir.docUri(found.id), fromDir.docUri(), docUri())
+            ?: fail(ErrorCode.UNKNOWN, "Could not move \"$fromName\".", fromName)
         val movedId = DocumentsContract.getDocumentId(moved)
-        if ((displayName(movedId) ?: destinationName) != destinationName) {
-            // The provider gave the moved file another name. Move it back where it came from and
-            // let the caller copy it under the right name; a name nobody asked for must not stay.
-            try {
-                DocumentsContract.moveDocument(resolver, moved, docUri(), fromDir.docUri())
-            } catch (_: Exception) {
-            }
-            fail(ErrorCode.UNKNOWN, "Could not move \"$fromName\": the provider gave it another name.", fromName)
+        val actual = displayName(movedId) ?: destinationName
+        if (actual == destinationName) return true
+        // The provider gave the moved file another name. Move it back where it came from and let the
+        // caller copy it under the right name; a name nobody asked for must not stay.
+        try {
+            DocumentsContract.moveDocument(resolver, docUri(movedId), docUri(), fromDir.docUri())
+        } catch (_: Exception) {
+            // where it is now is checked below
         }
-        return true
+        if (fromDir.row(fromName) != null) return false
+        val where = if (row(actual) != null) this.name else fromDir.name
+        fail(ErrorCode.UNKNOWN, "Could not move \"$fromName\": it is called \"$actual\" in \"$where\" now.", fromName)
     }
 
     override fun remove(name: String) {

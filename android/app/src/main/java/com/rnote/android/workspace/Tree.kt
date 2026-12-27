@@ -272,18 +272,39 @@ internal object Tree {
         if (sameEntry(fromDir, name, toDir, to)) return source
         if (existing != null && !replace) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already there.", to)
         if (existing == null) {
-            val moved = if (fromDir.sameAs(toDir)) renameInPlace(toDir, name, to) else toDir.moveEntry(fromDir, name, toDir, to)
+            val moved = if (fromDir.sameAs(toDir)) renameInPlace(toDir, name, to) else moveNatively(fromDir, name, toDir, to)
             if (moved) return findChild(toDir, to) ?: fail(ErrorCode.UNKNOWN, "Could not move \"$name\".", name)
         }
         // Copy, verify, then remove the source. A failed copy leaves the source in place.
-        copyInto(fromDir, name, toDir, to, replace)
+        copyInto(fromDir, name, toDir, to, replace, Meta.MOVE)
         try {
             fromDir.remove(name)
         } catch (_: Exception) {
-            val where = if (toDir.name == name) "\"$to\"" else "\"$to\" in \"${toDir.name}\""
-            fail(ErrorCode.UNKNOWN, "A copy of \"$name\" was made as $where, but the original could not be removed.", name)
+            val where = if (fromDir.sameAs(toDir)) "\"$to\"" else "\"$to\" in \"${toDir.name}\""
+            throw Fail(
+                ErrorCode.UNKNOWN,
+                "A copy of \"$name\" was made as $where, but the original could not be removed.",
+                name,
+                copyMade = true,
+            )
         }
         return findChild(toDir, to) ?: fail(ErrorCode.UNKNOWN, "Could not move \"$name\".", name)
+    }
+
+    /**
+     * The storage's own move into another folder. A provider can report a failure before or after it
+     * moved the entry, so after one the place of the entry decides: still at its source, it is copied
+     * instead (false); arrived, it counts as moved (true); in neither place, the failure is passed on.
+     */
+    private fun moveNatively(fromDir: FsDir, name: String, toDir: FsDir, to: String): Boolean {
+        val failure = try {
+            return toDir.moveEntry(fromDir, name, toDir, to)
+        } catch (error: Exception) {
+            error
+        }
+        if (findChild(fromDir, name) != null) return false
+        if (findChild(toDir, to) != null) return true
+        throw failure
     }
 
     /**
@@ -354,7 +375,14 @@ internal object Tree {
      * written as a new file, verified, and only then takes the old one's place (a rename in a
      * private folder, the verified replacement of a picked folder).
      */
-    fun copyInto(fromDir: FsDir, name: String, toDir: FsDir, to: String, replace: Boolean) {
+    private fun copyInto(
+        fromDir: FsDir,
+        name: String,
+        toDir: FsDir,
+        to: String,
+        replace: Boolean,
+        meta: Meta = Meta.PERSONAL,
+    ) {
         val source = findChild(fromDir, name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
         val existing = findChild(toDir, to)
         if (sameEntry(fromDir, name, toDir, to)) return
@@ -365,14 +393,14 @@ internal object Tree {
             if (existing == null) {
                 val created = toDir.createDir(to)
                 try {
-                    copyChildren(fromDir, name, created, Meta.PERSONAL)
+                    copyChildren(fromDir, name, created, meta)
                 } catch (error: Exception) {
                     toDir.removeQuietly(to)
                     throw error
                 }
             } else {
                 val created = toDir.subdir(to)
-                copyChildren(fromDir, name, created, Meta.PERSONAL)
+                copyChildren(fromDir, name, created, meta)
             }
             return
         }
@@ -778,13 +806,8 @@ internal object Tree {
             }
         }
         val target = freeNameFor(destination, entryName)
-        try {
-            moveTo(trash, entryName, destination, target, replace = false)
-        } catch (error: Exception) {
-            // The entry only stays where it is: the record stays with it.
-            if (findChild(trash, entryName) != null) trash.removeQuietly(recordName(entryName))
-            throw error
-        }
+        // When this fails the entry is still in the trash, and its record stays with it.
+        moveTo(trash, entryName, destination, target, replace = false)
         // The entry left the trash: only now is its record removed.
         trash.removeQuietly(recordName(entryName))
         return target to segments

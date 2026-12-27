@@ -148,6 +148,27 @@ public class TestDocumentsProvider extends ContentProvider {
         String path = uri.getPath() == null ? "" : uri.getPath();
         if (path.endsWith("/children")) {
             File parent = fileOf(documentIdOf(uri));
+            // A folder with one of these names is listed badly, in the ways providers do.
+            Bundle extras = new Bundle();
+            switch (parent.getName()) {
+                case "list-null":
+                    return null;
+                case "list-loading":
+                    extras.putBoolean(DocumentsContract.EXTRA_LOADING, true);
+                    cursor.setExtras(extras);
+                    return cursor;
+                case "list-error":
+                    extras.putString(DocumentsContract.EXTRA_ERROR, "injected");
+                    cursor.setExtras(extras);
+                    return cursor;
+                case "list-no-id":
+                    cursor.newRow().add(Document.COLUMN_DISPLAY_NAME, "a.rnote");
+                    return cursor;
+                case "list-no-name":
+                    cursor.newRow().add(Document.COLUMN_DOCUMENT_ID, "x");
+                    return cursor;
+                default:
+            }
             File[] children = parent.listFiles();
             if (children != null) {
                 java.util.Arrays.sort(children, (a, b) -> a.getName().compareTo(b.getName()));
@@ -167,7 +188,9 @@ public class TestDocumentsProvider extends ContentProvider {
                 .add(Document.COLUMN_DISPLAY_NAME, id.equals(ROOT_ID) ? "Test folder" : file.getName())
                 .add(Document.COLUMN_MIME_TYPE, file.isDirectory() ? Document.MIME_TYPE_DIR : "application/octet-stream")
                 .add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
-                .add(Document.COLUMN_SIZE, file.isDirectory() ? null : file.length())
+                // A name starting with "huge" reports a size no note may have.
+                .add(Document.COLUMN_SIZE, file.isDirectory() ? null
+                        : file.getName().startsWith("huge") ? Long.valueOf(1L << 40) : Long.valueOf(file.length()))
                 .add(Document.COLUMN_FLAGS,
                         Document.FLAG_SUPPORTS_RENAME
                         | Document.FLAG_SUPPORTS_DELETE
@@ -297,7 +320,9 @@ public class TestDocumentsProvider extends ContentProvider {
                 || failByMarker(targetParent, "move", source.getName())) {
             throw new IllegalStateException("injected move failure: " + source.getName());
         }
-        File target = new File(targetParent, source.getName());
+        // A name starting with "odd" is given another name by the move.
+        String movedName = source.getName().startsWith("odd") ? "moved-" + source.getName() : source.getName();
+        File target = new File(targetParent, movedName);
         if (target.exists()) throw new IllegalStateException("already there: " + target.getName());
         if (!source.renameTo(target)) throw new IllegalStateException("could not move " + source.getName());
         Bundle out = new Bundle();

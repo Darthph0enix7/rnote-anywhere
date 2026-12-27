@@ -84,20 +84,13 @@ class WorkspaceStore private constructor(
      */
     private fun load() {
         if (loaded) return
-        val read = meta.read()
-        if (meta.damaged) {
-            records = read
-            loaded = true
-            adoptPrivateFolders()
-            return
-        }
-        records = read
+        val existed = meta.exists
+        records = meta.read()
         loaded = true
-        // The list file is missing (a first run, or it was deleted) while the private workspace
-        // folders are still there: adopt them, exactly as for a damaged list, so the notes are
-        // reachable and the next save does not leave them unlisted. Nothing to adopt means a first
-        // run and costs nothing but a folder listing.
-        if (read.isEmpty()) adoptPrivateFolders()
+        // Without a usable list (a first run, a deleted or a damaged file) the private workspace
+        // folders are adopted, so their notes stay reachable. A list that is there but empty is
+        // right: a workspace that was removed while keeping its notes must not come back.
+        if (!existed || meta.damaged) adoptPrivateFolders()
     }
 
     /**
@@ -271,23 +264,7 @@ class WorkspaceStore private constructor(
     suspend fun isEmptyWorkspace(id: String): Boolean = onIo {
         guarded("check the workspace") {
             load()
-            val record = find(id)
-            val dir = try {
-                rootOf(record, create = false)
-            } catch (error: WorkspaceException) {
-                if (error.code == ErrorCode.WORKSPACE_NOT_FOUND) return@onIo true
-                throw error
-            }
-            for (name in dir.rawNames()) {
-                if (name == Names.TRASH_SEGMENT) {
-                    if (dir.subdir(name).rawNames().isNotEmpty()) return@onIo false
-                    continue
-                }
-                if (name.startsWith(".rnote-tmp-")) continue
-                // Any other entry at all, hidden or not: notes, files, folders.
-                return@onIo false
-            }
-            true
+            isEmptyWorkspaceSync(find(id))
         }
     }
 
@@ -330,13 +307,20 @@ class WorkspaceStore private constructor(
     }
 
     private fun isEmptyWorkspaceSync(record: WorkspaceMeta.Stored): Boolean {
-        val dir = rootOf(record, create = false)
+        val dir = try {
+            rootOf(record, create = false)
+        } catch (error: Fail) {
+            // A private folder that is gone holds nothing.
+            if (error.code == ErrorCode.WORKSPACE_NOT_FOUND) return true
+            throw error
+        }
         for (name in dir.rawNames()) {
             if (name == Names.TRASH_SEGMENT) {
                 if (dir.subdir(name).rawNames().isNotEmpty()) return false
                 continue
             }
-            if (name.startsWith(".rnote-tmp-")) continue
+            if (name.startsWith(TEMP_PREFIX)) continue
+            // Any other entry at all, hidden or not: notes, files, folders.
             return false
         }
         return true
@@ -528,7 +512,7 @@ class WorkspaceStore private constructor(
                 val root = if (workspace == null) {
                     try {
                         dirAt(record, emptyList(), create = false)
-                    } catch (_: WorkspaceException) {
+                    } catch (_: Fail) {
                         continue
                     }
                 } else {
@@ -536,7 +520,7 @@ class WorkspaceStore private constructor(
                 }
                 try {
                     searchInto(record.id, root, emptyList(), needle, hits)
-                } catch (error: WorkspaceException) {
+                } catch (error: Fail) {
                     if (workspace != null) throw error
                 }
             }
@@ -577,15 +561,12 @@ class WorkspaceStore private constructor(
         name: String? = null,
         content: ByteArray = ByteArray(0),
     ): FolderEntry = onWrite {
-        load()
-        val record = find(workspace)
-        val dir = dirAt(record, segments, create = false)
-        val preferred = if (name == null) "note" else Names.checkName(name)
-        val chosen = guarded("create the note", preferred) {
+        guarded("create the note", name) {
+            load()
+            val dir = dirAt(find(workspace), segments, create = false)
+            val preferred = if (name == null) "note" else Names.checkName(name)
             val taken = Tree.listDir(dir).map { it.name.lowercase() }.toSet()
-            Names.uniqueNoteName({ taken.contains(it.lowercase()) }, preferred)
-        }
-        guarded("create the note", chosen) {
+            val chosen = Names.uniqueNoteName({ taken.contains(it.lowercase()) }, preferred)
             val written = Tree.writeNote(dir, chosen, content, replace = false, expect = null)
             emit(WorkspaceChange(workspace, segments, written.entry.name, WorkspaceChange.Action.CREATED))
             FolderEntry(workspace, segments, written.entry)
@@ -739,7 +720,7 @@ class WorkspaceStore private constructor(
             val item = try {
                 Tree.trashEntry(dir, name, segments, trash)
             } catch (error: Fail) {
-                if (error.code == ErrorCode.UNKNOWN && error.message.contains("original could not be removed")) {
+                if (error.copyMade) {
                     // A complete copy is in the trash and its record is kept with it, so the entry
                     // is also listed there. Tell the caller that it is in both places.
                     emit(WorkspaceChange(workspace, emptyList(), null, WorkspaceChange.Action.TRASHED))
@@ -758,7 +739,7 @@ class WorkspaceStore private constructor(
             val record = find(workspace)
             val trash = try {
                 trashOf(record, create = false)
-            } catch (error: WorkspaceException) {
+            } catch (error: Fail) {
                 if (error.code == ErrorCode.FOLDER_NOT_FOUND) return@onIo emptyList()
                 throw error
             }

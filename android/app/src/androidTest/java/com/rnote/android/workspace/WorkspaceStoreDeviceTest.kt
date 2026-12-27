@@ -382,21 +382,111 @@ class WorkspaceStoreDeviceTest {
         assertTrue("extras: $extras", extras.contains("android.content.extra.TARGET_URI=") && extras.contains("to\n"))
     }
 
+    private fun providerRoot() = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
+
+    private fun read(dir: FsDir, name: String): String = text(dir.openRead(name).use { it.readBytes() })
+
     @Test
-    fun aBigFileInAPickedFolderCanBeTrashed() = runBlocking {
+    fun aFileTooBigToOpenCanBeTrashedInAPickedFolder() = runBlocking {
         val (store, _) = storeWith(granted = true)
         val workspace = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk"))
-        val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
-        // A file larger than the note-reading limit, made of many blocks so no giant buffer stays in memory.
-        val big = root.createFile("big.pdf") { out ->
-            val block = ByteArray(1024 * 1024) { 1 }
-            repeat(4) { out.write(block) }
+        val root = providerRoot()
+        // The provider reports a size above the limit for names starting with "huge".
+        root.createFile("huge.pdf") { out -> out.write(bytes("pdf")) }
+        // Without the provider's move the file is copied, which must not stop at the limit either.
+        root.createFile(".provider-fail-always-move") { }
+        assertEquals(ErrorCode.TOO_BIG, errorCode { store.readNote(NoteRef(workspace.id, emptyList(), "huge.pdf")) })
+        assertEquals("huge.pdf", store.trashEntry(workspace.id, emptyList(), "huge.pdf").name)
+        assertFalse("huge.pdf" in root.rawNames())
+        assertEquals("pdf", read(root.subdir(".trash"), "huge.pdf"))
+    }
+
+    @Test
+    fun twoNotesOfOneNameGoThroughTheTrashOfAPickedFolder() = runBlocking {
+        val (store, _) = storeWith(granted = true)
+        val id = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk")).id
+        for (content in listOf("first", "second")) {
+            store.createNote(id, emptyList(), name = "note", content = bytes(content))
+            store.trashEntry(id, emptyList(), "note.rnote")
         }
-        assertEquals("big.pdf", big)
-        val trashed = store.trashEntry(workspace.id, emptyList(), "big.pdf")
-        assertEquals("big.pdf", trashed.name)
-        assertTrue(root.rawNames().none { it == "big.pdf" })
-        assertEquals(listOf("big.pdf"), store.listTrash(workspace.id).map { it.name })
+        val trash = providerRoot().subdir(".trash")
+        assertEquals("first", read(trash, "note.rnote"))
+        assertEquals("second", read(trash, "note - 1.rnote"))
+
+        store.createNote(id, emptyList(), name = "note", content = bytes("third"))
+        val restored = store.restoreFromTrash(id, "note.rnote")
+        assertEquals("first", read(providerRoot(), restored.name))
+        assertEquals("third", read(providerRoot(), "note.rnote"))
+        assertEquals(listOf("note - 1.rnote"), store.listTrash(id).map { it.name })
+    }
+
+    @Test
+    fun aMoveTheProviderRefusesIsCopied() = runBlocking {
+        val (store, _) = storeWith(granted = true)
+        val id = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk")).id
+        store.createFolder(id, emptyList(), "to")
+        store.createNote(id, emptyList(), name = "note", content = bytes("the note"))
+        providerRoot().createFile(".provider-fail-always-move") { }
+        store.moveEntry(EntryRef(id, emptyList(), "note.rnote"), EntryRef(id, listOf("to"), ""))
+        assertEquals("the note", read(providerRoot().subdir("to"), "note.rnote"))
+        assertFalse("note.rnote" in providerRoot().rawNames())
+    }
+
+    @Test
+    fun aMoveThatGivesAnotherNameSaysWhereTheFileIs() = runBlocking {
+        // The provider moves "odd.rnote" as "moved-odd.rnote" and keeps that name on the way back.
+        val (store, _) = storeWith(granted = true)
+        val id = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk")).id
+        store.createFolder(id, emptyList(), "from")
+        store.createFolder(id, emptyList(), "to")
+        store.createNote(id, listOf("from"), name = "odd", content = bytes("the note"))
+        val message = try {
+            store.moveEntry(EntryRef(id, listOf("from"), "odd.rnote"), EntryRef(id, listOf("to"), ""))
+            "no error"
+        } catch (error: WorkspaceException) {
+            error.message
+        }
+        assertTrue(message, message.contains("\"moved-odd.rnote\" in \"from\""))
+        assertEquals("the note", read(providerRoot().subdir("from"), "moved-odd.rnote"))
+        assertEquals(emptyList<String>(), providerRoot().subdir("to").rawNames())
+    }
+
+    @Test
+    fun aSearchOfEverythingSkipsAFolderWithoutPermission() = runBlocking {
+        val (store, storage) = storeWith(granted = true)
+        val picked = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk"))
+        val own = store.createPrivateWorkspace(WorkspaceFields(name = "Own"))
+        store.createNote(picked.id, emptyList(), name = "lecture", content = bytes("a"))
+        store.createNote(own.id, emptyList(), name = "lecture", content = bytes("b"))
+        assertEquals(2, store.search("lecture").size)
+        storage.granted = false
+        assertEquals(listOf(own.id), store.search("lecture").map { it.workspace })
+        assertEquals(ErrorCode.NEEDS_PERMISSION, errorCode { store.search("lecture", picked.id) })
+    }
+
+    @Test
+    fun aFolderThatIsNotListedInFullIsNeverMovedOrTakenAsEmpty() = runBlocking {
+        val (store, _) = storeWith(granted = true)
+        val id = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk")).id
+        val own = store.createPrivateWorkspace(WorkspaceFields(name = "Own")).id
+        val root = providerRoot()
+        // Moving has to copy, so the content of the folder is listed.
+        root.createFile(".provider-fail-always-move") { }
+        for (broken in listOf("list-null", "list-loading", "list-error", "list-no-id", "list-no-name")) {
+            root.createDir("plain").createFile("a.rnote") { out -> out.write(bytes(broken)) }
+            assertTrue(root.renameFrom(root, "plain", broken))
+            errorCode { store.moveEntry(EntryRef(id, emptyList(), broken), EntryRef(own, emptyList(), "")) }
+            errorCode { store.trashEntry(id, emptyList(), broken) }
+            val tree = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, broken)
+            val inside = store.addFolderWorkspace(tree, WorkspaceFields(name = broken))
+            errorCode { store.isEmptyWorkspace(inside.id) }
+
+            assertEquals(broken, emptyList<String>(), store.listFolder(own).map { it.name })
+            assertEquals(broken, emptyList<String>(), store.listTrash(id).map { it.name })
+            assertTrue(root.renameFrom(root, broken, "plain"))
+            assertEquals(broken, read(root.subdir("plain"), "a.rnote"))
+            root.remove("plain")
+        }
     }
 
     @Test

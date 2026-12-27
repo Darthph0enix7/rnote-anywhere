@@ -40,8 +40,16 @@ class WorkspaceException(
     val entryName: String? = null,
 ) : Exception(message)
 
-/** What a file system layer raises before the store turns it into a [WorkspaceException]. */
-internal class Fail(val code: ErrorCode, override val message: String, val entryName: String? = null) : Exception(message)
+/**
+ * What a file system layer raises before the store turns it into a [WorkspaceException].
+ * [copyMade] is true when a move made its complete copy but could not remove the original.
+ */
+internal class Fail(
+    val code: ErrorCode,
+    override val message: String,
+    val entryName: String? = null,
+    val copyMade: Boolean = false,
+) : Exception(message)
 
 internal fun fail(code: ErrorCode, message: String, entryName: String? = null): Nothing = throw Fail(code, message, entryName)
 

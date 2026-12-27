@@ -232,44 +232,30 @@ class StorageSafetyTest {
         assertFalse(exists(from, "note.rnote"))
     }
 
-    private class SharedRemoves {
-        var count = 0
-    }
-
-    /** A picked fake whose removes are counted in [shared]: a native move must count none. */
-    private class CountingPicked(private val base: PickedLike, private val shared: SharedRemoves) : FsDir by base {
-        override fun remove(name: String) {
-            shared.count++
-            base.remove(name)
-        }
-        override fun subdir(name: String): FsDir = CountingPicked(base.subdir(name) as PickedLike, shared)
-        override fun child(name: String): FsDir? = base.child(name)?.let { CountingPicked(it as PickedLike, shared) }
-    }
-
     @Test
     fun aProviderMoveIsUsedWhenItSupportsItAndTheNameIsFree() {
-        val base = dir("picked2")
-        val picked = PickedLike(base, moveNative = true)
-        val shared = SharedRemoves()
-        val from = CountingPicked(picked.createDir("from") as PickedLike, shared)
+        // Every file the folder creates or removes: a native move does neither.
+        val calls = ArrayList<String>()
+        val picked = PickedLike(dir("picked2"), moveNative = true, fail = { op, name ->
+            if (op == Op.CREATE_FILE || op == Op.REMOVE) calls.add("$op $name")
+            false
+        })
+        val from = picked.createDir("from")
         val to = picked.createDir("to")
         Tree.writeNote(from, "note.rnote", bytes("note"), replace = false, expect = null)
         Tree.makeFolder(from, "book")
         Tree.writeNote(from.subdir("book"), "in.rnote", bytes("in"), replace = false, expect = null)
         File(temp.root, "picked2/from/book/.hidden").writeText("h")
-        File(temp.root, "picked2/from/.nomedia").writeText("keep")
+        assertTrue("the calls are counted", calls.isNotEmpty())
+        calls.clear()
 
-        val moved = Tree.moveEntry(from, "book", to, replace = false)
-        assertEquals("book", moved.name)
+        assertEquals("book", Tree.moveEntry(from, "book", to, replace = false).name)
+        assertEquals("note.rnote", Tree.moveEntry(from, "note.rnote", to, replace = false).name)
+        assertEquals("nothing was copied or removed", emptyList<String>(), calls)
         assertEquals("in", readText(to.subdir("book"), "in.rnote"))
         assertEquals("h", File(temp.root, "picked2/to/book/.hidden").readText())
-        assertFalse(exists(from, "book"))
-        // The provider moved the folder: its source was not removed by name, so nothing was copied.
-        assertEquals("book was moved natively", false, exists(from, "book"))
-        assertEquals("note.rnote", Tree.moveEntry(from, "note.rnote", to, replace = false).name)
         assertEquals("note", readText(to, "note.rnote"))
-        assertFalse(exists(from, "note.rnote"))
-        assertEquals("keep", File(temp.root, "picked2/from/.nomedia").readText())
+        assertEquals(emptyList<String>(), from.rawNames())
     }
 
     @Test
@@ -445,5 +431,54 @@ class StoreSafetyTest {
         File(root, "d/note.rnote").writeText("ours")
         File(root, "d/note.rnote").setLastModified(stamp.modified)
         org.junit.Assert.assertTrue(Tree.isUnchanged(base, "note.rnote", stamp))
+    }
+
+    @org.junit.Test
+    fun aWorkspaceRemovedWithItsNotesKeptDoesNotComeBack() = runBlocking {
+        val root = File(temp.root, "w9")
+        val store = WorkspaceStore.openWith(FakeStorage(), root)
+        val w = store.privateWs("School")
+        store.createNote(w.id, emptyList(), name = "lecture", content = bytes("lecture"))
+        store.removeWorkspace(w.id, deleteNotes = false)
+
+        org.junit.Assert.assertEquals(emptyList<Workspace>(), WorkspaceStore.openWith(FakeStorage(), root).listWorkspaces())
+        org.junit.Assert.assertEquals("lecture", File(root, "rnote-workspaces/${w.id}/lecture.rnote").readText())
+    }
+
+    @org.junit.Test
+    fun aListWithOnlyUnknownEntriesIsNotMixedWithAdoptedFolders() = runBlocking {
+        val root = File(temp.root, "w10")
+        File(root, "rnote-workspaces/left").mkdirs()
+        val list = File(root, "workspaces.json")
+        val text = "{\"workspaces\":[{\"id\":\"x\",\"name\":\"Cloud\",\"kind\":\"cloud\"}]}"
+        list.writeText(text)
+        org.junit.Assert.assertEquals(emptyList<Workspace>(), WorkspaceStore.openWith(FakeStorage(), root).listWorkspaces())
+        org.junit.Assert.assertEquals(text, list.readText())
+    }
+
+    @org.junit.Test
+    fun aWorkspaceWithoutATrashListsAnEmptyTrash() = runBlocking {
+        val store = WorkspaceStore.openWith(FakeStorage(), File(temp.root, "w11"))
+        org.junit.Assert.assertEquals(emptyList<TrashItem>(), store.listTrash(store.privateWs().id))
+    }
+
+    @org.junit.Test
+    fun aWorkspaceWhoseFolderIsGoneIsEmptyAndDoesNotStopTheSearchOfTheOthers() = runBlocking {
+        val root = File(temp.root, "w12")
+        val store = WorkspaceStore.openWith(FakeStorage(), root)
+        val gone = store.privateWs("Gone")
+        val school = store.privateWs("School")
+        store.createNote(school.id, emptyList(), name = "lecture", content = bytes("x"))
+        File(root, "rnote-workspaces/${gone.id}").deleteRecursively()
+        org.junit.Assert.assertEquals(listOf("lecture.rnote"), store.search("lecture").map { it.entry.name })
+        org.junit.Assert.assertEquals(ErrorCode.WORKSPACE_NOT_FOUND, errorCode { store.search("lecture", gone.id) })
+        org.junit.Assert.assertTrue(store.isEmptyWorkspace(gone.id))
+        org.junit.Assert.assertFalse(store.isEmptyWorkspace(school.id))
+    }
+
+    @org.junit.Test
+    fun creatingANoteInAWorkspaceThatIsGoneGivesTheStoresOwnError() = runBlocking {
+        val store = WorkspaceStore.openWith(FakeStorage(), File(temp.root, "w13"))
+        org.junit.Assert.assertEquals(ErrorCode.WORKSPACE_NOT_FOUND, errorCode { store.createNote("nope") })
     }
 }

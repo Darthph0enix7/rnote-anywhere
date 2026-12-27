@@ -211,8 +211,8 @@ internal class PrivateDir(val file: File) : FsDir {
         val source = File(fromDir.file, fromName)
         if (!source.exists()) fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
         val target = File(destination.file, destinationName)
-        // Never over an existing entry: the caller replaces through a verified copy.
-        if (target.exists() && target.name != source.name) return false
+        // Never over an existing entry, whatever its name: the caller replaces through a verified copy.
+        if (target.exists() && target.canonicalFile != source.canonicalFile) return false
         // Same file system, so a plain rename is atomic and does not need more disk space.
         return source.renameTo(target)
     }
