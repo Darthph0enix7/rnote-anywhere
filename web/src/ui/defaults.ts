@@ -30,7 +30,7 @@ export function defaultShaperConfig(): ShaperConfig {
       fill_color: null,
       pressure_curve: 'const',
       line_cap: 'straight',
-      line_style: 'smooth',
+      line_style: 'solid',
     },
     rough_options: {
       stroke_width: 2.4,
