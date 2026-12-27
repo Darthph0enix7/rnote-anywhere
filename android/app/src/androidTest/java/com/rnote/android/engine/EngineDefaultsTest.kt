@@ -18,12 +18,14 @@ class EngineDefaultsTest {
     /** Every value with its path; numbers rounded, so that 2 and 2.0 are the same. */
     private fun flat(e: JsonElement, path: String = ""): Map<String, String> = when (e) {
         is JsonObject -> e.flatMap { (k, v) -> flat(v, "$path/$k").toList() }.toMap()
-        is JsonArray -> e.flatMapIndexed { i, v -> flat(v, "$path/$i").toList() }.toMap()
+        // The lists of the settings are sets, their order means nothing
+        is JsonArray -> e.sortedBy { it.toString() }.flatMapIndexed { i, v -> flat(v, "$path/$i").toList() }.toMap()
         is JsonPrimitive -> mapOf(path to (if (e.isString) e.content else e.doubleOrNull?.let { "%.3f".format(java.util.Locale.ROOT, it) } ?: e.content))
     }
 
+    /** What the interface has a value for; the engine has a few more fields. */
     private fun differences(a: Map<String, String>, b: Map<String, String>) =
-        (a.keys + b.keys).filter { a[it] != b[it] }.sorted().joinToString("\n") { "$it: interface ${a[it]}, engine ${b[it]}" }
+        a.keys.filter { a[it] != b[it] }.sorted().joinToString("\n") { "$it: interface ${a[it]}, engine ${b[it]}" }
 
     @Test
     fun theEngineTakesTheDefaultsOfTheInterface() = Engine().use { engine ->

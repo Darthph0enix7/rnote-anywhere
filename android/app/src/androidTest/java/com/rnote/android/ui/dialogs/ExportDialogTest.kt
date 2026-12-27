@@ -202,8 +202,11 @@ class ExportDialogTest {
         val menu = menuNode.boundsInWindow
         assertTrue("menu as wide as its longest entry: ${menu.width / density} dp vs field ${field.width / density} dp", menu.width >= field.width - 1f)
         assertTrue("menu not much wider than the field: ${menu.width / density} dp", menu.width / density < field.width / density + 20f)
-        // The popup window sits at the field: in the popup's own window the card is at its top.
-        assertTrue("menu top in its window ${menu.top}", menu.top < 2f)
+        // The list opens right at the field: below it, or above it when there is little room below.
+        val fieldNode = rule.onNodeWithTag("export-order").fetchSemanticsNode()
+        val below = (menuNode.positionOnScreen.y - fieldNode.positionOnScreen.y - fieldNode.size.height) / density
+        val above = (fieldNode.positionOnScreen.y - menuNode.positionOnScreen.y - menuNode.size.height) / density
+        assertTrue("the list is $below dp below and $above dp above the field", below in 0f..20f || above in 0f..20f)
         rule.onNodeWithTag("export-order-column_major").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("export-order-menu").assertDoesNotExist()

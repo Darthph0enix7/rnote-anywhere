@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -205,18 +208,14 @@ fun RnotePopup(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize,
             ): IntOffset {
-                val x = (metrics.left - room).coerceIn(m, (windowSize.width - popupContentSize.width - m).coerceAtLeast(m))
-                val y = when (placement) {
-                    PopupPlacement.Below, PopupPlacement.BelowStart, PopupPlacement.BelowEnd ->
-                        if (metrics.opensAbove) {
-                            (metrics.top - popupContentSize.height + room).coerceAtLeast(m)
-                        } else {
-                            (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
-                        }
-                    PopupPlacement.End, PopupPlacement.Start ->
-                        (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
-                    PopupPlacement.StretchBelow ->
-                        (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                // The card keeps the margin to the edges; the room for its shadow may reach past them.
+                val low = m - room
+                val x = (metrics.left - room).coerceIn(low, (windowSize.width - popupContentSize.width - low).coerceAtLeast(low))
+                val lowest = (windowSize.height - popupContentSize.height - low).coerceAtLeast(low)
+                val y = if (metrics.opensAbove) {
+                    (metrics.top - popupContentSize.height + room).coerceAtLeast(low)
+                } else {
+                    (metrics.top - room).coerceAtMost(lowest)
                 }
                 placedAt.value = IntOffset(x, y)
                 return IntOffset(x, y)
@@ -243,6 +242,23 @@ fun RnotePopup(
             Box(
                 modifier = boxModifier
                     .then(if (width != null) Modifier.width(width + ShadowRoom * 2) else Modifier)
+                    .pointerInput(dismissOnClickOutside, room) {
+                        // The room for the shadow belongs to this window but not to the card
+                        if (!dismissOnClickOutside) return@pointerInput
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val outside = event.changes.any {
+                                    it.changedToDownIgnoreConsumed() && (it.position.x < room || it.position.y < room ||
+                                        it.position.x >= size.width - room || it.position.y >= size.height - room)
+                                }
+                                if (outside) {
+                                    event.changes.forEach { it.consume() }
+                                    dismiss.value()
+                                }
+                            }
+                        }
+                    }
                     .padding(ShadowRoom),
             ) {
                 content(metrics)

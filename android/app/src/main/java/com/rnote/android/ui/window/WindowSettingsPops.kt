@@ -345,10 +345,10 @@ private fun ShaperConfigPop(config: EngineConfig, onConfig: (EngineConfig) -> Un
     } else {
         SubLabel("Rough Style")
         Chips(PenOptions.roughFills, shaper.roughOptions.fillStyle, { id -> onConfig(config.withPens { c -> c.withShaper { s -> s.withRoughOptions { o -> o.withFillStyle(id) } } }) }, "shaper-fill")
-        FieldRow("Hachure Angle ${kotlin.math.round(shaper.roughOptions.hachureAngle)}°") {
+        FieldRow("Hachure Angle ${shaper.roughOptions.hachureDegrees.roundToInt()}°") {
             RnoteSlider(
-                value = shaper.roughOptions.hachureAngle.toFloat(),
-                onValueChange = { v -> onConfig(config.withPens { c -> c.withShaper { s -> s.withRoughOptions { o -> o.withHachureAngle(PenOptions.clampNumber(kotlin.math.round(v.toDouble()), -180.0, 180.0)) } } }) },
+                value = kotlin.math.round(shaper.roughOptions.hachureDegrees).toFloat(),
+                onValueChange = { v -> onConfig(config.withPens { c -> c.withShaper { s -> s.withRoughOptions { o -> o.withHachureDegrees(PenOptions.clampNumber(kotlin.math.round(v.toDouble()), -180.0, 180.0)) } } }) },
                 modifier = Modifier.width(160.dp),
                 valueRange = -180f..180f,
                 step = 2f,

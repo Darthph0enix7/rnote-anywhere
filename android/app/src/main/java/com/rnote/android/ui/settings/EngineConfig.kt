@@ -211,13 +211,17 @@ value class RoughOptions(val json: JsonObject) {
     val strokeColor: RnoteColor? get() = json.colorOrNull("stroke_color")
     val fillColor: RnoteColor? get() = json.colorOrNull("fill_color")
     val fillStyle: String get() = json.str("fill_style", "hachure")
-    val hachureAngle: Double get() = json.num("hachure_angle", -41.0)
+    /** In radians, as the engine and the files have it. */
+    val hachureAngle: Double get() = json.num("hachure_angle", -0.716)
+    /** In degrees, as it is shown. */
+    val hachureDegrees: Double get() = Math.toDegrees(hachureAngle)
 
     fun withStrokeWidth(value: Double): RoughOptions = RoughOptions(json.withField("stroke_width", value))
     fun withStrokeColor(value: RnoteColor?): RoughOptions = RoughOptions(json.withColor("stroke_color", value))
     fun withFillColor(value: RnoteColor?): RoughOptions = RoughOptions(json.withColor("fill_color", value))
     fun withFillStyle(value: String): RoughOptions = RoughOptions(json.withField("fill_style", value))
     fun withHachureAngle(value: Double): RoughOptions = RoughOptions(json.withField("hachure_angle", value))
+    fun withHachureDegrees(value: Double): RoughOptions = withHachureAngle(Math.toRadians(value))
 }
 
 @Immutable
@@ -300,11 +304,11 @@ value class ToolsConfig(val json: JsonObject) {
 
 // ---- Defaults (web/src/ui/defaults.ts, engine defaults) ---------------------------
 
-private fun options(width: Double, extra: JsonObject.() -> JsonObject = { this }): JsonObject {
+private fun options(width: Double, curve: String = "linear", extra: JsonObject.() -> JsonObject = { this }): JsonObject {
     val base = buildJsonObject {
         put("stroke_width", width)
         put("stroke_color", RnoteColor.Black.toJson())
-        put("pressure_curve", "const")
+        put("pressure_curve", curve)
     }
     return base.extra()
 }
@@ -323,7 +327,7 @@ fun defaultConfigJson(): JsonObject = buildJsonObject {
             // The engine's default pen path model is "modeled"
             put("builder_type", "modeled")
             put("style", "solid")
-            put("marker_options", options(12.0))
+            put("marker_options", options(12.0, curve = "const"))
             put("solid_options", options(2.0))
             put("textured_options", options(6.0) {
                 withField("density", 5.0).withField("distribution", "Normal")
@@ -337,7 +341,7 @@ fun defaultConfigJson(): JsonObject = buildJsonObject {
                 put("stroke_width", 2.0)
                 put("stroke_color", RnoteColor.Black.toJson())
                 put("fill_color", JsonNull)
-                put("pressure_curve", "const")
+                put("pressure_curve", "linear")
                 put("line_cap", "straight")
                 put("line_style", "solid")
             }
@@ -346,7 +350,7 @@ fun defaultConfigJson(): JsonObject = buildJsonObject {
                 put("stroke_color", RnoteColor.Black.toJson())
                 put("fill_color", JsonNull)
                 put("fill_style", "hachure")
-                put("hachure_angle", -41.0)
+                put("hachure_angle", -0.716)
             }
             put("highlight_mode", false)
             put("highlight_opacity", 0.45)
