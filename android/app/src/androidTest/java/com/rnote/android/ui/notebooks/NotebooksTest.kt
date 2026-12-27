@@ -921,15 +921,15 @@ class NotebooksTest {
         rule.runOnIdle { engine.actions.startNewFolder() }
         rule.waitUntil(3000) { engine.state.inline != null }
         rule.runOnIdle { engine.actions.setInlineValue("Work") }
-        fake.workspaceGate = null
-        // Hold the createFolder with the gate on the listing after it would be too late: instead
-        // hold nothing and tap twice in a row; createFolder is immediate, so the busy guard is
-        // what stops the second call before the first even starts.
+        // Hold the creation, then tap twice: the second tap must not create another folder.
+        val gate = CompletableDeferred<Unit>()
+        fake.createFolderGate = gate
         rule.runOnIdle {
             engine.actions.confirmInline()
             engine.actions.confirmInline()
         }
         rule.waitForIdle()
+        gate.complete(Unit)
         rule.waitUntil(3000) { fake.folders["w1/"]!!.any { it.name == "Work" } }
         Thread.sleep(150)
         rule.waitForIdle()

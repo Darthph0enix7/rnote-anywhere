@@ -37,6 +37,8 @@ class FakeNotebooks(
     val trashGates = ArrayDeque<kotlinx.coroutines.CompletableDeferred<Unit>>()
     /** Creating or updating a workspace waits for this gate to complete. */
     var workspaceGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** Creating a folder waits for this gate to complete. */
+    var createFolderGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     private fun maybeFail() {
         failure?.let { val e = it; if (e.code != null) failure = null; throw e }
@@ -79,6 +81,7 @@ class FakeNotebooks(
 
     override suspend fun createFolder(workspace: String, segments: List<String>, name: String) {
         log += "createFolder $workspace $name"
+        createFolderGate?.let { it.await() }
         maybeFail()
         val dir = folders.getOrPut(key(workspace, segments)) { mutableListOf() }
         if (dir.any { it.name.equals(name, ignoreCase = true) }) throw NotebooksError("There is already a folder or file called \"$name\" in this folder.")
