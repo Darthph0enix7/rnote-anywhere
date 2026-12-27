@@ -102,6 +102,7 @@ internal fun WindowColorBar(
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
+                .keepTouches()
                 .rnoteShadow(RnoteDimens.radiusColorBar, RnoteShadows.Shadow1, ring = colors.borderSoft)
                 .clip(RoundedCornerShape(RnoteDimens.radiusColorBar))
                 .background(colors.barBg)

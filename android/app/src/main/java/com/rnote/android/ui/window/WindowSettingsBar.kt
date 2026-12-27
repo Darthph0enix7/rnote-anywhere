@@ -137,6 +137,7 @@ internal fun WindowSettingsBar(
                 modifier = Modifier
                     .width(SettingsBarWidth)
                     .heightIn(min = barMinHeight)
+                    .keepTouches()
                     .rnoteShadow(RnoteDimens.radiusBar, RnoteShadows.Bar, ring = colors.border)
                     .clip(RoundedCornerShape(RnoteDimens.radiusBar))
                     .background(colors.barBg)

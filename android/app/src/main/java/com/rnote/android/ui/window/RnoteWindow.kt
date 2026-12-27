@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -97,7 +98,7 @@ fun RnoteWindow(
         if (state.contextMenuAt != null) callbacks.onContextMenuClosed()
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(colors.appBg)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(colors.appBg).testTag("window")) {
         val width = maxWidth
         val windowPx = IntSize(constraints.maxWidth, constraints.maxHeight)
         val narrow = width <= RnoteDimens.narrowMaxWidth
@@ -105,13 +106,14 @@ fun RnoteWindow(
         val tiny = width <= RnoteDimens.tinyMaxWidth
         val showBars = !state.focusMode
         val sidebarShown = state.sidebar && showBars
+        val sidebarOver = sidebarShown && narrow
         val fullSideWidth = sidebarWidth(width)
         val overWidth = minOf(fullSideWidth, width * 0.92f)
 
         // Beside the page the sidebar and the page move together; over the page only the sidebar moves.
         val besideTarget = if (sidebarShown && !narrow) fullSideWidth else 0.dp
         val beside by animateDpAsState(besideTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarBeside")
-        val overTarget = if (sidebarShown && narrow) 1f else 0f
+        val overTarget = if (sidebarOver) 1f else 0f
         val over by animateFloatAsState(overTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarOver")
 
         val sidebar: @Composable (Modifier) -> Unit = { m ->
@@ -240,15 +242,21 @@ fun RnoteWindow(
             }
 
             // The sidebar over the page (narrow windows): a shade behind it and the sidebar sliding in.
-            if (over > 0.001f) {
+            if (sidebarOver) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = over }
                         .background(colors.scrim)
-                        .pointerInput(narrow) {
-                            if (narrow) {
-                                detectTapGestures { callbacks.onSidebarClose() }
+                        .testTag("shade")
+                        // The shade sees the tap itself; in the Final pass the touch is
+                        // consumed, so it never reaches the page below the shade.
+                        .pointerInput(Unit) { detectTapGestures { callbacks.onSidebarClose() } }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
+                                }
                             }
                         },
                 )
@@ -272,6 +280,7 @@ fun RnoteWindow(
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
                         .alpha(0.6f)
+                        .keepTouches()
                         .testTag("focus-exit"),
                 )
             }

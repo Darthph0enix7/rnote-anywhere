@@ -70,6 +70,7 @@ internal fun WindowSidebar(
     }
     Column(
         modifier = modifier
+            .keepTouches()
             .fillMaxHeight()
             .background(colors.appBg)
             .testTag("sidebar"),

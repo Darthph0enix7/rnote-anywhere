@@ -51,6 +51,7 @@ internal fun WindowToolbar(
     val toolWidth = if (compact) 40.dp else 54.dp
     Row(
         modifier = modifier
+            .keepTouches()
             .rnoteShadow(RnoteDimens.radiusBar, RnoteShadows.Bar)
             .clip(RoundedCornerShape(RnoteDimens.radiusBar))
             .background(colors.barBg)
