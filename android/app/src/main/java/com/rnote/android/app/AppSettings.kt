@@ -162,14 +162,14 @@ data class AppSettings(
     // Appearance and screen
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Sidebar and tool bars on the other side. */
-    val leftHanded: Boolean = false,
+    @SerialName("left_handed") val leftHanded: Boolean = false,
     @SerialName("keep_screen_on") val keepScreenOn: Boolean = false,
     val orientation: ScreenOrientation = ScreenOrientation.SYSTEM,
     val fullscreen: Boolean = false,
 
     // Page format and document look saved as presets, as in web
-    val pageFormat: PageFormat? = null,
-    val documentLook: DocumentLook? = null,
+    @SerialName("page_format") val pageFormat: PageFormat? = null,
+    @SerialName("document_look") val documentLook: DocumentLook? = null,
 
     // Touch
     @SerialName("touch_drawing") val touchDrawing: Boolean = false,
@@ -208,7 +208,7 @@ data class AppSettings(
     val engine: String = EngineConfig(defaultConfigJson()).encode(),
     val palette: List<StoredColor> = PaletteDefaults.map { StoredColor(it.name, it.color) },
     @SerialName("stroke_color") @Serializable(with = RnoteColorSerializer::class) val strokeColor: RnoteColor = PaletteDefaults[0].color,
-    @Serializable(with = RnoteColorSerializer::class) val fillColor: RnoteColor = PaletteDefaults[4].color,
+    @SerialName("fill_color") @Serializable(with = RnoteColorSerializer::class) val fillColor: RnoteColor = PaletteDefaults[4].color,
     /** The custom colours of the colour dialog, newest first, at most eight. */
     @SerialName("custom_colors") val customColors: List<@Serializable(with = RnoteColorSerializer::class) RnoteColor> = emptyList(),
     // Last used import and export settings, as the engine reads them
@@ -322,9 +322,9 @@ class AppSettingsStore(
 
     /** The settings as they were stored. */
     suspend fun load(): AppSettings {
-        val loaded = lock.withLock { withContext(dispatcher) { read() } }
-        _state.value = loaded
-        return loaded
+        val value = memory ?: lock.withLock { withContext(dispatcher) { read() } }
+        _state.value = value
+        return value
     }
 
     /** Change the settings, and write them in the background. */
@@ -338,7 +338,9 @@ class AppSettingsStore(
     /** Write the settings now. Returns whether they are on disk. */
     suspend fun flush(): Boolean = write(_state.value)
 
-    private suspend fun write(value: AppSettings): Boolean = lock.withLock {
+    private suspend fun write(value: AppSettings): Boolean {
+        if (memory != null) return true
+        return lock.withLock {
         withContext(NonCancellable + dispatcher) {
             try {
                 val text = value.encodeToString(unknown)
@@ -350,6 +352,7 @@ class AppSettingsStore(
             } catch (e: Exception) {
                 false
             }
+        }
         }
     }
 
@@ -380,14 +383,29 @@ class AppSettingsStore(
 
     companion object {
         const val FILE_NAME = "settings.json"
+
+        /**
+         * A store over [value] that writes nothing, for tests of code that uses the state only.
+         * [load] returns [value].
+         */
+        internal fun inMemory(value: AppSettings): AppSettingsStore =
+            AppSettingsStore(File("/dev/null/settings"), Dispatchers.Unconfined, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)).also {
+                it.memory = value
+            }
     }
+
+    /** The settings [load] gives instead of the file; only set by [inMemory]. */
+    private var memory: AppSettings? = null
 }
 
-private fun AppSettings.normalized(): AppSettings = copy(
+/** Stored values outside of what the page allows come back as the nearest value that is allowed. */
+internal fun AppSettings.normalized(): AppSettings = copy(
     autosaveIntervalSecs = autosaveIntervalSecs.coerceIn(5, 9999),
     palette = if (palette.size == PaletteDefaults.size) palette else PaletteDefaults.map { StoredColor(it.name, it.color) },
     customColors = customColors.take(8),
     hoverCursor = hoverCursor.takeIf { it in HOVER_CURSORS } ?: "none",
+    hoverCursorId = hoverCursorId.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-medium",
+    drawingCursor = drawingCursor.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-small",
 )
 
 val HOVER_CURSORS = setOf("none", "dot", "cursor")
