@@ -1361,6 +1361,7 @@ dependencies = [
  "jni",
  "nalgebra",
  "parry2d-f64",
+ "resvg",
  "serde",
  "serde_json",
  "slotmap",
