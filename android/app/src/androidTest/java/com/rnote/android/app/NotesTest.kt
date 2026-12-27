@@ -145,7 +145,7 @@ class NotesTest {
         val note = notes.active!!
         note.editor.insertText("Autosave")
         until("the note is saved") { !note.unsaved }
-        assertArrayEquals(content(note), bytes(ref))
+        assertSame("the note", document(content(note)), document(bytes(ref)))
         assertEquals(SaveState.Saved, note.saveState)
     }
 
@@ -181,14 +181,14 @@ class NotesTest {
             assertFalse(note.conflict)
             assertFalse(note.unsaved)
             when (choice) {
-                ConflictChoice.MINE -> assertArrayEquals(mine, bytes(ref))
+                ConflictChoice.MINE -> assertSame("the note", document(mine), document(bytes(ref)))
                 ConflictChoice.THEIRS -> {
                     assertArrayEquals(theirs, bytes(ref))
-                    assertArrayEquals(theirs, content(note))
+                    assertSame("the note", document(theirs), document(content(note)))
                 }
                 ConflictChoice.COPY -> {
                     assertArrayEquals(theirs, bytes(ref))
-                    assertArrayEquals(mine, bytes(note.ref!!))
+                    assertSame("the note", document(mine), document(bytes(note.ref!!)))
                 }
             }
         }
@@ -207,7 +207,7 @@ class NotesTest {
         notes.followMove(ref("a"), ref("a", "b"))
         assertEquals(ref(ref.name, "b", "a"), note.ref)
         assertEquals(SaveResult.SAVED, notes.save(note))
-        assertArrayEquals(content(note), bytes(note.ref!!))
+        assertSame("the note", document(content(note)), document(bytes(note.ref!!)))
         assertEquals(listOf("b"), store.listFolder(workspace).map { it.name })
         notes.checkFiles()
         assertFalse(note.conflict)
@@ -234,7 +234,7 @@ class NotesTest {
         stored.editor.insertText("Closing")
         val expected = content(stored)
         assertTrue(notes.close(stored.id))
-        assertArrayEquals(expected, bytes(ref))
+        assertSame("the note", document(expected), document(bytes(ref)))
         assertEquals("one empty tab is left", 1, notes.list.size)
 
         val draft = notes.active!!
@@ -258,7 +258,7 @@ class NotesTest {
         assertArrayEquals(before, bytes(ref))
         assertFalse(notes.close(note.id))
         assertEquals(SaveResult.SAVED, notes.save(note))
-        assertArrayEquals(content(note), bytes(ref))
+        assertSame("the note", document(content(note)), document(bytes(ref)))
     }
 
     @Test
@@ -321,11 +321,11 @@ class NotesTest {
         assertTrue(notes.saveToFile(note, uri))
         assertFalse(note.unsaved)
         assertEquals("outside", note.title)
-        assertArrayEquals(content(note), file.readBytes())
+        assertSame("the note", document(content(note)), document(file.readBytes()))
 
         note.editor.insertText(" more")
         assertEquals(SaveResult.SAVED, notes.save(note))
-        assertArrayEquals(content(note), file.readBytes())
+        assertSame("the note", document(content(note)), document(file.readBytes()))
 
         note.editor.insertText(" and more")
         file.writeText("changed by another app")
@@ -333,7 +333,7 @@ class NotesTest {
         assertTrue(note.conflict)
         assertEquals("changed by another app", file.readText())
         assertTrue(notes.solveConflict(note, ConflictChoice.MINE))
-        assertArrayEquals(content(note), file.readBytes())
+        assertSame("the note", document(content(note)), document(file.readBytes()))
     }
 
     @Test

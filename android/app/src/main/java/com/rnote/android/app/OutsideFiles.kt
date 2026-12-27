@@ -22,7 +22,9 @@ class OutsideFiles(context: Context) {
         OutsideFile(nameOf(uri), bytes, stampOf(bytes))
     }
 
-    /** Whether the content is still the same. False if the file is gone. */
+    suspend fun name(uri: Uri): String = withContext(Dispatchers.IO) { nameOf(uri) }
+
+    /** Whether the content is still the same. Throws if it can not be read. */
     suspend fun isUnchanged(uri: Uri, stamp: NoteStamp): Boolean = withContext(Dispatchers.IO) {
         sha256Of(readBytes(uri)).contentEquals(stamp.hash)
     }

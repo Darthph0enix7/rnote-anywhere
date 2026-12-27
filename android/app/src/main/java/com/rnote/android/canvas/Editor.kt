@@ -279,6 +279,10 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
             documentChanged()
         }
 
+    /** As they are now. [state] follows with the next frame. */
+    val tool: String get() = engine.penStyle()
+    val zoom: Double get() = engine.view()[2]
+
     fun setTool(tool: String) {
         input.reset()
         apply(engine.changePenStyle(tool))
