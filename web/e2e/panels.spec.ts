@@ -232,7 +232,7 @@ test.describe('settings bar', () => {
     }
     await id(page, 'hachure-range').fill('-30');
     c = await config(page);
-    expect(c['pens_config'].shaper_config.rough_options.hachure_angle).toBe(-30);
+    expect(c['pens_config'].shaper_config.rough_options.hachure_angle).toBeCloseTo((-30 * Math.PI) / 180, 2);
     await closePop(page);
     await setNumber(page, 'width-value', '3');
     c = await config(page);

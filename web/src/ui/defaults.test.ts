@@ -33,7 +33,7 @@ describe('pen defaults', () => {
     expect(brush.marker_options.stroke_width).toBe(12);
     expect(brush.textured_options.stroke_width).toBe(6);
     expect(brush.textured_options.density).toBe(5);
-    expect(brush.solid_options.pressure_curve).toBe('const');
+    expect(brush.solid_options.pressure_curve).toBe('linear');
   });
   it('has the eraser, selector and tools defaults', () => {
     expect(defaultEraserConfig()).toEqual({ width: 12, style: 'trash_colliding_strokes' });

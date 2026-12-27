@@ -157,6 +157,15 @@ export function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** Angles are radians in the configuration and in files, and degrees on screen. */
+export function toRadians(degrees: number): number {
+  return (degrees * Math.PI) / 180;
+}
+
+export function toDegrees(radians: number): number {
+  return (radians * 180) / Math.PI;
+}
+
 export function roundTo(value: number, digits: number): number {
   const f = Math.pow(10, digits);
   return Math.round(value * f) / f;

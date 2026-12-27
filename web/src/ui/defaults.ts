@@ -13,8 +13,8 @@ export function defaultBrushConfig(): BrushConfig {
     builder_type: 'modeled',
     style: 'solid',
     marker_options: { stroke_width: 12, stroke_color: solid(0, 0, 0), pressure_curve: 'const' },
-    solid_options: { stroke_width: 2, stroke_color: solid(0, 0, 0), pressure_curve: 'const' },
-    textured_options: { stroke_width: 6, stroke_color: solid(0, 0, 0), pressure_curve: 'const', density: 5, distribution: 'Normal' },
+    solid_options: { stroke_width: 2, stroke_color: solid(0, 0, 0), pressure_curve: 'linear' },
+    textured_options: { stroke_width: 6, stroke_color: solid(0, 0, 0), pressure_curve: 'linear', density: 5, distribution: 'Normal' },
     texture: 'dots',
   };
 }
@@ -28,7 +28,7 @@ export function defaultShaperConfig(): ShaperConfig {
       stroke_width: 2,
       stroke_color: solid(0, 0, 0),
       fill_color: null,
-      pressure_curve: 'const',
+      pressure_curve: 'linear',
       line_cap: 'straight',
       line_style: 'solid',
     },
@@ -37,7 +37,7 @@ export function defaultShaperConfig(): ShaperConfig {
       stroke_color: solid(0, 0, 0),
       fill_color: null,
       fill_style: 'hachure',
-      hachure_angle: -41,
+      hachure_angle: -0.716,
     },
     highlight_mode: false,
     highlight_opacity: 0.45,

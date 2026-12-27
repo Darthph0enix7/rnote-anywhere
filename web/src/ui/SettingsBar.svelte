@@ -9,7 +9,7 @@ import { tick, untrack } from 'svelte';
 import type { EngineConfig, PressureCurve, ShapeBuilder, BrushStyle } from '../editor/config';
 import { ui, setSlotWidth } from './state.svelte';
 import {
-  BRUSH_STYLES, PRESSURE_CURVES, PATH_MODELS, SHAPE_GROUPS, shapeLabel, LINE_CAPS, LINE_STYLES,
+  BRUSH_STYLES, PRESSURE_CURVES, PATH_MODELS, SHAPE_GROUPS, shapeLabel, LINE_CAPS, LINE_STYLES, toDegrees, toRadians,
   ROUGH_FILLS, CONSTRAINT_RATIOS, TEXT_ALIGNMENTS, SELECTOR_STYLES, ERASER_STYLES,
   clampNumber, parseNumber, roundTo, ERASER_WIDTH_MIN, ERASER_WIDTH_MAX,
   STROKE_WIDTH_MIN, STROKE_WIDTH_MAX, DENSITY_MIN, DENSITY_MAX, DOTS_DISTRIBUTIONS, FONT_SIZE_MIN, FONT_SIZE_MAX,
@@ -275,7 +275,7 @@ function setFillStyle(next: string): void {
   update((d) => { shaperConfig(d).rough_options.fill_style = next; });
 }
 function setHachure(value: number): void {
-  update((d) => { shaperConfig(d).rough_options.hachure_angle = clampNumber(Math.round(value), -180, 180); });
+  update((d) => { shaperConfig(d).rough_options.hachure_angle = toRadians(clampNumber(Math.round(value), -180, 180)); });
 }
 function setHighlightMode(on: boolean): void {
   update((d) => { shaperConfig(d).highlight_mode = on; });
@@ -843,8 +843,8 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
           {/each}
         </div>
         <div class="field-row">
-          <label class="field-label" for="hachure">Hachure Angle <span data-testid="hachure-value">{Math.round(shaper.rough_options.hachure_angle)}°</span></label>
-          <input id="hachure" class="range" type="range" min="-180" max="180" step="2" value={Math.round(shaper.rough_options.hachure_angle)} data-testid="hachure-range" oninput={(e) => setHachure(Number((e.currentTarget as HTMLInputElement).value))} />
+          <label class="field-label" for="hachure">Hachure Angle <span data-testid="hachure-value">{Math.round(toDegrees(shaper.rough_options.hachure_angle))}°</span></label>
+          <input id="hachure" class="range" type="range" min="-180" max="180" step="2" value={Math.round(toDegrees(shaper.rough_options.hachure_angle))} data-testid="hachure-range" oninput={(e) => setHachure(Number((e.currentTarget as HTMLInputElement).value))} />
         </div>
       {/if}
       <div class="sub-label">Constraints</div>
