@@ -27,7 +27,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -183,7 +187,25 @@ fun RnoteWindow(
                             .fillMaxWidth()
                             .testTag("stage-wrap"),
                     ) {
-                        canvas(Modifier.fillMaxSize())
+                        // A touch on the page takes the focus off a field being edited: its value
+                        // is taken over before the stroke is drawn (Compose does not do that itself).
+                        val focusManager = LocalFocusManager.current
+                        canvas(
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (ev.type == PointerEventType.Press && !ev.changes.all { it.isConsumed }) {
+                                                if (ev.changes.any { it.changedToDown() }) {
+                                                    focusManager.clearFocus()
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                        )
                         if (showBars) {
                             WindowColorBar(
                                 palette = state.palette,

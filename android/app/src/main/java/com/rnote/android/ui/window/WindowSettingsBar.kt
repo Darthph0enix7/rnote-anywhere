@@ -37,7 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -119,8 +121,11 @@ internal fun WindowSettingsBar(
     val tools = pens.tools
     val style = typewriter.textStyle
     val barAnchor = remember { RnoteAnchor() }
+    val focusManager = LocalFocusManager.current
     var pop by remember { mutableStateOf<SettingsPop?>(null) }
-    LaunchedEffect(tool) { pop = null }
+    // A change of the tool or the closing of a popover takes the value of a field being edited over.
+    LaunchedEffect(tool) { pop = null; focusManager.clearFocus() }
+    LaunchedEffect(pop) { if (pop == null) focusManager.clearFocus() }
     val toolTitle = when (tool) {
         "brush" -> "Brush"
         "shaper" -> "Shaper"
@@ -416,7 +421,7 @@ internal fun WindowSettingsBar(
                     leftHanded = leftHanded,
                     barAnchor = barAnchor,
                     windowSize = windowSize,
-                    onClose = { pop = null },
+                    onClose = { focusManager.clearFocus(); pop = null },
                     onConfig = onConfig,
                     onTextFormat = onTextFormat,
                     onInsertText = onInsertText,
@@ -477,12 +482,27 @@ private fun WidthPicker(
     onPreset: (Int, Double) -> Unit,
 ) {
     val colors = LocalRnoteColors.current
+    val focusManager = LocalFocusManager.current
     val step = if (kind == "eraser") 1.0 else 0.1
     var focused by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(formatWidth(width, kind)) }
     LaunchedEffect(width, kind, focused) { if (!focused) text = formatWidth(width, kind) }
     var editPreset by remember { mutableStateOf<Int?>(null) }
     var editText by remember { mutableStateOf("") }
+    val editFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun commitEdit() {
+        editPreset?.let { i -> PenOptions.parseNumber(editText)?.let { v -> onPreset(i, v) } }
+        editPreset = null
+        focusManager.clearFocus()
+    }
+    // When the editor opens it takes the focus and selects its text, so that it can be typed over.
+    LaunchedEffect(editPreset) {
+        if (editPreset != null) {
+            editFocus.requestFocus()
+        }
+    }
+    // A change of the tool or of the width closes the editor with its value taken over.
+    LaunchedEffect(kind) { if (editPreset != null) commitEdit() }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         StepButton("plus", "Wider", "width-plus") { onWidth(width + step) }
         Box(
@@ -499,17 +519,22 @@ private fun WidthPicker(
                 onValueChange = { text = it },
                 singleLine = true,
                 textStyle = RnoteType.sidebarValue.copy(color = colors.text, textAlign = TextAlign.Center),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                     PenOptions.parseNumber(text)?.let(onWidth)
                     focused = false
+                    focusManager.clearFocus()
                 }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged {
-                        val was = focused
-                        focused = it.isFocused
-                        if (was && !it.isFocused) PenOptions.parseNumber(text)?.let(onWidth)
+                        // Set when the field first receives focus; the initial "not focused"
+                        // report, before it seems to have focus, is not leaving it.
+                        if (it.isFocused) focused = true
+                        else if (focused) {
+                            focused = false
+                            PenOptions.parseNumber(text)?.let(onWidth)
+                        }
                     }
                     .semantics { contentDescription = "Stroke width in pixels" }
                     .testTag("width-value"),
@@ -527,19 +552,32 @@ private fun WidthPicker(
                         .border(1.dp, colors.accent, RoundedCornerShape(7.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // The editor opens focused with its text selected: a long press on the quick width
+                    // replaces its value by typing.
+                    var fieldValue by remember(editPreset) {
+                        mutableStateOf(
+                            androidx.compose.ui.text.input.TextFieldValue(
+                                editText,
+                                selection = androidx.compose.ui.text.TextRange(0, editText.length),
+                            ),
+                        )
+                    }
+                    var hadFocus by remember(editPreset) { mutableStateOf(false) }
                     androidx.compose.foundation.text.BasicTextField(
-                        value = editText,
-                        onValueChange = { editText = it },
+                        value = fieldValue,
+                        onValueChange = { fieldValue = it; editText = it.text },
                         singleLine = true,
                         textStyle = RnoteType.sidebarValue.copy(color = colors.text, textAlign = TextAlign.Center),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
-                            PenOptions.parseNumber(editText)?.let { v -> onPreset(i, v) }
-                            editPreset = null
-                        }),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commitEdit() }),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { if (!it.isFocused) { PenOptions.parseNumber(editText)?.let { v -> onPreset(i, v) }; editPreset = null } }
+                            .focusRequester(editFocus)
+                            .onFocusChanged {
+                                // The first report is "not focused" before it takes the focus; not leaving.
+                                if (it.isFocused) hadFocus = true
+                                else if (hadFocus) commitEdit()
+                            }
                             .semantics { contentDescription = "Quick width ${i + 1} in pixels" }
                             .testTag("width-preset-input-$i"),
                     )
@@ -599,6 +637,7 @@ private fun StepButton(icon: String, label: String, testTag: String, onClick: ()
 @Composable
 private fun FontSizePicker(size: Double, onSize: (Double) -> Unit) {
     val colors = LocalRnoteColors.current
+    val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(styleSizeText(size)) }
     LaunchedEffect(size, focused) { if (!focused) text = styleSizeText(size) }
@@ -618,17 +657,21 @@ private fun FontSizePicker(size: Double, onSize: (Double) -> Unit) {
                 onValueChange = { text = it },
                 singleLine = true,
                 textStyle = RnoteType.sidebarValue.copy(color = colors.text, textAlign = TextAlign.Center),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                     PenOptions.parseNumber(text)?.let(onSize)
                     focused = false
+                    focusManager.clearFocus()
                 }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged {
-                        val was = focused
-                        focused = it.isFocused
-                        if (was && !it.isFocused) PenOptions.parseNumber(text)?.let(onSize)
+                        // The initial "not focused" report before it takes the focus is not leaving.
+                        if (it.isFocused) focused = true
+                        else if (focused) {
+                            focused = false
+                            PenOptions.parseNumber(text)?.let(onSize)
+                        }
                     }
                     .semantics { contentDescription = "Font size" }
                     .testTag("font-size-input"),

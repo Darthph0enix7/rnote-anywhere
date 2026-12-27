@@ -119,7 +119,15 @@ fun RnoteTextField(
         onValueChange = onValueChange,
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                // onFocusChanged reports "not focused" once as the field appears, before
+                // it has the focus: only a loss after it had the focus is leaving it.
+                if (it.isFocused) focused = true
+                else if (focused) {
+                    focused = false
+                    onDone?.invoke()
+                }
+            }
             .then(boxModifier),
         enabled = enabled,
         textStyle = textStyle.copy(color = colors.text, textAlign = textAlign),
