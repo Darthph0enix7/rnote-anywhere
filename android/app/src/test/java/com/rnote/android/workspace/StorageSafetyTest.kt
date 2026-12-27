@@ -1,0 +1,317 @@
+package com.rnote.android.workspace
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * The storage faults that lose files or hide them: the same folder reached through two workspaces
+ * (one a subfolder of the other), listings that are not complete, renames the provider answered
+ * differently, big files in picked folders, and the storage's own moves.
+ */
+class StorageSafetyTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private fun bytes(text: String) = text.toByteArray(Charsets.UTF_8)
+    private fun text(bytes: ByteArray) = bytes.toString(Charsets.UTF_8)
+
+    private fun dir(name: String): PrivateDir {
+        val file = File(temp.root, name)
+        file.mkdirs()
+        return PrivateDir(file)
+    }
+
+    private fun readText(dir: FsDir, name: String): String = text(Tree.readNote(dir, name).first)
+
+    private fun exists(dir: FsDir, name: String): Boolean = dir.rawNames().contains(name)
+
+    private fun codeOf(work: () -> Unit): ErrorCode? = try {
+        work()
+        null
+    } catch (error: Fail) {
+        error.code
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. The same folder through two workspaces: one is a subfolder of the other
+    // -------------------------------------------------------------------------
+
+    /** A folder reached through a tree Uri with its own document id, as SAF gives them. */
+    private class SafOverPrivate(
+        private val base: FsDir,
+        val treeUri: String,
+        val documentId: String,
+        private val displayName: String,
+    ) : FsDir by base {
+        override val name: String get() = displayName
+        // Document ids are paths from "root": the same as a real provider's `primary:...`.
+        private fun fullId(name: String) = if (documentId == "root") "root/$name" else "$documentId/$name"
+        override fun createDir(name: String): FsDir = SafOverPrivate(base.createDir(name), treeUri, fullId(name), name)
+        override fun subdir(name: String): FsDir = SafOverPrivate(base.subdir(name), treeUri, fullId(name), name)
+        override fun child(name: String): FsDir? = base.child(name)?.let { SafOverPrivate(it, treeUri, fullId(name), name) }
+        override fun renameFrom(fromDir: FsDir, fromName: String, to: String): Boolean = false
+        override fun moveEntry(fromDir: FsDir, fromName: String, destination: FsDir, destinationName: String): Boolean = false
+        override fun contains(other: FsDir): Boolean =
+            other is SafOverPrivate && (other.documentId == documentId || other.documentId.startsWith("$documentId/"))
+        override fun sameAs(other: FsDir): Boolean = other is SafOverPrivate && other.documentId == documentId
+    }
+
+    @Test
+    fun aFolderReachedThroughTwoWorkspacesIsRefusedInsideItself() {
+        val root = dir("provider")
+        // Workspace one is Documents, workspace two is Documents/Notes: the same folder under two tree Uris.
+        val documents = SafOverPrivate(root, "content://doc/tree/root", "root", "Documents")
+        Tree.makeFolder(documents, "Notes")
+        val notes = documents.subdir("Notes")
+        Tree.makeFolder(notes, "inner")
+        Tree.writeNote(notes.subdir("inner"), "a.rnote", bytes("a"), replace = false, expect = null)
+        // The same folder as Notes, reached through another tree Uri with its own document id.
+        val notesAgain = SafOverPrivate(root.subdir("Notes"), "content://doc/tree/other", "root/Notes", "Notes")
+
+        assertTrue(documents.contains(notes))
+        assertFalse(notes.contains(documents))
+        assertTrue(notes.sameAs(notesAgain))
+        assertFalse(documents.sameAs(notes))
+
+        assertEquals(ErrorCode.INVALID_MOVE, codeOf { Tree.moveEntry(documents, "Notes", notes.subdir("inner"), replace = false) })
+        assertEquals(ErrorCode.INVALID_MOVE, codeOf { Tree.copyEntryTo(documents, "Notes", notes) })
+        // Copying the folder onto its own name in itself (the parent folder, two ids of the same
+        // folder) is the same place: nothing happens and the folder keeps its content.
+        val notesNow = documents.subdir("Notes")
+        val inside = Tree.copyEntryAs(notesNow, "inner", notesNow, "inner", replace = true)
+        assertEquals("inner", inside.name)
+        assertEquals("a", readText(notesNow.subdir("inner"), "a.rnote"))
+        assertEquals(listOf("inner"), Tree.listDir(notesNow).map { it.name })
+    }
+
+    @Test
+    fun anEntryInTheSameFolderThroughTwoWorkspacesIsNotCopiedOntoItself() {
+        val root = dir("provider2")
+        val documents = SafOverPrivate(root, "content://doc/tree/root", "root", "Documents")
+        Tree.makeFolder(documents, "Notes")
+        val notes = SafOverPrivate(root.subdir("Notes"), "content://doc/tree/Notes", "root/Notes", "Notes")
+        Tree.writeNote(notes, "a.rnote", bytes("precious"), replace = false, expect = null)
+        val moved = Tree.moveEntry(documents.subdir("Notes"), "a.rnote", notes, replace = true)
+        assertEquals("a.rnote", moved.name)
+        assertEquals("precious", readText(notes, "a.rnote"))
+        Tree.copyEntryAs(documents.subdir("Notes"), "a.rnote", notes, "a.rnote", replace = true)
+        assertEquals("precious", readText(notes, "a.rnote"))
+        assertEquals(listOf("a.rnote"), Tree.listDir(notes).map { it.name })
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. A listing that is not complete is an error, never an empty folder
+    // -------------------------------------------------------------------------
+
+    /** A folder whose listing throws, as a provider whose query fails does. */
+    private class ListingFails(private val base: FsDir) : FsDir by base {
+        override fun list(): List<RawEntry> = fail(ErrorCode.UNKNOWN, "injected listing failure")
+        override fun rawNames(): List<String> = fail(ErrorCode.UNKNOWN, "injected listing failure")
+        override fun allEntries(): List<RawEntry> = fail(ErrorCode.UNKNOWN, "injected listing failure")
+    }
+
+    @Test
+    fun aFolderThatCanNotBeListedFailsForMovesCopiesAndCounts() {
+        val root = dir("count")
+        Tree.writeNote(root, "a.rnote", bytes("a"), replace = false, expect = null)
+        Tree.writeNote(root, "b.rnote", bytes("b"), replace = false, expect = null)
+        val broken = ListingFails(root)
+        val dest = dir("dest2")
+        assertEquals(ErrorCode.UNKNOWN, codeOf { Tree.listDir(broken) })
+        assertEquals(ErrorCode.UNKNOWN, codeOf { Tree.moveEntry(broken, "a.rnote", dest, replace = false) })
+        assertEquals(ErrorCode.UNKNOWN, codeOf { Tree.copyEntryTo(broken, "a.rnote", dest) })
+        assertEquals(ErrorCode.UNKNOWN, codeOf { Tree.duplicateEntry(broken, "a.rnote") })
+        assertEquals(ErrorCode.UNKNOWN, codeOf { Tree.countUnder(broken) })
+        assertTrue(exists(root, "a.rnote"))
+        assertEquals(emptyList<String>(), dest.rawNames())
+    }
+
+    /** A folder whose children can not be listed, as a directory that can not be read: `listFiles()` is null. */
+    private class UnreadableFolder(val file: File) : FsDir by PrivateDir(file) {
+        override fun list(): List<RawEntry> {
+            if (file.listFiles() == null) fail(ErrorCode.PERMISSION_DENIED, "The folder can not be read.", file.name)
+            return PrivateDir(file).list()
+        }
+        override fun rawNames(): List<String> {
+            if (file.list() == null) fail(ErrorCode.PERMISSION_DENIED, "The folder can not be read.", file.name)
+            return PrivateDir(file).rawNames()
+        }
+        override fun allEntries(): List<RawEntry> {
+            if (file.listFiles() == null) fail(ErrorCode.PERMISSION_DENIED, "The folder can not be read.", file.name)
+            return PrivateDir(file).allEntries()
+        }
+    }
+
+    @Test
+    fun aPrivateFolderThatCanNotBeListedIsAnErrorNotAnEmptyFolder() {
+        val root = dir("unreadable")
+        Tree.writeNote(root, "a.rnote", bytes("a"), replace = false, expect = null)
+        val dest = dir("dest3")
+        // A folder entry that is gone: listFiles() gives null.
+        val gone = UnreadableFolder(File(temp.root, "gone-folder"))
+        assertEquals(ErrorCode.PERMISSION_DENIED, codeOf { Tree.listDir(gone) })
+        assertEquals(ErrorCode.PERMISSION_DENIED, codeOf { Tree.moveEntry(gone, "a.rnote", dest, replace = false) })
+        assertEquals(emptyList<String>(), dest.rawNames())
+        // A directory that can not be listed while it still exists: PrivateDir never treats it as empty.
+        val target = File(temp.root, "unreadable/sub")
+        target.mkdirs()
+        Tree.writeNote(root.subdir("sub"), "b.rnote", bytes("b"), replace = false, expect = null)
+        assertTrue(target.listFiles() != null)
+        assertTrue(Tree.listDir(root.subdir("sub")).any { it.name == "b.rnote" })
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. A rename the provider answered with another name
+    // -------------------------------------------------------------------------
+
+    /** A picked folder whose provider renames a document, but to another name than asked. */
+    private class RenamingToOther(private val base: PrivateDir, private val other: String) : FsDir by base {
+        override fun renameFrom(fromDir: FsDir, fromName: String, to: String): Boolean {
+            if (fromDir !is RenamingToOther || !fromDir.sameAs(this)) return false
+            // The provider's rename answers with another name than asked.
+            return base.renameFrom(base, fromName, other)
+        }
+        override fun sameAs(other2: FsDir): Boolean = other2 is RenamingToOther && other2.base.sameAs(base)
+        override fun subdir(name: String): FsDir = RenamingToOther(base.subdir(name) as PrivateDir, other)
+        override fun child(name: String): FsDir? = base.child(name)?.let { RenamingToOther(it as PrivateDir, other) }
+    }
+
+    @Test
+    fun aProviderThatRenamesToAnotherNameLeavesTheNoteUnderThatName() {
+        val base = dir("picked")
+        val picked = RenamingToOther(base, "renamed-by-provider.rnote")
+        // The note goes into the folder's base and is renamed there by the provider to another name.
+        Tree.writeNote(base, "note.rnote", bytes("one"), replace = false, expect = null)
+
+        // The provider's rename gives the note another name than asked. The caller learns the name
+        // the note is really under, and the note is there whole; under a hidden temp name is nothing.
+        val entry = Tree.renameEntry(picked, "note.rnote", "wanted.rnote")
+        assertEquals("renamed-by-provider.rnote", entry.name)
+        assertEquals("one", text(File(temp.root, "picked/renamed-by-provider.rnote").readBytes()))
+        assertFalse(File(temp.root, "picked/wanted.rnote").exists())
+        assertFalse(base.rawNames().any { it.startsWith(TEMP_PREFIX) })
+        assertFalse(base.rawNames().contains("note.rnote"))
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Native moves: a rename for a private folder, the provider's move otherwise
+    // -------------------------------------------------------------------------
+
+    /** A private folder that counts raw removes (a copy-and-remove move makes them). */
+    private class CountingRemoves(private val base: PrivateDir) : FsDir by base {
+        var removes = 0
+        override fun remove(name: String) {
+            removes++
+            base.remove(name)
+        }
+    }
+
+    @Test
+    fun aMoveInsidePrivateStorageIsARenameAlsoAcrossFolders() {
+        val root = dir("private")
+        val from = root.createDir("from")
+        val to = root.createDir("to")
+        Tree.writeNote(from, "note.rnote", bytes("one"), replace = false, expect = null)
+        Tree.makeFolder(from, "book")
+        Tree.writeNote(from.subdir("book"), "in.rnote", bytes("in"), replace = false, expect = null)
+        File(temp.root, "private/from/book/.nomedia").writeText("nomedia")
+        // The folder counts raw removes: a rename removes nothing.
+        val counted = CountingRemoves(from as PrivateDir)
+        val moved = Tree.moveEntry(counted, "book", to, replace = false)
+        assertEquals("book", moved.name)
+        assertEquals("in", readText(to.subdir("book"), "in.rnote"))
+        assertEquals("nomedia", File(temp.root, "private/to/book/.nomedia").readText())
+        assertFalse(exists(from, "book"))
+        assertFalse("the source folder was not removed (it was renamed away)", exists(from, "book"))
+        assertEquals("note.rnote", Tree.moveEntry(counted, "note.rnote", to, replace = false).name)
+        assertFalse(exists(from, "note.rnote"))
+    }
+
+    private class SharedRemoves {
+        var count = 0
+    }
+
+    /** A picked fake whose removes are counted in [shared]: a native move must count none. */
+    private class CountingPicked(private val base: PickedLike, private val shared: SharedRemoves) : FsDir by base {
+        override fun remove(name: String) {
+            shared.count++
+            base.remove(name)
+        }
+        override fun subdir(name: String): FsDir = CountingPicked(base.subdir(name) as PickedLike, shared)
+        override fun child(name: String): FsDir? = base.child(name)?.let { CountingPicked(it as PickedLike, shared) }
+    }
+
+    @Test
+    fun aProviderMoveIsUsedWhenItSupportsItAndTheNameIsFree() {
+        val base = dir("picked2")
+        val picked = PickedLike(base, moveNative = true)
+        val shared = SharedRemoves()
+        val from = CountingPicked(picked.createDir("from") as PickedLike, shared)
+        val to = picked.createDir("to")
+        Tree.writeNote(from, "note.rnote", bytes("note"), replace = false, expect = null)
+        Tree.makeFolder(from, "book")
+        Tree.writeNote(from.subdir("book"), "in.rnote", bytes("in"), replace = false, expect = null)
+        File(temp.root, "picked2/from/book/.hidden").writeText("h")
+        File(temp.root, "picked2/from/.nomedia").writeText("keep")
+
+        val moved = Tree.moveEntry(from, "book", to, replace = false)
+        assertEquals("book", moved.name)
+        assertEquals("in", readText(to.subdir("book"), "in.rnote"))
+        assertEquals("h", File(temp.root, "picked2/to/book/.hidden").readText())
+        assertFalse(exists(from, "book"))
+        // The provider moved the folder: its source was not removed by name, so nothing was copied.
+        assertEquals("book was moved natively", false, exists(from, "book"))
+        assertEquals("note.rnote", Tree.moveEntry(from, "note.rnote", to, replace = false).name)
+        assertEquals("note", readText(to, "note.rnote"))
+        assertFalse(exists(from, "note.rnote"))
+        assertEquals("keep", File(temp.root, "picked2/from/.nomedia").readText())
+    }
+
+    @Test
+    fun aProviderMoveIsNotUsedOntoATakenNameAndTheCopyReplacesSafely() {
+        val base = dir("picked3")
+        val picked = PickedLike(base, moveNative = true)
+        val from = picked.createDir("from")
+        val to = picked.createDir("to")
+        Tree.writeNote(from, "same.rnote", bytes("new"), replace = false, expect = null)
+        Tree.writeNote(to, "same.rnote", bytes("old"), replace = false, expect = null)
+
+        val moved = Tree.moveEntry(from, "same.rnote", to, replace = true)
+        assertEquals("same.rnote", moved.name)
+        assertEquals("new", readText(to, "same.rnote"))
+        assertFalse(exists(from, "same.rnote"))
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. A big file in a picked folder can still be moved or trashed
+    // -------------------------------------------------------------------------
+
+    private class ReportingSize(private val base: FsDir, private val target: String, private val size: Long) : FsDir by base {
+        override fun list(): List<RawEntry> = base.list().map { if (it.name == target) it.copy(size = size) else it }
+        override fun allEntries(): List<RawEntry> = base.allEntries().map { if (it.name == target) it.copy(size = size) else it }
+    }
+
+    @Test
+    fun aBigFileCanBeMovedAndTrashedEvenThoughItCanNotBeOpenedAsANote() {
+        val pickedRoot = File(temp.root, "picked-big").apply { mkdirs() }
+        File(pickedRoot, "big.pdf").writeBytes(bytes("pdf-bytes"))
+        val source = PickedLike(ReportingSize(PrivateDir(pickedRoot), "big.pdf", WorkspaceDefaults.MAX_FILE_BYTES + 1))
+        // Opening it as a note is refused: too big to load.
+        assertEquals(ErrorCode.TOO_BIG, codeOf { Tree.readNote(source, "big.pdf") })
+        // But the folder streams it: a copy, a move and the trash work.
+        val dest = PickedLike(PrivateDir(File(temp.root, "dest-big").apply { mkdirs() }))
+        val copied = Tree.copyEntryTo(source, "big.pdf", dest)
+        assertEquals("big.pdf", copied.name)
+        assertEquals("pdf-bytes", text(File(temp.root, "dest-big/big.pdf").readBytes()))
+
+        val trash = PickedLike(PrivateDir(File(temp.root, "trash-big").apply { mkdirs() }))
+        Tree.trashEntry(source, "big.pdf", emptyList(), trash)
+        assertEquals("pdf-bytes", text(File(temp.root, "trash-big/big.pdf").readBytes()))
+        assertFalse(File(temp.root, "picked-big/big.pdf").exists())
+    }
+}

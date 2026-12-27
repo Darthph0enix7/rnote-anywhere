@@ -35,12 +35,28 @@ internal class SafDir(
 ) : FsDir {
     override val writesInPlace: Boolean get() = true
 
+    /** The provider the folder lives in; two folders are only the same within one authority. */
+    val authority: String get() = treeUri.authority ?: ""
+
+    /**
+     * True when a document id reads as a path (with `/` between folders), as the external storage
+     * provider gives them (`primary:Documents/Notes`). Then one id being the prefix of another at
+     * a separator means one folder lies inside the other, and different ids are different folders.
+     */
+    private fun isPathId(id: String): Boolean = id.contains('/')
+
     private fun docUri(id: String = documentId): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
 
     private fun childrenUri(id: String = documentId): Uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
 
-    private class Row(val id: String, val name: String, val isFolder: Boolean, val modified: Long, val size: Long)
+    private class Row(val id: String, val name: String, val isFolder: Boolean, val modified: Long, val size: Long, val flags: Int = 0)
 
+    /**
+     * The folder's children as the provider lists them. A query that comes back without a cursor,
+     * a cursor with a row it can not name, the provider's "still loading" and "error" extras or a
+     * read that fails are all errors: a listing that may be missing entries must not be taken as
+     * the whole folder, because a move would copy a part and remove the whole.
+     */
     private fun rows(): List<Row> {
         val columns = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
@@ -48,24 +64,48 @@ internal class SafDir(
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_LAST_MODIFIED,
             Document.COLUMN_SIZE,
+            Document.COLUMN_FLAGS,
         )
-        val cursor = resolver.query(childrenUri(), columns, null, null, null)
-            ?: fail(ErrorCode.PERMISSION_DENIED, "The app can not read the folder of the workspace.")
+        val cursor = try {
+            resolver.query(childrenUri(), columns, null, null, null)
+        } catch (error: SecurityException) {
+            fail(ErrorCode.PERMISSION_DENIED, "The app can not read the folder of the workspace.")
+        } catch (error: Exception) {
+            fail(codeOf(error), "Could not list the folder \"$name\".", name)
+        } ?: fail(ErrorCode.PERMISSION_DENIED, "The app can not read the folder of the workspace.")
         val out = ArrayList<Row>()
-        cursor.use {
-            while (it.moveToNext()) {
-                val id = it.getString(0) ?: continue
-                val display = it.getString(1) ?: continue
-                out.add(
-                    Row(
-                        id = id,
-                        name = display,
-                        isFolder = it.getString(2) == Document.MIME_TYPE_DIR,
-                        modified = if (it.isNull(3)) 0L else it.getLong(3),
-                        size = if (it.isNull(4)) 0L else it.getLong(4),
-                    ),
-                )
+        try {
+            cursor.use { it ->
+                val extras = it.extras
+                if (extras != null) {
+                    if (extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) {
+                        fail(ErrorCode.UNKNOWN, "The folder is still loading. Try again in a moment.", name)
+                    }
+                    if (extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
+                        val detail = extras.getString(DocumentsContract.EXTRA_ERROR)
+                        fail(ErrorCode.UNKNOWN, "Could not list the folder: ${detail ?: "the provider reported an error"}.", name)
+                    }
+                }
+                val hasFlags = it.getColumnIndex(Document.COLUMN_FLAGS) >= 0
+                while (it.moveToNext()) {
+                    val id = it.getString(0) ?: fail(ErrorCode.UNKNOWN, "The provider listed an entry without an id.", name)
+                    val display = it.getString(1) ?: fail(ErrorCode.UNKNOWN, "The provider listed an entry without a name.", name)
+                    out.add(
+                        Row(
+                            id = id,
+                            name = display,
+                            isFolder = it.getString(2) == Document.MIME_TYPE_DIR,
+                            modified = if (it.isNull(3)) 0L else it.getLong(3),
+                            size = if (it.isNull(4)) 0L else it.getLong(4),
+                            flags = if (hasFlags && !it.isNull(5)) it.getInt(5) else 0,
+                        ),
+                    )
+                }
             }
+        } catch (error: Fail) {
+            throw error
+        } catch (error: Exception) {
+            fail(codeOf(error), "Could not list the folder \"$name\".", name)
         }
         return out
     }
@@ -79,6 +119,11 @@ internal class SafDir(
 
     override fun rawNames(): List<String> = rows().map { it.name }
 
+    override fun allEntries(): List<RawEntry> = rows().map {
+        if (it.isFolder) RawEntry(EntryKind.FOLDER, it.name, 0, 0)
+        else RawEntry(Names.noteKind(it.name), it.name, it.modified, it.size)
+    }
+
     private fun row(name: String): Row? = rows().firstOrNull { it.name == name }
 
     private fun dir(row: Row): SafDir = SafDir(resolver, row.id, row.name, treeUri)
@@ -90,13 +135,9 @@ internal class SafDir(
         return dir(found)
     }
 
-    private fun tooBig(bytes: Long): String =
-        "The file is too large to open here (${Math.round(bytes / 1024.0 / 1024.0)} MB)."
-
     override fun openRead(name: String): InputStream {
         val found = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
         if (found.isFolder) fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" is a folder, not a note.", name)
-        if (found.size > WorkspaceDefaults.MAX_FILE_BYTES) fail(ErrorCode.TOO_BIG, tooBig(found.size), name)
         return try {
             resolver.openInputStream(docUri(found.id)) ?: fail(ErrorCode.UNKNOWN, "Could not read \"$name\".", name)
         } catch (error: FileNotFoundException) {
@@ -177,6 +218,9 @@ internal class SafDir(
         if (fromDir.treeUri != treeUri || fromDir.documentId != documentId) return false
         val found = row(fromName) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
         if (row(to) != null) return false
+        // A rename that only changes upper and lower case can be refused by a case-insensitive
+        // provider. The caller then tries through a temporary name; a refused rename leaves the
+        // name as it was.
         val renamed = try {
             DocumentsContract.renameDocument(resolver, docUri(found.id), to)
         } catch (_: Exception) {
@@ -185,10 +229,83 @@ internal class SafDir(
         } ?: return false
         val newId = DocumentsContract.getDocumentId(renamed)
         val actual = displayName(newId) ?: to
-        // A rename that only changes upper and lower case can be refused by a case-insensitive
-        // provider: then the name is unchanged and the caller tries through a temporary name.
-        if (actual != to) return false
+        if (actual == to) return true
+        // The provider renamed the document under a name nobody asked for. Put the old name back
+        // and report that no native rename was done, so the caller copies it under the name asked
+        // for and removes the source.
+        try {
+            DocumentsContract.renameDocument(resolver, docUri(newId), fromName)
+        } catch (_: Exception) {
+        }
+        val restored = displayName(newId) ?: fromName
+        if (restored != fromName) {
+            fail(
+                ErrorCode.UNKNOWN,
+                "Could not rename \"$fromName\": the folder calls it \"$restored\".",
+                fromName,
+            )
+        }
+        return false
+    }
+
+    /**
+     * Moves a document into another folder of the same provider with DocumentsContract.moveDocument,
+     * where the provider says it can (FLAG_SUPPORTS_MOVE) and the target name is free. The provider
+     * moves the whole document, children of a folder included. Returns false when the provider can
+     * not move it; a failure the provider reports throws, and [Tree] then copies and verifies.
+     */
+    override fun moveEntry(fromDir: FsDir, fromName: String, destination: FsDir, destinationName: String): Boolean {
+        if (fromDir !is SafDir || destination !is SafDir) return false
+        if (fromDir.authority != authority || destination.authority != authority) return false
+        val found = fromDir.row(fromName)
+            ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
+        if (found.flags and Document.FLAG_SUPPORTS_MOVE == 0) return false
+        if (destination.rows().any { it.name.lowercase() == destinationName.lowercase() }) return false
+        val moved = DocumentsContract.moveDocument(resolver, fromDir.docUri(found.id), docUri(), docUri()) ?: return false
+        val movedId = DocumentsContract.getDocumentId(moved)
+        if ((displayName(movedId) ?: destinationName) != destinationName) {
+            // The provider gave the moved file another name. Move it back where it came from and
+            // let the caller copy it under the right name; a name nobody asked for must not stay.
+            try {
+                DocumentsContract.moveDocument(resolver, moved, docUri(), fromDir.docUri())
+            } catch (_: Exception) {
+            }
+            fail(ErrorCode.UNKNOWN, "Could not move \"$fromName\": the provider gave it another name.", fromName)
+        }
         return true
+    }
+
+    /**
+     * Lets the verified new file `staged` take the place of `name`. The provider's own rename is
+     * used where it renames to the name asked for (the document keeps its id and the old bytes are
+     * gone in one step); otherwise the new bytes are written in place (mode "wt") and read back
+     * against the staged file's SHA-256. The staged file is removed afterwards.
+     */
+    override fun replaceFile(name: String, staged: String) {
+        if (renameFrom(this, staged, name)) return
+        val target = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        val source = row(staged) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$staged\" is no longer there.", staged)
+        if (target.isFolder || source.isFolder) fail(ErrorCode.CONFLICT, "\"$name\" is a folder.", name)
+        val expected = readAll(docUri(source.id))
+            ?: fail(ErrorCode.UNKNOWN, "Could not read \"$staged\" back.", staged)
+        try {
+            writeAt(docUri(target.id), name) { out -> out.write(expected) }
+            if (!sameHash(readAll(docUri(target.id)), sha256Of(expected))) {
+                fail(ErrorCode.VERIFY_FAILED, "Could not write \"$name\": it did not read back as it was written.", name)
+            }
+        } finally {
+            try {
+                DocumentsContract.deleteDocument(resolver, docUri(source.id))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** SHA-256 of a document's bytes, or null when it can not be read. */
+    private fun readAll(uri: Uri): ByteArray? = try {
+        resolver.openInputStream(uri)?.use { sha256Of(it) }
+    } catch (_: Exception) {
+        null
     }
 
     override fun remove(name: String) {
@@ -201,13 +318,48 @@ internal class SafDir(
         if (!deleted) fail(ErrorCode.UNKNOWN, "Could not delete \"$name\".", name)
     }
 
+    /**
+     * True when [other] is this folder or lies inside it. The folder may be reached through another
+     * tree Uri: one workspace can be `Documents` and another `Documents/Notes`. So the authority and
+     * the document id decide, not the tree Uri; where ids are not paths, the provider is asked
+     * (DocumentsContract.isChildDocument) and a doubt counts as inside, so a folder is never moved
+     * into itself.
+     */
     override fun contains(other: FsDir): Boolean {
         if (other !is SafDir) return false
-        return other.treeUri == treeUri && (other.documentId == documentId || other.documentId.startsWith("$documentId/"))
+        if (other.authority != authority) return false
+        if (other.documentId == documentId) return true
+        if (isPathId(documentId) && isPathId(other.documentId)) {
+            return other.documentId.startsWith("$documentId/") || other.documentId.startsWith("$documentId\\")
+        }
+        return try {
+            DocumentsContract.isChildDocument(resolver, docUri(), other.docUri())
+        } catch (_: Exception) {
+            // The provider can not say: refuse the move rather than risk one that never ends.
+            true
+        }
     }
 
-    override fun sameAs(other: FsDir): Boolean =
-        other is SafDir && other.treeUri == treeUri && other.documentId == documentId
+    /**
+     * True when the two are the same folder, whatever tree Uri they were reached through: the
+     * authority and the document id are compared. Document ids that are not paths (a provider whose
+     * ids can not be read as places) may differ for one folder: the content Uri is then compared,
+     * and when that does not match either, false is returned, so nothing is ever written in place
+     * onto a folder that may be the same one.
+     */
+    override fun sameAs(other: FsDir): Boolean {
+        if (other !is SafDir) return false
+        if (other.authority != authority) return false
+        if (other.documentId == documentId) return true
+        if (isPathId(documentId) && isPathId(other.documentId)) return false
+        return try {
+            docUri().normalizeScheme() == other.docUri().normalizeScheme()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun Uri.normalizeScheme(): String = toString().lowercase().substringBefore('#')
 
     override fun contentHash(name: String): ByteArray? {
         val found = row(name) ?: return null
@@ -288,6 +440,9 @@ internal open class AppStorage(val context: Context?) {
     }
 
     open fun takePersistedPermission(treeUri: Uri) {
+        // Taking a permission the app already holds is a no-op: calling it again must not replace or
+        // drop the grant the workspace is using now.
+        if (hasPersistedPermission(treeUri)) return
         try {
             resolver.takePersistableUriPermission(
                 treeUri,

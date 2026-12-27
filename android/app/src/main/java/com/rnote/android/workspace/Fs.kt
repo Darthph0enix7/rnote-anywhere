@@ -28,13 +28,27 @@ internal interface FsDir {
     /** True when the folder writes in place and needs the read-back check (a picked folder). */
     val writesInPlace: Boolean
 
-    /** The visible entries, hidden bookkeeping left out, unsorted. */
+    /**
+     * The visible entries, hidden bookkeeping left out, unsorted. Fails when the folder could not
+     * be listed in full: a listing that may be missing entries is never given as the whole folder.
+     */
     fun list(): List<RawEntry>
 
-    /** Every name in the folder, hidden entries included. */
+    /** Every name in the folder, hidden entries included. Fails when the folder could not be listed in full. */
     fun rawNames(): List<String>
 
-    /** Opens a file for reading. Fails with [ErrorCode.FILE_NOT_FOUND] when it is not there. */
+    /**
+     * Every entry of the folder, hidden entries included (the trash, origin records, other apps'
+     * hidden files), unsorted. Fails when the folder could not be listed in full. Used by moves,
+     * trash and copies so that nothing of the user is left behind.
+     */
+    fun allEntries(): List<RawEntry>
+
+    /**
+     * Opens a file for reading, whatever its size. The caller stops at its own limit; the size
+     * limit of reading a note into memory belongs to [Tree.readNote], not here, so that a large
+     * file can still be moved, copied or trashed.
+     */
     fun openRead(name: String): InputStream
 
     /**
@@ -59,6 +73,25 @@ internal interface FsDir {
      * an existing name, or a provider that does not rename. Throws on a real failure.
      */
     fun renameFrom(fromDir: FsDir, fromName: String, to: String): Boolean
+
+    /**
+     * Moves `fromDir/fromName` into this folder as `destinationName` with the storage's own move
+     * (DocumentsContract.moveDocument for a provider that supports it, a rename for a private
+     * folder). A folder takes its whole subtree along, hidden files included. Returns false when
+     * the storage can not cross folders itself. Throws on a real failure.
+     */
+    fun moveEntry(fromDir: FsDir, fromName: String, destination: FsDir, destinationName: String): Boolean =
+        destination === this && destinationName != fromName && renameFrom(fromDir, fromName, destinationName)
+
+    /**
+     * Lets the verified new file `staged` in this folder take the place of the existing file `name`,
+     * the old file staying whole until then. A private folder renames (atomic); a picked folder uses
+     * the provider's rename when it can, otherwise writes the new bytes in place (mode "wt") and
+     * reads them back, and a read-back that differs fails with [ErrorCode.VERIFY_FAILED]. The staged
+     * file is gone either way: it was moved, or removed after its bytes were written or when it
+     * could not be put in place.
+     */
+    fun replaceFile(name: String, staged: String)
 
     /** Removes an entry; a folder goes recursively. */
     fun remove(name: String)
@@ -86,7 +119,7 @@ internal class PrivateDir(val file: File) : FsDir {
     override val writesInPlace: Boolean get() = false
 
     override fun list(): List<RawEntry> {
-        val children = file.listFiles() ?: return emptyList()
+        val children = listing()
         val out = ArrayList<RawEntry>()
         for (child in children) {
             if (Names.isInternal(child.name)) continue
@@ -99,7 +132,32 @@ internal class PrivateDir(val file: File) : FsDir {
         return out
     }
 
-    override fun rawNames(): List<String> = (file.list() ?: emptyArray()).toList()
+    override fun rawNames(): List<String> = listing().map { it.name }
+
+    override fun allEntries(): List<RawEntry> {
+        val out = ArrayList<RawEntry>()
+        for (child in listing()) {
+            if (child.isDirectory) {
+                out.add(RawEntry(EntryKind.FOLDER, child.name, 0, 0))
+            } else if (child.exists()) {
+                out.add(RawEntry(Names.noteKind(child.name), child.name, child.lastModified(), child.length()))
+            }
+        }
+        return out
+    }
+
+    /**
+     * The folder's children as the file system reports them. A directory that can not be read
+     * (`listFiles()` gives null: it is gone, is a file, or the app may not read it) is an error,
+     * never an empty folder: a move would copy a part and remove the whole, and a workspace would
+     * count as empty.
+     */
+    private fun listing(): Array<File> =
+        file.listFiles() ?: fail(
+            if (!file.exists()) ErrorCode.FOLDER_NOT_FOUND else ErrorCode.PERMISSION_DENIED,
+            if (!file.exists()) "The folder \"${file.name}\" is no longer there." else "The folder \"${file.name}\" can not be read.",
+            file.name,
+        )
 
     override fun openRead(name: String): InputStream {
         val target = File(file, name)
@@ -140,13 +198,43 @@ internal class PrivateDir(val file: File) : FsDir {
         if (source.renameTo(target)) return true
         if (!target.exists()) return false
         // A rename that only changes upper and lower case fails on a case-insensitive file system.
-        // Go through a temporary name.
+        // Go through a temporary name the file system tells apart, and put the name back if the
+        // second step fails.
         if (Names.sameName(fromName, to) && fromName != to) {
-            val temporary = File(file, Names.tempName())
-            if (source.renameTo(temporary) && temporary.renameTo(target)) return true
-            temporary.renameTo(source)
+            val temporary = File(file, Names.caseTempName(fromName))
+            if (source.renameTo(temporary)) {
+                if (temporary.renameTo(target)) return true
+                if (!temporary.renameTo(source) && !temporary.renameTo(target)) {
+                    fail(ErrorCode.UNKNOWN, "Could not rename \"$fromName\": it is now called \"${temporary.name}\".", fromName)
+                }
+            }
         }
         return false
+    }
+
+    override fun moveEntry(fromDir: FsDir, fromName: String, destination: FsDir, destinationName: String): Boolean {
+        if (fromDir !is PrivateDir || destination !is PrivateDir) return false
+        val source = File(fromDir.file, fromName)
+        if (!source.exists()) fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
+        val target = File(destination.file, destinationName)
+        // Never over an existing entry: the caller replaces through a verified copy.
+        if (target.exists() && target.name != source.name) return false
+        // Same file system, so a plain rename is atomic and does not need more disk space.
+        return source.renameTo(target)
+    }
+
+    /**
+     * Lets the verified new file `staged` take the place of `name`, atomically: a rename in the
+     * same folder replaces the old file in one step, so a crash leaves the old file whole or the
+     * new one, never a part of either.
+     */
+    override fun replaceFile(name: String, staged: String) {
+        val source = File(file, staged)
+        if (!source.exists()) fail(ErrorCode.FILE_NOT_FOUND, "\"$staged\" is no longer there.", staged)
+        val target = File(file, name)
+        if (!source.renameTo(target)) {
+            fail(ErrorCode.UNKNOWN, "Could not replace \"$name\".", name)
+        }
     }
 
     override fun remove(name: String) {

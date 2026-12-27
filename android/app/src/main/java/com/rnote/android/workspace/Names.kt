@@ -6,7 +6,7 @@ object Names {
     /** The hidden folder a workspace's trash lives in. Never listed, never a notebook name. */
     const val TRASH_SEGMENT = ".trash"
     private const val TEMP_PREFIX = ".rnote-tmp-"
-    private const val ORIGIN_SUFFIX = ".origin.json"
+    internal const val ORIGIN_SUFFIX = ".origin.json"
 
     private val WINDOWS_RESERVED = setOf(
         "con", "prn", "aux", "nul",
@@ -113,6 +113,16 @@ object Names {
 
     /** A name no new temporary file has: `.rnote-tmp-` and a random UUID like the web store. */
     fun tempName(): String = TEMP_PREFIX + java.util.UUID.randomUUID()
+
+    /**
+     * A temporary name for a rename that only changes the case, on a file system that keeps names
+     * ignoring case: the same name with a small tail no case-insensitive file system equates with
+     * it. Its caller looks for it again by its original name when the second step fails.
+     */
+    fun caseTempName(name: String): String = "$name~rn-tmp"
+
+    /** The name of the hidden file that records where a trashed entry came from. */
+    fun originName(entryName: String): String = "$entryName$ORIGIN_SUFFIX"
 
     /** The suffix of the file that records where a trashed entry came from. */
     fun originSuffix(): String = ORIGIN_SUFFIX

@@ -61,6 +61,9 @@ internal class WorkspaceMeta(private val file: File) {
     var damaged: Boolean = false
         private set
 
+    /** True when the list file is there. */
+    val exists: Boolean get() = file.exists()
+
     /**
      * Reads the list. A missing file is an empty list. A file that can not be read fails with an
      * error: it is not known what it held. A damaged file is kept under a backup name next to it
@@ -118,7 +121,12 @@ internal class WorkspaceMeta(private val file: File) {
         return out
     }
 
-    /** Keeps a damaged list under a backup name and reports it, so nothing it held is lost. */
+    /**
+     * Keeps a damaged list under a backup name and reports it, so nothing it held is lost. When
+     * the backup can not be made (the bytes can not be copied and the file can not be moved aside),
+     * the damage is not reported as recovered: the read fails, so the damaged list is never
+     * replaced by an empty one.
+     */
     private fun quarantine() {
         damaged = true
         val backup = File(file.parentFile, "${file.name}.damaged-${System.currentTimeMillis()}")
@@ -127,7 +135,9 @@ internal class WorkspaceMeta(private val file: File) {
                 // Could not move it aside: keep the bytes next to it under another name.
                 backup.writeText(file.readText())
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            damaged = false
+            throw Fail(ErrorCode.UNKNOWN, "Could not read the list of workspaces: the damaged file could not be kept as a backup.")
         }
         entries = emptyList()
         knownIds = emptySet()

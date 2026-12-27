@@ -39,6 +39,8 @@ class WorkspaceStore private constructor(
     private val saf = SafProvider(storage)
     private val changes = MutableSharedFlow<WorkspaceChange>(extraBufferCapacity = 64)
     private val listeners = CopyOnWriteArrayList<(WorkspaceChange) -> Unit>()
+    /** The workspaces as saved. Written only after the list file was written; read from every thread. */
+    @Volatile
     private var records: List<WorkspaceMeta.Stored> = emptyList()
     private var loaded = false
 
@@ -76,17 +78,34 @@ class WorkspaceStore private constructor(
     /** Runs `work` under the change lock; for a test that needs the lock held, nothing else. */
     internal suspend fun <T> withMutationLock(work: suspend () -> T): T = mutation.withLock { work() }
 
+    /**
+     * Reads the saved list once. The store only counts as loaded after the read succeeded: a failed
+     * read must not leave an empty list behind that the next save would write over the real one.
+     */
     private fun load() {
         if (loaded) return
+        val read = meta.read()
+        if (meta.damaged) {
+            records = read
+            loaded = true
+            adoptPrivateFolders()
+            return
+        }
+        records = read
         loaded = true
-        records = meta.read()
-        if (meta.damaged) adoptPrivateFolders()
+        // The list file is missing (a first run, or it was deleted) while the private workspace
+        // folders are still there: adopt them, exactly as for a damaged list, so the notes are
+        // reachable and the next save does not leave them unlisted.
+        if (read.isEmpty() && !missingList(meta)) adoptPrivateFolders()
     }
 
+    private fun missingList(meta: WorkspaceMeta): Boolean = !meta.exists
+
     /**
-     * A damaged list lost which workspaces there were, but the notes are still in the folders of
-     * `rnote-workspaces`. Every folder becomes a private workspace again, named "Workspace",
-     * "Workspace 2", ... The recovered list is saved right away.
+     * A damaged or missing list lost which workspaces there were, but the notes are still in the
+     * folders of `rnote-workspaces`. Every folder becomes a private workspace again, named
+     * "Workspace", "Workspace 2", ... The recovered list is saved right away; a folder that still
+     * has no usable name is asked once more by the next load.
      */
     private fun adoptPrivateFolders() {
         val root = privateRoot().file
@@ -111,13 +130,25 @@ class WorkspaceStore private constructor(
             )
         }
         if (adopted.isNotEmpty()) {
-            records = records + adopted
-            save()
+            val next = records + adopted
+            try {
+                commit(next)
+            } catch (_: Exception) {
+                // The adopted list is usable now and written with the next save.
+                records = next
+            }
         }
     }
 
-    private fun save() {
-        meta.write(records)
+    /** Writes the list. Records change only when this returns: after a failed save memory and file agree. */
+    private fun save(next: List<WorkspaceMeta.Stored> = records) {
+        meta.write(next)
+    }
+
+    /** Makes `next` the list: written first, and taken into memory only after the write succeeded. */
+    private fun commit(next: List<WorkspaceMeta.Stored>) {
+        meta.write(next)
+        records = next
     }
 
     private fun find(id: String): WorkspaceMeta.Stored = records.firstOrNull { it.id == id }
@@ -189,8 +220,7 @@ class WorkspaceStore private constructor(
                 raw = kotlinx.serialization.json.JsonObject(emptyMap()),
             )
             privateRoot().createDir(record.id)
-            records = records + record
-            save()
+            commit(records + record)
             emit(WorkspaceChange(record.id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
             describe(record)
         }
@@ -215,8 +245,7 @@ class WorkspaceStore private constructor(
                 folderName = folderNameOf(treeUri),
                 raw = kotlinx.serialization.json.JsonObject(emptyMap()),
             )
-            records = records + record
-            save()
+            commit(records + record)
             emit(WorkspaceChange(record.id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
             describe(record)
         }
@@ -276,15 +305,19 @@ class WorkspaceStore private constructor(
             if (record.kind == WorkspaceKind.PRIVATE && !isEmptyWorkspaceSync(record)) {
                 wsError(ErrorCode.NOT_EMPTY, "\"${record.name}\" has notes in it, so its folder can not be changed. Make a new workspace for a folder instead.")
             }
-            saf.takePermission(treeUri)
             val previous = record
+            if (previous.kind == WorkspaceKind.FOLDER && previous.folderUri == treeUri.toString()) {
+                // The folder it already has: nothing changes and no permission is taken again (a
+                // grant taken again would be released below and the workspace would lose access).
+                return@guarded describe(previous)
+            }
+            saf.takePermission(treeUri)
             val updated = record.copy(
                 kind = WorkspaceKind.FOLDER,
                 folderUri = treeUri.toString(),
                 folderName = folderNameOf(treeUri),
             )
-            records = records.map { if (it.id == id) updated else it }
-            save()
+            commit(records.map { if (it.id == id) updated else it })
             if (previous.kind == WorkspaceKind.FOLDER) releaseIfUnused(previous.folderUri, id)
             if (previous.kind == WorkspaceKind.PRIVATE) {
                 try {
@@ -319,11 +352,17 @@ class WorkspaceStore private constructor(
         guarded("change the folder") {
             load()
             val record = find(id)
-            saf.takePermission(treeUri)
+            if (record.kind != WorkspaceKind.FOLDER) {
+                wsError(ErrorCode.INVALID_MOVE, "\"${record.name}\" is a private workspace: switch it to a folder with setWorkspaceFolder.")
+            }
             val previous = record.folderUri
+            if (previous == treeUri.toString()) {
+                // The folder it already has: nothing changes and no permission is taken again.
+                return@guarded describe(record)
+            }
+            saf.takePermission(treeUri)
             val updated = record.copy(folderUri = treeUri.toString(), folderName = folderNameOf(treeUri))
-            records = records.map { if (it.id == id) updated else it }
-            save()
+            commit(records.map { if (it.id == id) updated else it })
             if (previous != null && previous != updated.folderUri) releaseIfUnused(previous, id)
             emit(WorkspaceChange(id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
             describe(updated)
@@ -380,8 +419,7 @@ class WorkspaceStore private constructor(
             if (fields.color != null) color = WorkspaceIcons.cleanColor(fields.color)
             if (fields.icon != null) icon = WorkspaceIcons.toNotebookIcon(fields.icon)
             val updated = record.copy(name = name, color = color, icon = icon)
-            records = records.map { if (it.id == id) updated else it }
-            save()
+            commit(records.map { if (it.id == id) updated else it })
             emit(WorkspaceChange(id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
             describe(updated)
         }
@@ -397,8 +435,7 @@ class WorkspaceStore private constructor(
             val record = list.removeAt(from)
             val target = toIndex.coerceIn(0, list.size)
             list.add(target, record)
-            records = list
-            save()
+            commit(list)
             emit(WorkspaceChange(id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
         }
     }
@@ -436,11 +473,9 @@ class WorkspaceStore private constructor(
                 if (dir.exists() && !dir.deleteRecursively()) {
                     wsError(ErrorCode.UNKNOWN, "Could not delete the notes of \"${record.name}\".")
                 }
-            } else if (record.kind == WorkspaceKind.FOLDER) {
-                releaseIfUnused(record.folderUri, id)
             }
-            records = records.filter { it.id != id }
-            save()
+            commit(records.filter { it.id != id })
+            if (record.kind == WorkspaceKind.FOLDER) releaseIfUnused(record.folderUri, id)
             emit(WorkspaceChange(id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
             preview
         }
@@ -487,7 +522,25 @@ class WorkspaceStore private constructor(
             if (needle.isEmpty()) return@onIo emptyList()
             val targets = if (workspace == null) records else listOf(find(workspace))
             val hits = ArrayList<SearchHit>()
-            for (record in targets) searchInto(record.id, dirAt(record, emptyList(), create = false), emptyList(), needle, hits)
+            for (record in targets) {
+                // Searching every workspace must not fail as a whole because one folder can not be
+                // opened: a folder without permission (or gone) is skipped, what can be read is
+                // searched. A named workspace reports its own failure as before.
+                val root = if (workspace == null) {
+                    try {
+                        dirAt(record, emptyList(), create = false)
+                    } catch (_: WorkspaceException) {
+                        continue
+                    }
+                } else {
+                    dirAt(record, emptyList(), create = false)
+                }
+                try {
+                    searchInto(record.id, root, emptyList(), needle, hits)
+                } catch (error: WorkspaceException) {
+                    if (workspace != null) throw error
+                }
+            }
             hits
         }
     }
@@ -684,7 +737,16 @@ class WorkspaceStore private constructor(
             val record = find(workspace)
             val dir = dirAt(record, segments, create = false)
             val trash = trashOf(record, create = true)
-            val item = Tree.trashEntry(dir, name, segments, trash)
+            val item = try {
+                Tree.trashEntry(dir, name, segments, trash)
+            } catch (error: Fail) {
+                if (error.code == ErrorCode.UNKNOWN && error.message.contains("original could not be removed")) {
+                    // A complete copy is in the trash and its record is kept with it, so the entry
+                    // is also listed there. Tell the caller that it is in both places.
+                    emit(WorkspaceChange(workspace, emptyList(), null, WorkspaceChange.Action.TRASHED))
+                }
+                throw error
+            }
             emit(WorkspaceChange(workspace, segments, name, WorkspaceChange.Action.TRASHED))
             TrashItem(workspace, item.entry)
         }
@@ -701,7 +763,7 @@ class WorkspaceStore private constructor(
                 if (error.code == ErrorCode.FOLDER_NOT_FOUND) return@onIo emptyList()
                 throw error
             }
-            Tree.listDir(trash).map { TrashItem(workspace, it) }
+            Tree.listTrashDir(trash).map { TrashItem(workspace, it) }
         }
     }
 
@@ -729,25 +791,27 @@ class WorkspaceStore private constructor(
             load()
             val record = find(workspace)
             val trash = trashOf(record, create = true)
-            trash.remove(name)
-            val origin = "$name${Names.originSuffix()}"
-            if (trash.rawNames().contains(origin)) {
-                try {
-                    trash.remove(origin)
-                } catch (_: Exception) {
-                }
-            }
+            // The entry goes first; a record whose entry could not be deleted stays with it.
+            Tree.deleteTrashEntry(trash, name)
             emit(WorkspaceChange(workspace, emptyList(), name, WorkspaceChange.Action.DELETED))
         }
     }
 
-    /** Removes everything in a workspace's trash. */
+    /**
+     * Removes everything in a workspace's trash. Each entry is removed before its origin record;
+     * a failure does not stop the rest, and the error at the end names what could not be deleted.
+     */
     suspend fun emptyTrash(workspace: String): Unit = onWrite {
         guarded("empty the trash") {
             load()
             val trash = trashOf(find(workspace), create = true)
-            Tree.emptyTrash(trash)
-            emit(WorkspaceChange(workspace, emptyList(), null, WorkspaceChange.Action.TRASH_EMPTIED))
+            val failed = Tree.emptyTrash(trash)
+            if (failed.isEmpty()) {
+                emit(WorkspaceChange(workspace, emptyList(), null, WorkspaceChange.Action.TRASH_EMPTIED))
+            } else {
+                emit(WorkspaceChange(workspace, emptyList(), null, WorkspaceChange.Action.TRASH_EMPTIED))
+                wsError(ErrorCode.UNKNOWN, "Could not delete ${failed.joinToString(", ") { "\"$it\"" }} from the trash.")
+            }
         }
     }
 
