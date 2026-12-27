@@ -17,6 +17,8 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Lets builds of several branches be installed side by side: -PappSuffix=.ui
+        applicationIdSuffix = providers.gradleProperty("appSuffix").orNull
     }
     buildFeatures { compose = true }
     compileOptions {
