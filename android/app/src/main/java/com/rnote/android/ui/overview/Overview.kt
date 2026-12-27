@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,21 +37,32 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.layout
-import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,8 +71,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import com.rnote.android.ui.components.RnoteIconButton
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.motion.RnoteMotion
@@ -71,16 +86,12 @@ import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.RnoteType
 import com.rnote.android.ui.theme.rnoteShadow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
-
-/** Places a child at a pixel position inside its parent; the position may be negative. */
-private fun Modifier.offsetPx(x: Float, y: Float): Modifier = this.layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    layout(placeable.width, placeable.height) { placeable.place(x.roundToInt(), y.roundToInt()) }
-}
 
 /** One tab of the overview, the same fields the tab bar shows. */
 data class OverviewTab(
@@ -93,6 +104,42 @@ private const val RADIUS = 11f
 
 /** All pictures together have at most this many pixels, which is 32 MB. */
 private const val MAX_PICTURE_PIXELS = 8_000_000f
+
+/** Where the flying picture is at one end of its way, in overview pixels: the page at its
+ * place or the card at its place, with the clipped part of the page that shows in it. */
+private data class ZoomFrame(
+    val tx: Float,
+    val ty: Float,
+    /** Uniform scale of the page. */
+    val scale: Float,
+    /** Width of the clipped part of the page picture, in its own (unscaled) pixels. */
+    val clipW: Float,
+    val clipH: Float,
+    /** Corner radius of the clip, unscaled. */
+    val radius: Float,
+)
+
+private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+private fun ZoomFrame.lerpTo(to: ZoomFrame, t: Float): ZoomFrame = ZoomFrame(
+    lerp(tx, to.tx, t),
+    lerp(ty, to.ty, t),
+    lerp(scale, to.scale, t),
+    lerp(clipW, to.clipW, t),
+    lerp(clipH, to.clipH, t),
+    lerp(radius, to.radius, t),
+)
+
+/** A rounded rectangle of [clipW] by [clipH] at the origin: the `inset(... round r)` clip-path of the web. */
+private class InsetShape(private val clipW: Float, private val clipH: Float, private val radius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(
+            RoundRect(
+                rect = Rect(Offset.Zero, Size(clipW.coerceAtLeast(0f), clipH.coerceAtLeast(0f))),
+                cornerRadius = CornerRadius(radius.coerceAtLeast(0f), radius.coerceAtLeast(0f)),
+            ),
+        )
+}
 
 /**
  * All open notes as pictures, like AdwTabOverview on desktop and the web app's
@@ -132,8 +179,6 @@ fun TabOverview(
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
-    /** Tabs whose picture is flying: their picture on the card is hidden, as the web hides it. */
-    var flying by remember { mutableStateOf(emptySet<Int>()) }
 
     val pictures = remember { mutableStateMapOf<Int, Bitmap>() }
     var pictureKey by remember { mutableStateOf("") }
@@ -142,14 +187,160 @@ fun TabOverview(
     }
     val maxPixels = minOf(MAX_PICTURE_PIXELS, (memoryClass * 1024L * 1024L / 4).toFloat() / max(1, tabs.size))
 
-    // Motion state: the card grows into the page while zoom goes 0 -> 1; when opening the page
-    // shrinks into the card while zoom goes 1 -> 0 over the full page picture.
-    val zoom = remember { Animatable(if (motion.enabled) 1f else 0f) }
-    val body = remember { Animatable(if (motion.enabled) 0f else 1f) }
-    var target by remember { mutableStateOf(activeId) }
-    val pagePicture = remember { mutableStateMapOf<Int, Bitmap>() }
+    // The bounds of the cards, in window pixels as the layout places them: an incomplete last
+    // row starts at the first column, so the arithmetic of OverviewLayout.cardRect does not
+    // find the card where the grid puts it.
+    val cardBounds = remember { mutableStateMapOf<Int, Rect>() }
+    var overviewOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    // Motion state, as the web's `fly`, `fade`, `close`, `choose` and `newTab`.
+    // `zoomId` is the tab whose page picture flies between the page and its card.
+    var zoomId by remember { mutableStateOf<Int?>(null) }
+    var zoomFrom by remember { mutableStateOf<ZoomFrame?>(null) }
+    var zoomTo by remember { mutableStateOf<ZoomFrame?>(null) }
+    var zoomRunning by remember { mutableStateOf(false) }
+    val zoomT = remember { Animatable(0f) }
+    val zoomAlpha = remember { Animatable(1f) }
+    val body = remember { Animatable(if (motion.enabled) 0f else 1f) }
+    var zoomJob by remember { mutableStateOf<Job?>(null) }
+    val pagePictures = remember { mutableStateMapOf<Int, Bitmap>() }
+
+    val tabsNow by rememberUpdatedState(tabs)
+    val pageNow by rememberUpdatedState(pageBounds)
+
+    suspend fun pagePicture(id: Int): Bitmap? {
+        pagePictures[id]?.let { return it }
+        val dpr = density.density
+        val w = (pageBounds.width * dpr).roundToInt().coerceAtLeast(1)
+        val h = (pageBounds.height * dpr).roundToInt().coerceAtLeast(1)
+        val bitmap = try {
+            thumbnail(id, w, h)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (bitmap != null) pagePictures[id] = bitmap
+        return bitmap
+    }
+
+    fun endZoom() {
+        zoomJob?.cancel()
+        zoomJob = null
+        zoomId = null
+        zoomRunning = false
+    }
+
+    fun frameNow(): ZoomFrame? {
+        val from = zoomFrom ?: return null
+        val to = zoomTo ?: return null
+        return from.lerpTo(to, zoomT.value)
+    }
+
+    /** The body fades out (closing) or in (opening) over [time]; [done] runs when it is gone. */
+    fun fade(out: Boolean, time: Int, done: () -> Unit) {
+        val target = if (out) 0f else 1f
+        if (time == 0) {
+            scope.launch { body.snapTo(target) }
+            done()
+            return
+        }
+        scope.launch {
+            body.animateTo(target, tween(time, easing = RnoteMotion.TabEase))
+            done()
+        }
+    }
+
+    /**
+     * The picture of [id] flies between the page and its card over [RnoteMotion.OVERVIEW_MS],
+     * while the body fades the other way over the same time. The picture's opacity changes in
+     * the first quarter when opening and the last quarter when closing, as the web shows the
+     * page below the tool bars. Turning around mid-way starts from where the picture is.
+     */
+    fun fly(id: Int, toPage: Boolean, done: () -> Unit) {
+        val time = if (motion.enabled) RnoteMotion.OVERVIEW_MS else 0
+        if (time == 0) {
+            endZoom()
+            done()
+            return
+        }
+        val dpr = density.density
+        val pageRect = Rect(
+            pageNow.left * dpr, pageNow.top * dpr,
+            pageNow.right * dpr, pageNow.bottom * dpr,
+        )
+        val cardRect = cardBounds[id]
+        val pagePicture = pagePictures[id]
+        if (!pageRect.isEmpty && cardRect != null && !cardRect.isEmpty && pagePicture != null) {
+            val atPage = ZoomFrame(pageRect.left, pageRect.top, 1f, pageRect.width, pageRect.height, 0f)
+            val s = max(cardRect.width / pageRect.width, cardRect.height / pageRect.height)
+            val atCard = ZoomFrame(cardRect.left, cardRect.top, s, cardRect.width / s, cardRect.height / s, RADIUS / s)
+            val turning = zoomId == id && zoomRunning && zoomFrom != null && zoomTo != null
+            val from = if (turning) frameNow() else null
+            val startAlpha = if (turning) zoomAlpha.value else if (toPage) 1f else 0f
+            zoomJob?.cancel()
+            val job = scope.launch {
+                zoomT.snapTo(0f)
+                zoomAlpha.snapTo(startAlpha)
+                zoomId = id
+                zoomFrom = from ?: (if (toPage) atCard else atPage)
+                zoomTo = if (toPage) atPage else atCard
+                zoomRunning = true
+                val transform = launch { zoomT.animateTo(1f, tween(time, easing = RnoteMotion.TabEase)) }
+                val alpha = launch {
+                    // Opening: the picture is transparent at first and fades in over the first
+                    // quarter. Closing: it stays over the page, then fades out over the last.
+                    delay((if (toPage) time * 3 / 4 else 0).toLong())
+                    zoomAlpha.animateTo(if (toPage) 0f else 1f, tween(time / 4))
+                }
+                transform.join()
+                alpha.cancel()
+                zoomId = null
+                zoomRunning = false
+                zoomAlpha.snapTo(1f)
+                if (!toPage) done()
+            }
+            zoomJob = job
+        }
+        fade(toPage, time, done)
+    }
+
+    fun close() {
+        if (leaving) return
+        leaving = true
+        val id = activeId
+        scope.launch {
+            val picture = pagePicture(id)
+            withFrameNanos { }
+            if (picture != null) fly(id, true, onDismiss) else fade(true, if (motion.enabled) RnoteMotion.OVERVIEW_MS else 0, onDismiss)
+        }
+    }
+
+    fun choose(id: Int) {
+        if (leaving) return
+        leaving = true
+        if (id != activeId) onSelect(id)
+        scope.launch {
+            val picture = pagePicture(id)
+            withFrameNanos { }
+            withFrameNanos { }
+            if (picture != null) fly(id, true, onDismiss) else fade(true, if (motion.enabled) RnoteMotion.OVERVIEW_MS else 0, onDismiss)
+        }
+    }
+
+    fun newTab() {
+        if (leaving) return
+        leaving = true
+        onNewTab()
+        endZoom()
+        fade(true, if (motion.enabled) RnoteMotion.TAB_MS else 0, onDismiss)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { overviewOrigin = it.boundsInWindow().topLeft },
+    ) {
         val width = maxWidth.value
         val height = maxHeight.value
         val shown = remember(tabs, query) {
@@ -162,7 +353,11 @@ fun TabOverview(
         }
 
         // One picture per tab, made at the size the card shows it, like the web's `take`.
-        LaunchedEffect(layout.cardW, layout.cardH, pageBounds.width, pageBounds.height, tabs.size) {
+        // Again when the cards change size or a tab appears or goes (not only when the count
+        // changes: closing one and opening another must not be missed); the pictures of
+        // closed tabs are dropped.
+        val ids = tabs.map { it.id }
+        LaunchedEffect(layout.cardW, layout.cardH, pageBounds.width, pageBounds.height, ids) {
             val dpr = density.density
             val cover = max(layout.cardW / max(1f, pageBounds.width), layout.cardH / max(1f, pageBounds.height))
             val limit = sqrt(maxPixels / (max(1f, pageBounds.width * dpr) * max(1f, pageBounds.height * dpr)))
@@ -170,6 +365,8 @@ fun TabOverview(
             val key = "${layout.cardW},${layout.cardH},${pageBounds.width},${pageBounds.height}"
             val changed = pictureKey.isNotEmpty() && pictureKey != key
             pictureKey = key
+            pictures.keys.toList().filter { it !in ids }.forEach { pictures.remove(it) }
+            pagePictures.keys.toList().filter { it !in ids }.forEach { pagePictures.remove(it) }
             for (tab in tabs) {
                 if (!changed && pictures.containsKey(tab.id)) continue
                 if (changed) pictures.remove(tab.id)
@@ -186,89 +383,27 @@ fun TabOverview(
             }
         }
 
-        // The opening: the picture of the active tab over the whole page at first, shrinking into
-        // its card while the body fades in.
-        LaunchedEffect(Unit) {
-            if (!motion.enabled) return@LaunchedEffect
-            val dpr = density.density
-            val w = (pageBounds.width * dpr).roundToInt().coerceAtLeast(1)
-            val h = (pageBounds.height * dpr).roundToInt().coerceAtLeast(1)
-            val bitmap = try {
-                thumbnail(activeId, w, h)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (bitmap != null) pagePicture[activeId] = bitmap
-            zoom.snapTo(1f)
-            zoom.animateTo(0f, tween(RnoteMotion.OVERVIEW_MS, easing = RnoteMotion.TabEase))
-        }
-        LaunchedEffect(Unit) {
-            if (!motion.enabled) return@LaunchedEffect
-            body.animateTo(1f, tween(RnoteMotion.OVERVIEW_MS, easing = RnoteMotion.TabEase))
-        }
-
-        fun leaveTo(id: Int, select: Boolean) {
-            if (leaving) return
-            leaving = true
-            if (select) onSelect(id)
-            target = id
-            if (!motion.enabled) {
-                onDismiss()
-                return
-            }
-            scope.launch {
-                flying = flying + id
-                body.animateTo(0f, tween(RnoteMotion.OVERVIEW_MS, easing = RnoteMotion.TabEase))
-                zoom.snapTo(0f)
-                zoom.animateTo(1f, tween(RnoteMotion.OVERVIEW_MS, easing = RnoteMotion.TabEase))
-                onDismiss()
-            }
-        }
-
-        fun leaveOut() {
-            if (leaving) return
-            leaving = true
-            if (!motion.enabled) {
-                onDismiss()
-                return
-            }
-            scope.launch {
-                body.animateTo(0f, tween(RnoteMotion.OVERVIEW_MS, easing = RnoteMotion.TabEase))
-                onDismiss()
-            }
-        }
-
-        fun newTab() {
-            if (leaving) return
-            leaving = true
-            onNewTab()
-            if (!motion.enabled) {
-                onDismiss()
-                return
-            }
-            scope.launch {
-                body.animateTo(0f, tween(RnoteMotion.TAB_MS, easing = RnoteMotion.TabEase))
-                onDismiss()
-            }
-        }
-
         BackHandler(enabled = !leaving) {
             if (searching) {
                 searching = false
                 query = ""
             } else {
-                leaveOut()
+                close()
             }
         }
 
-        val activeIndex = shown.indexOfFirst { it.id == target }.coerceAtLeast(0)
-        val card = OverviewLayout.cardRect(width, height, layout, activeIndex)
-        val cardRect = Rect(card[0], card[1], card[0] + card[2], card[1] + card[3])
+        // Opening: the page shrinks from its place into the active card while the body fades in.
+        LaunchedEffect(Unit) {
+            if (!motion.enabled) return@LaunchedEffect
+            withFrameNanos { }
+            val picture = pagePicture(activeId)
+            if (picture != null) fly(activeId, false) { }
+            else fade(false, RnoteMotion.OVERVIEW_MS) { }
+        }
 
+        val processing = leaving
         Box(modifier = Modifier.fillMaxSize().testTag("overview")) {
-            // The body: header, cards, New Tab. It is not interactive while leaving.
+            // The body: header, cards, New Tab. It takes no input while leaving.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -280,42 +415,64 @@ fun TabOverview(
                         count = tabs.size,
                         searching = searching,
                         query = query,
+                        enabled = !processing,
                         onQuery = { query = it },
                         onToggleSearch = {
                             searching = !searching
                             if (!searching) query = ""
                         },
-                        onClose = { leaveOut() },
+                        onClose = { close() },
                     )
+                    val scroll = rememberScrollState()
+                    val gridWidth = (layout.cols * layout.cardW + (layout.cols - 1) * OverviewLayout.GAP).dp
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(scroll)
                             .padding(top = OverviewLayout.PAD_TOP.dp, bottom = OverviewLayout.BOTTOM.dp),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (width < 600f) 20.dp else 40.dp),
+                            modifier = Modifier.width(gridWidth),
                             verticalArrangement = Arrangement.spacedBy(OverviewLayout.GAP.dp),
                         ) {
-                            for (row in shown.chunked(max(1, layout.cols))) {
+                            val rows = shown.chunked(max(1, layout.cols))
+                            for ((rowIndex, row) in rows.withIndex()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center,
+                                    horizontalArrangement = Arrangement.spacedBy(OverviewLayout.GAP.dp),
+                                    verticalAlignment = Alignment.Top,
                                 ) {
                                     for (tab in row) {
+                                        val active = tab.id == activeId
+                                        val cardRequester = remember(tab.id) { BringIntoViewRequester() }
+                                        // The opening scrolls to the active card (block: nearest).
+                                        LaunchedEffect(tab.id, rowIndex) {
+                                            if (active) cardRequester.bringIntoView()
+                                        }
+                                        val flying = zoomId == tab.id && zoomRunning
                                         Card(
                                             tab = tab,
-                                            active = tab.id == activeId,
+                                            active = active,
                                             picture = pictures[tab.id],
-                                            hidden = tab.id in flying || (tab.id == activeId && pagePicture.containsKey(activeId) && body.value < 1f),
+                                            hidden = flying,
+                                            closeHidden = flying,
+                                            enabled = !processing,
                                             width = layout.cardW,
                                             height = layout.cardH,
-                                            onOpen = { leaveTo(tab.id, select = true) },
+                                            modifier = Modifier.bringIntoViewRequester(cardRequester),
+                                            onBounds = { rect ->
+                                                cardBounds[tab.id] = rect.translate(-overviewOrigin.x, -overviewOrigin.y)
+                                            },
+                                            onOpen = { choose(tab.id) },
                                             onClose = { onClose(tab.id) },
                                         )
+                                    }
+                                    // The places of the columns that the last row does not fill
+                                    // are not laid out: the row starts at the first column.
+                                    for (unused in row.size until layout.cols) {
+                                        Spacer(Modifier.width(layout.cardW.dp))
                                     }
                                 }
                             }
@@ -338,43 +495,48 @@ fun TabOverview(
                 )
             }
 
-            // The flying page picture, after the body so that it is over the cards while it flies:
-            // the page at its place (opening, shrinking to its card) or the card growing to the page
-            // (closing). It is a clipped, scaled picture of the active page, as the web's `.ov-zoom`.
-            val fly = pagePicture[target] ?: pictures[target]
-            if (motion.enabled && fly != null && !pageBounds.isEmpty && (leaving || zoom.value > 0f)) {
-                val t = when {
-                    leaving -> zoom.value
-                    else -> 1f - zoom.value
-                }
-                val from = if (leaving) cardRect else pageBounds
-                val to = if (leaving) pageBounds else cardRect
-                val x = from.left + (to.left - from.left) * t
-                val y = from.top + (to.top - from.top) * t
-                val w = from.width + (to.width - from.width) * t
-                val h = from.height + (to.height - from.height) * t
-                // After opening the picture is hidden; on leaving the card grows into the page.
-                Box(
+            // The flying page picture, after the body so that it is over the cards while it
+            // flies: the page at its place shrinking into its card (opening) or the card
+            // growing back to the page (closing), as the web's `.ov-zoom`. Its size stays the
+            // page; the place and the uniform scale are all in graphicsLayer, so nothing is
+            // laid out again each frame.
+            val flyId = zoomId
+            val from = zoomFrom
+            val to = zoomTo
+            val flyBitmap = if (flyId != null) (pagePictures[flyId] ?: pictures[flyId]) else null
+            val dpr = density.density
+            if (motion.enabled && flyId != null && from != null && to != null && flyBitmap != null && !pageBounds.isEmpty) {
+                val frame = from.lerpTo(to, zoomT.value)
+                val pageW = pageBounds.width
+                val pageH = pageBounds.height
+                Image(
+                    bitmap = flyBitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
                     modifier = Modifier
-                        .offsetPx(x * density.density, y * density.density)
-                        .graphicsLayer { this.alpha = if (leaving) 1f else 1f }
-                        .size(w.dp, h.dp)
-                        .clip(RoundedCornerShape(RADIUS.dp))
+                        .size(pageW.dp, pageH.dp)
                         .graphicsLayer {
-                            scaleX = w / max(1f, pageBounds.width)
-                            scaleY = h / max(1f, pageBounds.height)
+                            translationX = frame.tx
+                            translationY = frame.ty
+                            scaleX = frame.scale
+                            scaleY = frame.scale
                             transformOrigin = TransformOrigin(0f, 0f)
-                        },
-                ) {
-                    Image(
-                        bitmap = fly.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                            alpha = zoomAlpha.value
+                            clip = true
+                            shape = InsetShape(frame.clipW, frame.clipH, frame.radius)
+                        }
+                        .testTag("overview-zoom"),
+                )
+                // Touch nothing while it flies
+                Box(modifier = Modifier.fillMaxSize())
             }
         }
     }
+}
+
+/** A frame wait for Compose; declared here so the file does not need the runtime import in every call. */
+private suspend fun withFrameNanos(block: (Long) -> Unit) {
+    androidx.compose.runtime.withFrameNanos(block)
 }
 
 @Composable
@@ -382,6 +544,7 @@ private fun OverviewHeader(
     count: Int,
     searching: Boolean,
     query: String,
+    enabled: Boolean,
     onQuery: (String) -> Unit,
     onToggleSearch: () -> Unit,
     onClose: () -> Unit,
@@ -401,6 +564,7 @@ private fun OverviewHeader(
             contentDescription = "Search tabs",
             onClick = onToggleSearch,
             selected = searching,
+            enabled = enabled,
             iconSize = 18.dp,
             visualSize = 40.dp,
             testTag = "overview-search-toggle",
@@ -410,6 +574,7 @@ private fun OverviewHeader(
                 BasicTextField(
                     value = query,
                     onValueChange = onQuery,
+                    enabled = enabled,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(RnoteDimens.tap)
@@ -443,6 +608,7 @@ private fun OverviewHeader(
             icon = "close",
             contentDescription = "Close Tab Overview",
             onClick = onClose,
+            enabled = enabled,
             iconSize = 18.dp,
             visualSize = 40.dp,
             testTag = "overview-close",
@@ -456,15 +622,19 @@ private fun Card(
     active: Boolean,
     picture: Bitmap?,
     hidden: Boolean,
+    closeHidden: Boolean,
+    enabled: Boolean,
     width: Float,
     height: Float,
     onOpen: () -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBounds: (Rect) -> Unit = {},
 ) {
     val colors = LocalRnoteColors.current
     val shape = RoundedCornerShape(RADIUS.dp)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(width.dp)
             .testTag("overview-card-${tab.id}"),
     ) {
@@ -475,14 +645,27 @@ private fun Card(
                 .rnoteShadow(
                     radius = RADIUS.dp,
                     layers = RnoteShadows.Shadow1,
-                    ring = if (active) colors.accent else colors.border,
-                    spread = if (active) 1.dp else 0.dp,
                 )
+                .drawBehind {
+                    // The ring of `.ov-thumb`: 1 px in the border colour, 2 px in the accent for
+                    // the active card, drawn outside the card and so not under the picture.
+                    val stroke = if (active) 2.dp.toPx() else 1.dp.toPx()
+                    val r = RADIUS.dp.toPx()
+                    drawRoundRect(
+                        color = if (active) colors.accent else colors.border,
+                        topLeft = Offset(-stroke / 2f, -stroke / 2f),
+                        size = Size(size.width + stroke, size.height + stroke),
+                        cornerRadius = CornerRadius(r + stroke / 2f, r + stroke / 2f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                    )
+                }
                 .clip(shape)
                 .background(colors.desk)
+                .onGloballyPositioned { onBounds(it.boundsInWindow()) }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    enabled = enabled,
                     onClickLabel = tab.title + (if (tab.dirty) ", unsaved changes" else ""),
                     role = Role.Button,
                     onClick = onOpen,
@@ -491,24 +674,24 @@ private fun Card(
                 .testTag("overview-thumb-${tab.id}"),
         ) {
             if (!hidden && picture != null) {
+                // Like the web's `object-fit: cover; object-position: 0 0`: the top left corner
+                // of the page fills the card and what does not fit is cut off.
                 Image(
                     bitmap = picture.asImageBitmap(),
                     contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopStart,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (!hidden) {
-                // The close button is a 48 dp touch target at the top right corner of the card.
-                RnoteIconButton(
-                    icon = "close",
-                    contentDescription = "Close ${tab.title}",
+            if (!closeHidden) {
+                CardCloseButton(
+                    title = tab.title,
+                    enabled = enabled,
                     onClick = onClose,
-                    iconSize = 14.dp,
-                    visualSize = 24.dp,
-                    round = true,
-                    tint = Color.White,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .offset(x = 1.dp, y = (-1).dp)
                         .testTag("overview-close-${tab.id}"),
                 )
             }
@@ -539,6 +722,44 @@ private fun Card(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("overview-title-${tab.id}"),
             )
+        }
+    }
+}
+
+/**
+ * The close button of a card after `.ov-close` of the web: a dark circle, `rgb(40 40 44 / 85
+ * %)`, 34 dp for touch, 6 dp from the top right corner, with a white cross, and a 48 dp
+ * touch target around it.
+ */
+@Composable
+private fun CardCloseButton(
+    title: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(RnoteDimens.tap)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Close $title" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(com.rnote.android.ui.theme.rgba(40, 40, 44, 0.85f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            RnoteIcon(name = "close", size = 14.dp, tint = Color.White)
         }
     }
 }

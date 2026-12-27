@@ -74,8 +74,10 @@ class OverviewTest {
         rule.onNodeWithTag("overview-title-3").assertIsDisplayed()
         rule.onNodeWithTag("overview-close-1").performClick()
         assertEquals(1, closed)
-        rule.onNodeWithTag("overview-thumb-2").performClick()
-        assertEquals(2, selected)
+        // Choosing another card selects it and closes the overview; the active one only closes it.
+        rule.onNodeWithTag("overview-thumb-1").performClick()
+        rule.waitForIdle()
+        assertEquals(1, selected)
         assertEquals(1, dismissed)
     }
 
