@@ -199,6 +199,7 @@ fun ImportPdfDialog(
         modifier = modifier,
         testTag = "import-pdf-dialog",
     ) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (openState is PdfOpenState.Opening) MutedText(text = "Opening $fileName…", testTag = "pdf-opening")
         if (error != null) NoticeCard(text = error, testTag = "pdf-open-error")
         if (openState is PdfOpenState.Ready) {
@@ -371,6 +372,7 @@ fun ImportPdfDialog(
         }
         if (importState is PdfImportState.Failed) FormError(text = importState.message, testTag = "pdf-error")
         ProblemsCard(head = "Some pages could not be imported:", problems = problems, testTag = "pdf-problems")
+        }
     }
 }
 

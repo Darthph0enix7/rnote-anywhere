@@ -3,6 +3,7 @@ package com.rnote.android.ui.dialogs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,19 +50,22 @@ private val shift = ShortcutKey("Shift")
 private fun key(label: String, spoken: String = label) = ShortcutKey(label, spoken)
 
 /**
- * The Keyboard Shortcuts groups, the same as `web/src/ui/ShortcutsDialog.svelte` (from
- * desktop's `shortcuts.ui`): General, Navigation, View, Document (with Drawing inside), the
- * actions worded as on the desktop, keys drawn as keys, one cap per key of the chord.
+ * The Keyboard Shortcuts groups, after `web/src/ui/ShortcutsDialog.svelte` (from desktop's
+ * `shortcuts.ui`): General, Navigation, View, Document (with Drawing inside), the actions
+ * worded as on the desktop, keys drawn as keys, one cap per key of the chord.
+ *
+ * Rows that only make sense in a browser (Quit the Application, New Window) and the notes
+ * about keys the browser keeps are left out: the same things are done with the buttons of
+ * the app (the + button of the tab bar, the close button on a tab, Clear Document in the
+ * canvas menu).
  */
 val ShortcutGroups: List<ShortcutGroup> = listOf(
     ShortcutGroup(
         "General",
         listOf(
             ShortcutRow("Show Keyboard Shortcuts", listOf(ctrl, key("?"))),
-            ShortcutRow("New Window", listOf(ctrl, key("N"))),
-            ShortcutRow("New Tab", listOf(ctrl, key("T")), note = "Use the + button in the tab bar or in the overview."),
-            ShortcutRow("Close the Active Tab", listOf(ctrl, key("W")), note = "Use the close button on the tab."),
-            ShortcutRow("Quit the Application", listOf(ctrl, key("Q")), note = "Not available in the app."),
+            ShortcutRow("New Tab", listOf(ctrl, key("T"))),
+            ShortcutRow("Close the Active Tab", listOf(ctrl, key("W"))),
             ShortcutRow("Toggle Tabs Overview", listOf(ctrl, shift, key("O"))),
             ShortcutRow("Open the Canvas Menu", listOf(key("F9"))),
             ShortcutRow("Open the App Menu", listOf(key("F10"))),
@@ -95,7 +105,7 @@ val ShortcutGroups: List<ShortcutGroup> = listOf(
             ShortcutRow("Save Document", listOf(ctrl, key("S"))),
             ShortcutRow("Save Document As", listOf(ctrl, shift, key("S"))),
             ShortcutRow("Snap Positions", listOf(ctrl, shift, key("P"))),
-            ShortcutRow("Clear Document", listOf(ctrl, key("L")), note = "Use Clear Document in the canvas menu."),
+            ShortcutRow("Clear Document", listOf(ctrl, key("L"))),
             ShortcutRow("Add Page (When in Fixed-Size Layout)", listOf(ctrl, shift, key("A"))),
             ShortcutRow("Remove Last Page (When in Fixed-Size Layout)", listOf(ctrl, shift, key("R"))),
             ShortcutRow("Print Document", listOf(ctrl, key("P"))),
@@ -125,7 +135,8 @@ val ShortcutGroups: List<ShortcutGroup> = listOf(
  * The Keyboard Shortcuts window, after `web/src/ui/ShortcutsDialog.svelte`: the groups in the
  * same order and wording, groups in a rounded box with hairlines between rows, keys drawn as
  * small caps with a lower edge (like GtkShortcutsWindow), gestures in a lighter outline.
- * Under 520 dp the keys drop below the action, as the web's narrow layout does.
+ * Text and keys sit in the middle of their row vertically; under 520 dp the keys drop below
+ * the action, as the web's narrow layout does.
  */
 @Composable
 fun ShortcutsDialog(
@@ -151,7 +162,7 @@ fun ShortcutsDialog(
             for (group in groups) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(text = group.title, style = RnoteType.sectionTitle, color = colors.text)
-                    BoxedRows { for (row in group.rows) ShortcutRowView(row) }
+                    BoxedRows(group.rows)
                     for (sub in group.sub) {
                         Text(
                             text = sub.title,
@@ -159,44 +170,43 @@ fun ShortcutsDialog(
                             color = colors.text,
                             modifier = Modifier.padding(top = 8.dp),
                         )
-                        BoxedRows { for (row in sub.rows) ShortcutRowView(row) }
+                        BoxedRows(sub.rows)
                     }
                 }
             }
-            Text(
-                text = "The address bar and the browser's own keys always stay with the browser.",
-                style = RnoteType.hint,
-                color = colors.textDim,
-            )
         }
     }
 }
 
-/** A rounded box of rows with hairlines between them, `.boxed`. */
+/** A rounded box of rows with hairlines between them, `.boxed`: clipped, so no line crosses a corner. */
 @Composable
-private fun BoxedRows(content: @Composable () -> Unit) {
+private fun BoxedRows(rows: List<ShortcutRow>) {
     val colors = LocalRnoteColors.current
+    val shape = RoundedCornerShape(RnoteDimens.radiusCard)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.cardBg, RoundedCornerShape(RnoteDimens.radiusCard))
-            .border(RnoteDimens.hairline, colors.cardLine, RoundedCornerShape(RnoteDimens.radiusCard)),
+            .clip(shape)
+            .background(colors.cardBg)
+            .border(RnoteDimens.hairline, colors.cardLine, shape),
     ) {
-        content()
+        rows.forEachIndexed { index, row ->
+            ShortcutRowView(row, first = index == 0)
+        }
     }
 }
 
 @Composable
-private fun ShortcutRowView(row: ShortcutRow) {
+private fun ShortcutRowView(row: ShortcutRow, first: Boolean) {
     val colors = LocalRnoteColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
-        DialogRowSeparator()
+        if (!first) DialogRowSeparator()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -227,11 +237,23 @@ private fun ShortcutRowView(row: ShortcutRow) {
 private fun KeyCap(key: ShortcutKey) {
     val colors = LocalRnoteColors.current
     val shape = RoundedCornerShape(6.dp)
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier = Modifier
             .heightIn(min = 26.dp)
-            .background(colors.surface, shape)
-            .border(1.dp, colors.border, shape)
+            .drawWithCache {
+                val r = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                val edge = 2.dp.toPx()
+                val ring = 1.dp.toPx()
+                onDrawBehind {
+                    drawRoundRect(color = colors.border, cornerRadius = r)
+                    drawRoundRect(
+                        color = colors.surface,
+                        topLeft = Offset(ring, ring),
+                        size = Size((size.width - 2 * ring).coerceAtLeast(0f), (size.height - ring - edge).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius((6.dp.toPx() - ring).coerceAtLeast(0f), (6.dp.toPx() - ring).coerceAtLeast(0f)),
+                    )
+                }
+            }
             .padding(start = 7.dp, end = 7.dp, top = 3.dp, bottom = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -248,7 +270,7 @@ private fun KeyCap(key: ShortcutKey) {
 private fun GestureCap(gesture: String) {
     val colors = LocalRnoteColors.current
     val shape = RoundedCornerShape(6.dp)
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier = Modifier
             .heightIn(min = 26.dp)
             .border(1.dp, colors.borderSoft, shape)

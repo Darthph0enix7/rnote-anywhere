@@ -208,4 +208,20 @@ class QuestionDialogsTest {
         rule.onNodeWithTag("shortcuts-close").performClick()
         assertEquals(1, closed)
     }
+
+    @Test
+    fun shortcutsDoNotNameWhatDoesNotExist() {
+        val rows = ShortcutGroups.flatMap { g -> g.rows + g.sub.flatMap { it.rows } }
+        val actions = rows.map { it.action }
+        // There is no quitting an app and no second window, and no browser keeps keys here.
+        assert(!actions.any { it == "Quit the Application" }) { "Quit the Application must be gone: $actions" }
+        assert(!actions.any { it == "New Window" }) { "New Window must be gone: $actions" }
+        assert(rows.none { it.note != null && it.note!!.contains("browser", ignoreCase = true) }) {
+            "browser notes must be gone: ${rows.mapNotNull { it.note }}"
+        }
+        // The rows that are handled in the app stay.
+        assert(actions.contains("New Tab"))
+        assert(actions.contains("Close the Active Tab"))
+        assert(actions.contains("Toggle Tabs Overview"))
+    }
 }
