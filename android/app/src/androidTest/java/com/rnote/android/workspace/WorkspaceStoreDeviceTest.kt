@@ -69,12 +69,15 @@ class WorkspaceStoreDeviceTest {
 
     /** The persisted permission the system folder picker would have granted. */
     private inner class TestStorage(context: Context, var granted: Boolean = true) : AppStorage(context) {
-        override fun hasPersistedPermission(treeUri: Uri): Boolean = granted
+        val released = ArrayList<Uri>()
+        private val held = HashSet<Uri>()
+
+        override fun hasPersistedPermission(treeUri: Uri): Boolean = granted && treeUri !in released
         override fun takePersistedPermission(treeUri: Uri) {
-            granted = true
+            held.add(treeUri)
         }
         override fun releasePersistedPermission(treeUri: Uri) {
-            granted = false
+            released.add(treeUri)
         }
     }
 
@@ -101,8 +104,15 @@ class WorkspaceStoreDeviceTest {
 
         val saved = store.writeNote(ref, bytes("v2"), expect = open.stamp)
         assertEquals(2L, saved.size)
+        assertEquals(sha256Of(bytes("v2")).toList(), saved.hash.toList())
         assertEquals("v2", text(store.readNote(ref).bytes))
-        assertEquals(ErrorCode.MODIFIED, errorCode { store.writeNote(ref, bytes("v3"), expect = NoteStamp(1, open.stamp.modified)) })
+        assertTrue(store.isUnchanged(ref, saved))
+        // A stamp with another time (or size) is checked by the hash: different bytes are a change.
+        assertFalse(store.isUnchanged(ref, open.stamp.copy(modified = open.stamp.modified + 1)))
+        assertEquals(
+            ErrorCode.MODIFIED,
+            errorCode { store.writeNote(ref, bytes("v3"), expect = open.stamp.copy(modified = open.stamp.modified + 1)) },
+        )
 
         assertEquals(listOf("lecture.rnote"), store.listEntries(workspace.id, listOf("term 1"), EntryFilter.NOTES).map { it.name })
         assertEquals(listOf("term 1"), store.listEntries(workspace.id, emptyList(), EntryFilter.FOLDERS).map { it.name })
@@ -205,5 +215,79 @@ class WorkspaceStoreDeviceTest {
         assertEquals(ErrorCode.VERIFY_FAILED, errorCode { store.writeNote(flakyRef, bytes("something else"), expect = null) })
         // The provider stored what was written; only its read-back is one byte short.
         assertEquals("something els", text(store.readNote(flakyRef).bytes))
+    }
+
+    @Test
+    fun movesAndCopiesWorkBothWaysBetweenAPrivateAndAPickedWorkspaceOnTheDevice() = runBlocking {
+        val (store, _) = storeWith(granted = true)
+        val private = store.createPrivateWorkspace(WorkspaceFields(name = "Private"))
+        // A subfolder of the provider as its own tree, so the workspace has a folder of its own.
+        val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
+        root.createDir("shared")
+        val sharedUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "shared")
+        val picked = store.addFolderWorkspace(sharedUri, WorkspaceFields(name = "Picked"))
+
+        // private -> picked: file and folder
+        store.createNote(private.id, emptyList(), name = "plan", content = bytes("plan"))
+        store.createFolder(private.id, emptyList(), "book")
+        store.createNote(private.id, listOf("book"), name = "a", content = bytes("in-a"))
+        store.createNote(private.id, listOf("book"), name = "b", content = bytes("in-b"))
+        assertEquals("plan.rnote", store.moveEntry(EntryRef(private.id, emptyList(), "plan.rnote"), EntryRef(picked.id, emptyList(), "plan.rnote")).name)
+        assertEquals("plan", text(store.readNote(NoteRef(picked.id, emptyList(), "plan.rnote")).bytes))
+        assertEquals(emptyList<String>(), store.listEntries(private.id, emptyList(), EntryFilter.NOTES).map { it.name })
+        assertEquals("book", store.moveEntry(EntryRef(private.id, emptyList(), "book"), EntryRef(picked.id, emptyList(), "book")).name)
+        assertEquals("in-a", text(store.readNote(NoteRef(picked.id, listOf("book"), "a.rnote")).bytes))
+        assertEquals("in-b", text(store.readNote(NoteRef(picked.id, listOf("book"), "b.rnote")).bytes))
+        assertEquals(emptyList<String>(), store.listEntries(private.id, emptyList(), EntryFilter.FOLDERS).map { it.name })
+
+        // picked -> private: file and folder
+        assertEquals("plan.rnote", store.moveEntry(EntryRef(picked.id, emptyList(), "plan.rnote"), EntryRef(private.id, emptyList(), "plan.rnote")).name)
+        assertEquals("plan", text(store.readNote(NoteRef(private.id, emptyList(), "plan.rnote")).bytes))
+        assertEquals(emptyList<String>(), store.listEntries(picked.id, emptyList(), EntryFilter.NOTES).map { it.name })
+        assertEquals("book", store.moveEntry(EntryRef(picked.id, emptyList(), "book"), EntryRef(private.id, emptyList(), "book")).name)
+        assertEquals("in-b", text(store.readNote(NoteRef(private.id, listOf("book"), "b.rnote")).bytes))
+        assertEquals(emptyList<String>(), store.listEntries(picked.id, emptyList(), EntryFilter.FOLDERS).map { it.name })
+
+        // copies both ways
+        assertEquals("plan.rnote", store.copyEntry(EntryRef(private.id, emptyList(), "plan.rnote"), EntryRef(picked.id, emptyList(), "plan.rnote")).name)
+        assertEquals("plan", text(store.readNote(NoteRef(picked.id, emptyList(), "plan.rnote")).bytes))
+        assertEquals("plan - 1.rnote", store.copyEntry(EntryRef(picked.id, emptyList(), "plan.rnote"), EntryRef(private.id, emptyList(), "plan.rnote")).name)
+        assertEquals("plan", text(store.readNote(NoteRef(private.id, emptyList(), "plan - 1.rnote")).bytes))
+        assertEquals("book", store.copyEntry(EntryRef(private.id, emptyList(), "book"), EntryRef(picked.id, emptyList(), "book")).name)
+        assertEquals("in-a", text(store.readNote(NoteRef(picked.id, listOf("book"), "a.rnote")).bytes))
+        // The originals are still there.
+        assertEquals("plan", text(store.readNote(NoteRef(private.id, emptyList(), "plan.rnote")).bytes))
+    }
+
+    @Test
+    fun aFolderPermissionIsReleasedOnlyWhenNoWorkspaceUsesIt() = runBlocking {
+        val (store, storage) = storeWith(granted = true)
+        val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
+        root.createDir("one")
+        root.createDir("two")
+        val one = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "one")
+        val two = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "two")
+
+        // Two workspaces on the same folder: removing one keeps the permission.
+        val a = store.addFolderWorkspace(one, WorkspaceFields(name = "A"))
+        val b = store.addFolderWorkspace(one, WorkspaceFields(name = "B"))
+        store.removeWorkspace(a.id)
+        assertEquals(emptyList<Uri>(), storage.released.toList())
+        store.removeWorkspace(b.id)
+        assertEquals(listOf(one), storage.released.toList())
+
+        // Reassigning a workspace to another folder releases the old one when nobody else uses it.
+        storage.released.clear()
+        val c = store.addFolderWorkspace(one, WorkspaceFields(name = "C"))
+        val d = store.addFolderWorkspace(one, WorkspaceFields(name = "D"))
+        store.reassignFolder(c.id, two)
+        // D still uses "one": the permission stays for it.
+        assertEquals(emptyList<Uri>(), storage.released.toList())
+        store.reassignFolder(d.id, two)
+        assertEquals(listOf(one), storage.released.toList())
+        // Reassigning to the folder it already has releases nothing.
+        storage.released.clear()
+        store.reassignFolder(c.id, two)
+        assertEquals(emptyList<Uri>(), storage.released.toList())
     }
 }
