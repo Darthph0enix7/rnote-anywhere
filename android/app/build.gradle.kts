@@ -22,6 +22,13 @@ android {
         // Lets builds of several branches be installed side by side: -PappSuffix=.ui
         applicationIdSuffix = providers.gradleProperty("appSuffix").orNull
     }
+    buildTypes {
+        release {
+            // For installing it by hand: a debug build draws the interface much slower.
+            // The key of this computer, so an update must be built here as well.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
