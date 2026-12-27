@@ -64,7 +64,6 @@ class RnoteWindowCallbacks(
     val onVisualDebug: (Boolean) -> Unit = {},
     val onExportEngineState: () -> Unit = {},
     val onExportEngineConfig: () -> Unit = {},
-    val onNewWindow: () -> Unit = {},
     val onNew: () -> Unit = {},
     val onOpen: () -> Unit = {},
     val onPrint: () -> Unit = {},

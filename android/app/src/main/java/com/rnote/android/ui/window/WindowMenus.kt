@@ -34,7 +34,7 @@ internal fun appMenuEntries(state: RnoteWindowState, callbacks: RnoteWindowCallb
         )
     }
     out += MenuEntry.Item("menu-developer-mode", "Developer Mode", checked = state.developer, run = { callbacks.onDeveloperMode(!state.developer) })
-    out += MenuEntry.Item("menu-new-window", "New Window", run = callbacks.onNewWindow)
+    // No "New Window" on Android: two windows would edit the same notes and recovery files.
     out += MenuEntry.Separator("sep-files")
     out += MenuEntry.Item("menu-new", "New", run = callbacks.onNew)
     if (tiny) {

@@ -265,6 +265,8 @@ class WindowTest {
         rule.onNodeWithTag("app-menu-toggle").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("app-menu").assertIsDisplayed()
+        // There is no New Window on Android.
+        rule.onNodeWithTag("menu-new-window").assertDoesNotExist()
         rule.onNodeWithTag("menu-new").assertIsDisplayed()
         rule.onNodeWithTag("menu-open").assertIsDisplayed()
         rule.onNodeWithTag("menu-save").assertIsDisplayed()
