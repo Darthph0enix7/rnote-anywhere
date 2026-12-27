@@ -197,9 +197,11 @@ class ExportDialogTest {
         val fieldRoot = rule.onNodeWithTag("export-order").fetchSemanticsNode().root
         assertTrue("menu is its own window (roots ${menuRoot} / ${fieldRoot})", menuNode.root !== fieldRoot)
         assertTrue("two windows open", rule.onAllNodes(isRoot()).fetchSemanticsNodes().size >= 2)
-        // Sized to the field and placed under it.
+        // Placed under the field and as wide as its longest entry plus the check mark (not cut):
+        // a little wider than the field, which carries the chevron instead.
         val menu = menuNode.boundsInWindow
-        assertEquals("menu as wide as the field", field.width, menu.width, 1f)
+        assertTrue("menu as wide as its longest entry: ${menu.width / density} dp vs field ${field.width / density} dp", menu.width >= field.width - 1f)
+        assertTrue("menu not much wider than the field: ${menu.width / density} dp", menu.width / density < field.width / density + 20f)
         // The popup window sits at the field: in the popup's own window the card is at its top.
         assertTrue("menu top in its window ${menu.top}", menu.top < 2f)
         rule.onNodeWithTag("export-order-column_major").performClick()

@@ -382,9 +382,18 @@ internal fun DialogSelect(
     val windowSize = LocalWindowInfo.current.containerSize
     var expanded by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == selected }?.second ?: selected
-    // As wide as the widest option: a select of the browser sizes itself to its options.
+    // As wide as the widest option: a select of the browser sizes itself to its options. The
+    // closed field shows the label in the input style; the list shows it in the menu item
+    // style, which is a little larger, so the list is measured with that.
     val widest = options.maxOfOrNull { measurer.measure(it.second, RnoteType.input).size.width } ?: 0
+    val widestItem = options.maxOfOrNull { measurer.measure(it.second, RnoteType.menuItem).size.width } ?: 0
     val fieldWidth = with(density) { (widest.toDp() + 16.dp + 6.dp + 20.dp).coerceIn(minWidth, maxWidth) }
+    // The list is as wide as its longest entry plus the check mark: the card's 6 + 6 dp, the
+    // item's 8 dp start and 12 dp end, the 18 dp check slot and the 6 dp gap (`.menu-item`).
+    val listMax = with(density) { (windowSize.width - 16.dp.toPx()).toDp() }.coerceAtLeast(96.dp)
+    val listCap = if (listMax < maxWidth) listMax else maxWidth
+    val listWidth = with(density) { (widestItem.toDp() + 6.dp + 6.dp + 8.dp + 18.dp + 6.dp + 12.dp) }
+        .coerceIn(minWidth.coerceAtMost(listCap), listCap)
     Row(
         modifier = modifier
             .height(RnoteDimens.tap)
@@ -415,7 +424,7 @@ internal fun DialogSelect(
             windowSize = windowSize,
             placement = PopupPlacement.BelowStart,
             onDismissRequest = { expanded = false },
-            width = fieldWidth,
+            width = listWidth,
         ) { metrics ->
             RnoteMenuCard(testTag = testTag + "-menu", maxHeight = metrics.maxHeight) {
                 options.forEach { (id, itemLabel) ->

@@ -5,8 +5,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import com.rnote.android.ui.components.RnoteButton
 import com.rnote.android.ui.components.RnoteButtonKind
 import com.rnote.android.ui.components.RnoteDialog
@@ -67,28 +71,31 @@ fun ConfirmDialog(
         alert = true,
         closeLabel = "Close",
         actions = {
-            RnoteButton(
-                text = question.keep,
-                onClick = onKeep,
-                kind = RnoteButtonKind.Default,
-                testTag = keepTag,
-                modifier = Modifier.weight(1f),
-            )
-            RnoteButton(
-                text = question.discard,
-                onClick = onDiscard,
-                kind = RnoteButtonKind.Danger,
-                testTag = discardTag,
-                modifier = Modifier.weight(1f),
-            )
-            if (question.third != null && onThird != null) {
+            // The web's .alert-actions: the choices side by side, each as wide as its own text
+            // plus an equal share of the free room (flex: 1 1 auto), and a choice that does not
+            // fit on the line of the ones before it starts a new line (flex-wrap: wrap) instead
+            // of being cut.
+            AlertActions {
                 RnoteButton(
-                    text = question.third,
-                    onClick = onThird,
-                    kind = RnoteButtonKind.Primary,
-                    testTag = thirdTag,
-                    modifier = Modifier.weight(1f),
+                    text = question.keep,
+                    onClick = onKeep,
+                    kind = RnoteButtonKind.Default,
+                    testTag = keepTag,
                 )
+                RnoteButton(
+                    text = question.discard,
+                    onClick = onDiscard,
+                    kind = RnoteButtonKind.Danger,
+                    testTag = discardTag,
+                )
+                if (question.third != null && onThird != null) {
+                    RnoteButton(
+                        text = question.third,
+                        onClick = onThird,
+                        kind = RnoteButtonKind.Primary,
+                        testTag = thirdTag,
+                    )
+                }
             }
         },
         modifier = modifier,
@@ -101,6 +108,61 @@ fun ConfirmDialog(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().testTag("confirm-text"),
         )
+    }
+}
+
+/**
+ * The choices of a question across the bottom, after `.dialog-actions.alert-actions` of
+ * `Dialog.svelte`: `display: flex; flex-wrap: wrap; gap: 8px` with `button { flex: 1 1 auto }`.
+ * Every button first asks for its own width (flex-basis auto); the free room of its line is
+ * then shared equally (flex-grow 1) and a button that does not fit on the line of the ones
+ * before it starts a new line instead of having its text cut. Full width on a narrow sheet.
+ */
+@Composable
+private fun AlertActions(content: @Composable () -> Unit) {
+    Layout(content = content) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val maxW = constraints.maxWidth
+        // The width each button asks for, without measuring it yet (a Measurable is measured once).
+        val natural = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+        // Greedy lines: each button joins the current line while it fits.
+        val lines = mutableListOf<MutableList<Int>>()
+        var lineWidth = 0
+        for ((i, w) in natural.withIndex()) {
+            if (lines.isEmpty() || lineWidth + gap + w > maxW) {
+                lines += mutableListOf(i)
+                lineWidth = w
+            } else {
+                lines.last() += i
+                lineWidth += gap + w
+            }
+        }
+        val widths = natural.toIntArray()
+        for (line in lines) {
+            val used = line.sumOf { natural[it] } + gap * (line.size - 1)
+            val free = maxW - used
+            if (free > 0) {
+                val share = free / line.size
+                val rest = free - share * line.size
+                line.forEachIndexed { k, i -> widths[i] += share + if (k == line.lastIndex) rest else 0 }
+            }
+        }
+        val placeables: List<Placeable> = measurables.mapIndexed { i, m ->
+            m.measure(Constraints(minWidth = widths[i], maxWidth = widths[i]))
+        }
+        val heights = lines.map { line -> line.maxOf { placeables[it].height } }
+        val total = heights.sum() + gap * (lines.size - 1)
+        layout(maxW, total) {
+            var y = 0
+            lines.forEachIndexed { li, line ->
+                var x = 0
+                for (i in line) {
+                    placeables[i].placeRelative(x, y)
+                    x += widths[i] + gap
+                }
+                y += heights[li] + gap
+            }
+        }
     }
 }
 
