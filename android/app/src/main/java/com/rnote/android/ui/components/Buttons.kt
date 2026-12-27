@@ -231,11 +231,14 @@ fun RnoteButton(
         CompositionLocalProvider(LocalContentColor provides contentColor) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // No gap when there is only an icon, so the icon sits in the middle.
+                horizontalArrangement = if (icon != null && text.isNotEmpty()) Arrangement.spacedBy(8.dp) else Arrangement.Start,
                 modifier = Modifier.padding(horizontal = horizontal, vertical = 4.dp),
             ) {
                 if (icon != null) RnoteIcon(name = icon, size = iconSize, tint = contentColor)
-                Text(text = text, style = textStyle, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (text.isNotEmpty()) {
+                    Text(text = text, style = textStyle, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

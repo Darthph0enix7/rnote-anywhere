@@ -103,6 +103,7 @@ private fun ButtonsRow() {
         RnoteButton("Text", onClick = {}, kind = RnoteButtonKind.TextButton)
         RnoteButton("Pill", onClick = {}, kind = RnoteButtonKind.Pill)
         RnoteButton("With icon", onClick = {}, icon = "save", enabled = false)
+        RnoteButton("", onClick = {}, icon = "save", testTag = "btn-icon-only")
     }
 }
 

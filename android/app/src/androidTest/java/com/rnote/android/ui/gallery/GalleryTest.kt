@@ -45,6 +45,24 @@ class GalleryTest {
         assertTrue("gallery has pixels", bitmap.width > 300 && bitmap.height > 300)
     }
 
+    /** An icon button without text has its icon in the middle, with no room kept for text. */
+    @Test
+    fun iconOnlyButtonIsCentred() {
+        rule.setContent { RnoteGallery(false) }
+        rule.waitForIdle()
+        val image = rule.onNodeWithTag("btn-icon-only").captureToImage().asAndroidBitmap()
+        var sum = 0.0
+        var count = 0.0
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val ink = 1.0 - (android.graphics.Color.red(image.getPixel(x, y)) + android.graphics.Color.green(image.getPixel(x, y)) + android.graphics.Color.blue(image.getPixel(x, y))) / 765.0
+            // only the icon is dark in a light button
+            if (ink > 0.5) { sum += x; count += 1.0 }
+        }
+        val centre = sum / count
+        val middle = (image.width - 1) / 2.0
+        assertTrue("icon is centred: $centre vs $middle", kotlin.math.abs(centre - middle) < 2.0)
+    }
+
     /** Reports the sizes of the components, for comparison with the web app. */
     @Test
     fun sizes() {
