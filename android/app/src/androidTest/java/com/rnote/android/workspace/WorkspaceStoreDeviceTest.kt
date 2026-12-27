@@ -66,7 +66,7 @@ class WorkspaceStoreDeviceTest {
     }
 
     private fun treeUri(): Uri =
-        DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, TestDocumentsProvider.ROOT_ID)
+        DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), TestDocumentsProvider.ROOT_ID)
 
     /** The persisted permission the system folder picker would have granted. */
     private inner class TestStorage(context: Context, var granted: Boolean = true) : AppStorage(context) {
@@ -230,7 +230,7 @@ class WorkspaceStoreDeviceTest {
         // A subfolder of the provider as its own tree, so the workspace has a folder of its own.
         val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
         root.createDir("shared")
-        val sharedUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "shared")
+        val sharedUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), "shared")
         val picked = store.addFolderWorkspace(sharedUri, WorkspaceFields(name = "Picked"))
 
         // private -> picked: file and folder
@@ -271,8 +271,8 @@ class WorkspaceStoreDeviceTest {
         val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
         root.createDir("one")
         root.createDir("two")
-        val one = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "one")
-        val two = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "two")
+        val one = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), "one")
+        val two = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), "two")
 
         // Two workspaces on the same folder: removing one keeps the permission.
         val a = store.addFolderWorkspace(one, WorkspaceFields(name = "A"))
@@ -322,7 +322,7 @@ class WorkspaceStoreDeviceTest {
         val (store, _) = storeWith(granted = true)
         val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
         root.createDir("Notes")
-        val notesUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "Notes")
+        val notesUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), "Notes")
         val outer = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Outer"))
         val inner = store.addFolderWorkspace(notesUri, WorkspaceFields(name = "Inner"))
         store.createNote(outer.id, emptyList(), name = "precious", content = bytes("keep me"))
@@ -477,7 +477,7 @@ class WorkspaceStoreDeviceTest {
             assertTrue(root.renameFrom(root, "plain", broken))
             errorCode { store.moveEntry(EntryRef(id, emptyList(), broken), EntryRef(own, emptyList(), "")) }
             errorCode { store.trashEntry(id, emptyList(), broken) }
-            val tree = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, broken)
+            val tree = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), broken)
             val inside = store.addFolderWorkspace(tree, WorkspaceFields(name = broken))
             errorCode { store.isEmptyWorkspace(inside.id) }
 

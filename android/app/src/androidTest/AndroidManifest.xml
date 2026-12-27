@@ -3,7 +3,7 @@
     <application>
         <provider
             android:name="com.rnote.android.workspace.TestDocumentsProvider"
-            android:authorities="com.rnote.android.workspace.test.documents"
+            android:authorities="${applicationId}.documents"
             android:exported="true"
             android:process="com.rnote.android.storage" />
     </application>

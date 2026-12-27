@@ -27,7 +27,17 @@ import java.io.FileNotFoundException;
  * Document ids are paths relative to that folder; the root has id "root".
  */
 public class TestDocumentsProvider extends ContentProvider {
-    public static final String AUTHORITY = "com.rnote.android.workspace.test.documents";
+    /**
+     * Its name, from the package of the test app (see AndroidManifest.xml), so that the test apps
+     * of several working copies can be installed side by side. For the tests, not for the provider.
+     */
+    public static String authority() {
+        return androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getContext().getPackageName() + ".documents";
+    }
+
+    private String ownAuthority() {
+        return getContext().getPackageName() + ".documents";
+    }
     public static final String ROOT_ID = "root";
 
     /**
@@ -234,7 +244,7 @@ public class TestDocumentsProvider extends ContentProvider {
             throw new IllegalStateException(e);
         }
         Bundle out = new Bundle();
-        out.putParcelable("uri", DocumentsContract.buildDocumentUri(AUTHORITY, idOf(target)));
+        out.putParcelable("uri", DocumentsContract.buildDocumentUri(ownAuthority(), idOf(target)));
         return out;
     }
 
@@ -253,7 +263,7 @@ public class TestDocumentsProvider extends ContentProvider {
         if (target.exists()) throw new IllegalStateException("already there: " + name);
         if (!source.renameTo(target)) throw new IllegalStateException("could not rename");
         Bundle out = new Bundle();
-        out.putParcelable("uri", DocumentsContract.buildDocumentUri(AUTHORITY, idOf(target)));
+        out.putParcelable("uri", DocumentsContract.buildDocumentUri(ownAuthority(), idOf(target)));
         return out;
     }
 
@@ -326,7 +336,7 @@ public class TestDocumentsProvider extends ContentProvider {
         if (target.exists()) throw new IllegalStateException("already there: " + target.getName());
         if (!source.renameTo(target)) throw new IllegalStateException("could not move " + source.getName());
         Bundle out = new Bundle();
-        out.putParcelable("uri", DocumentsContract.buildDocumentUri(AUTHORITY, idOf(target)));
+        out.putParcelable("uri", DocumentsContract.buildDocumentUri(ownAuthority(), idOf(target)));
         return out;
     }
 

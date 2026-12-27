@@ -43,7 +43,7 @@ class WorkspaceReplaceDeviceTest {
     private fun text(bytes: ByteArray) = bytes.toString(Charsets.UTF_8)
 
     private fun treeUri(): Uri =
-        DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, TestDocumentsProvider.ROOT_ID)
+        DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.authority(), TestDocumentsProvider.ROOT_ID)
 
     private class TestStorage(context: Context) : AppStorage(context) {
         override fun hasPersistedPermission(treeUri: Uri): Boolean = true
