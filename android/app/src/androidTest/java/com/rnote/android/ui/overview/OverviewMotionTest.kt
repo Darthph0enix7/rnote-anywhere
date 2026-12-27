@@ -237,6 +237,36 @@ class OverviewMotionTest {
         assertEquals("dismissed once", 1, dismissed)
     }
 
+    /** During the zoom the cards are not composed again in every frame: only the flying picture's layer changes. */
+    @Test
+    fun theZoomDoesNotComposeTheCardsAgainInEveryFrame() {
+        rule.mainClock.autoAdvance = false
+        setOverview(activeId = 2, onDismiss = {})
+        // Wait for the opening to settle, then count the compositions of the cards while closing.
+        openAndSettle()
+        rule.waitForIdle()
+        OverviewProbe.cardComposes = 0
+        OverviewProbe.bodyComposes = 0
+        rule.onNodeWithTag("overview-close").performClick()
+        var frames = 0
+        for (i in 0 until 20) {
+            rule.mainClock.advanceTimeByFrame()
+            frames++
+        }
+        assertTrue("the zoom is still running at frame $frames", zoom() != null)
+        val cards = OverviewProbe.cardComposes
+        val bodies = OverviewProbe.bodyComposes
+        rule.mainClock.advanceTimeBy(RnoteMotion.OVERVIEW_MS + 240L)
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        // The overview is composed again when the closing starts (leaving = true), never per
+        // frame of the zoom. With the zoom read in composition it was composed once per frame.
+        assertTrue("overview body composed $bodies times in $frames frames", bodies <= 3)
+        // The cards are composed a few times as the closing starts and the picture starts to
+        // fly (the close button hides), never in every frame.
+        assertTrue("cards composed $cards times in $frames frames", cards <= 6)
+    }
+
     @Test
     fun newTabFadesOverTheTabTime() {
         var dismissed = 0

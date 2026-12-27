@@ -103,6 +103,13 @@ data class OverviewTab(
     val dirty: Boolean = false,
 )
 
+/** Counts how often a card is composed; the tests read it to check that a zoom does not
+ * compose the overview again in every frame. */
+internal object OverviewProbe {
+    var cardComposes: Int = 0
+    var bodyComposes: Int = 0
+}
+
 private const val RADIUS = 11f
 
 /** All pictures together have at most this many pixels, which is 32 MB. */
@@ -344,6 +351,7 @@ fun TabOverview(
             .fillMaxSize()
             .onGloballyPositioned { overviewOrigin = it.boundsInWindow().topLeft },
     ) {
+        OverviewProbe.bodyComposes++
         val width = maxWidth.value
         val height = maxHeight.value
         val shown = remember(tabs, query) {
@@ -538,18 +546,21 @@ fun TabOverview(
             val from = zoomFrom
             val to = zoomTo
             val flyBitmap = if (flyId != null) (pagePictures[flyId] ?: pictures[flyId]) else null
-            val dpr = density.density
             if (motion.enabled && flyId != null && from != null && to != null && flyBitmap != null && !pageBounds.isEmpty) {
-                val frame = from.lerpTo(to, zoomT.value)
                 val pageW = pageBounds.width
                 val pageH = pageBounds.height
+                val image = flyBitmap.asImageBitmap()
                 Image(
-                    bitmap = flyBitmap.asImageBitmap(),
+                    bitmap = image,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
                         .size(pageW.dp, pageH.dp)
+                        // `zoomT.value` is read only in the layer block: a read during
+                        // composition would compose the whole overview again in every frame of
+                        // the zoom. In the block only the layer is drawn again.
                         .graphicsLayer {
+                            val frame = from.lerpTo(to, zoomT.value)
                             translationX = frame.tx
                             translationY = frame.ty
                             scaleX = frame.scale
@@ -704,6 +715,7 @@ private fun Card(
     modifier: Modifier = Modifier,
     onBounds: (Rect) -> Unit = {},
 ) {
+    OverviewProbe.cardComposes++
     val colors = LocalRnoteColors.current
     val shape = RoundedCornerShape(RADIUS.dp)
     Column(
