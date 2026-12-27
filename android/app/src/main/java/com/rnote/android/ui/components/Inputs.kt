@@ -174,15 +174,13 @@ fun RnoteNumberEntry(
     val shapeBottom = RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp)
 
     @Composable
-    fun ValueField() {
-        val shape = when {
-            !vertical -> RoundedCornerShape(0.dp)
-            else -> RoundedCornerShape(0.dp)
-        }
+    fun ValueField(fieldModifier: Modifier = Modifier) {
+        val shape = RoundedCornerShape(0.dp)
         Box(
             modifier = valueModifier
                 .heightIn(min = RnoteDimens.tap)
                 .widthIn(min = RnoteDimens.tap)
+                .then(fieldModifier)
                 .clip(shape)
                 .background(if (focused) colors.surface else colors.buttonBg)
                 .border(RnoteDimens.hairline, if (focused) colors.accent else Color.Transparent, shape),
@@ -245,13 +243,13 @@ fun RnoteNumberEntry(
     if (vertical) {
         Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             PlusButton(shapeTop)
-            ValueField()
+            ValueField(Modifier.width(RnoteDimens.tap))
             MinusButton(shapeBottom)
         }
     } else {
         Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
             MinusButton(RoundedCornerShape(topStart = 9.dp, bottomStart = 9.dp))
-            ValueField()
+            ValueField(Modifier.weight(1f))
             PlusButton(RoundedCornerShape(topEnd = 9.dp, bottomEnd = 9.dp))
         }
     }

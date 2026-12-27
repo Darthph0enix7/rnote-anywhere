@@ -78,34 +78,37 @@ fun RnoteSwitch(
         target = if (checked) colors.accent else colors.switchBg,
         durationMs = if (compact) 120 else RnoteMotion.NORMAL_MS,
     )
-    val visual = Box(
-        modifier = Modifier
-            .size(trackW, trackH)
-            .clip(CircleShape)
-            .background(trackColor),
-        contentAlignment = Alignment.CenterStart,
-    ) {
+    @Composable
+    fun Visual() {
         Box(
             modifier = Modifier
-                .padding(start = inset)
-                .size(thumb)
-                .graphicsLayer { translationX = travel.toPx() * progress }
-                .rnoteShadow(
-                    radius = thumb / 2,
-                    layers = listOf(
-                        com.rnote.android.ui.theme.RnoteShadowLayer(
-                            dx = 0.dp,
-                            dy = if (compact) 1.dp else 2.dp,
-                            blur = if (compact) 2.dp else 4.dp,
-                            color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f),
+                .size(trackW, trackH)
+                .clip(CircleShape)
+                .background(trackColor),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(start = inset)
+                    .size(thumb)
+                    .graphicsLayer { translationX = travel.toPx() * progress }
+                    .rnoteShadow(
+                        radius = thumb / 2,
+                        layers = listOf(
+                            com.rnote.android.ui.theme.RnoteShadowLayer(
+                                dx = 0.dp,
+                                dy = if (compact) 1.dp else 2.dp,
+                                blur = if (compact) 2.dp else 4.dp,
+                                color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f),
+                            ),
                         ),
-                    ),
-                )
-                .background(Color.White, CircleShape),
-        )
+                    )
+                    .background(Color.White, CircleShape),
+            )
+        }
     }
     if (onCheckedChange == null) {
-        Box(modifier = modifier.alpha(if (enabled) 1f else 0.5f)) { visual }
+        Box(modifier = modifier.alpha(if (enabled) 1f else 0.5f)) { Visual() }
         return
     }
     var rowModifier = modifier
@@ -113,7 +116,7 @@ fun RnoteSwitch(
         .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
         .alpha(if (enabled) 1f else 0.5f)
     if (testTag != null) rowModifier = rowModifier.testTag(testTag)
-    Box(modifier = rowModifier, contentAlignment = Alignment.CenterStart) { visual }
+    Box(modifier = rowModifier, contentAlignment = Alignment.CenterStart) { Visual() }
 }
 
 @Composable
