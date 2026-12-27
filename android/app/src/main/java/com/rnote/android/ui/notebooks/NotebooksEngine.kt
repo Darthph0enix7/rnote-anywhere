@@ -749,14 +749,17 @@ class NotebooksEngine(
 
     private fun emptyTrash() {
         val id = state.workspaceId ?: return
+        // A second tap while the trash empties must not start it twice.
+        if (state.busy == NotebooksBusy.Trash) return
         scope.launch {
             state = state.copy(busy = NotebooksBusy.Trash)
             try {
                 callbacks.emptyTrash(id)
-                state = state.copy(trash = emptyList())
+                // Only the trash of the workspace shown, and only while it is open.
+                if (state.trashOpen && state.workspaceId == id) state = state.copy(trash = emptyList())
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
-                state = state.copy(loadError = errorMessage(e))
+                if (state.trashOpen && state.workspaceId == id) state = state.copy(loadError = errorMessage(e))
             } finally {
                 state = state.copy(busy = null)
             }
