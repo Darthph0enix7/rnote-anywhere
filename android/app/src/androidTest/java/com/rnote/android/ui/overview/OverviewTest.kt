@@ -1,6 +1,8 @@
 package com.rnote.android.ui.overview
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -39,8 +41,20 @@ class OverviewTest {
         OverviewTab(3, "Third note"),
     )
 
-    private fun picture(w: Int, h: Int): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-        it.eraseColor(0xFF_EA_EA_EE.toInt())
+    /** A page with content: white, lines across it, a red corner at the top left and a blue one
+     *  at the bottom right, so that the cropping of the cards and the zoom can be judged. */
+    private fun picture(w: Int, h: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(0xFFFFFFFF.toInt())
+        val line = Paint().apply { color = 0xFF222222.toInt(); strokeWidth = maxOf(2f, w / 120f) }
+        for (i in 0 until 8) canvas.drawLine(0f, h * (i + 1) / 10f, w.toFloat(), h * (i + 1) / 10f, line)
+        val corner = Paint()
+        corner.color = 0xFFE01B24.toInt()
+        canvas.drawRect(0f, 0f, w / 5f, h / 5f, corner)
+        corner.color = 0xFF3584E4.toInt()
+        canvas.drawRect(w * 4 / 5f, h * 4 / 5f, w.toFloat(), h.toFloat(), corner)
+        return bmp
     }
 
     private fun Bitmap.write(name: String) {
