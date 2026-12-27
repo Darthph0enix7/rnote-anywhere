@@ -1,0 +1,116 @@
+package com.rnote.android.ui.settingspage
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.rnote.android.app.AppSettings
+import com.rnote.android.ui.settings.EngineConfig
+import com.rnote.android.ui.theme.RnoteTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Sizes of the controls at 320 dp: nothing sticks out of the page, and touch targets are at least 48 dp. */
+@RunWith(AndroidJUnit4::class)
+class SettingsLayoutTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private var settings by mutableStateOf(AppSettings())
+    private var engine by mutableStateOf(EngineConfig.default())
+    private var document by mutableStateOf<kotlinx.serialization.json.JsonObject?>(DocumentConfigEditor(defaultDocumentConfig()).json)
+
+    private fun show(width: Int) {
+        compose.setContent {
+            RnoteTheme {
+                Box(modifier = Modifier.size(width.dp, 800.dp)) {
+                    SettingsPage(
+                        settings = settings, onSettings = { settings = it },
+                        engine = engine, onEngine = { engine = it },
+                        document = document, onDocument = { document = it },
+                        windowSize = IntSize(width * 2, 1600), onCopy = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private val clickableTags = listOf(
+        "setting-autosave", "setting-epaper", "setting-inertial", "setting-snap", "setting-pen-sounds", "setting-left-handed",
+        "setting-touch-drawing", "setting-block-pinch", "setting-respect-borders", "setting-show-drawing-cursor",
+        "setting-pen-first-action", "setting-pen-first-mode", "setting-pen-second-action", "setting-pen-second-mode",
+        "setting-eraser-end", "setting-low-latency", "setting-hover-pointer", "setting-two-finger-tap", "setting-three-finger-tap",
+        "setting-two-finger-long-press", "setting-volume-keys", "setting-keep-screen-on", "setting-orientation", "setting-theme",
+        "setting-autosave-interval-minus", "setting-autosave-interval-plus", "format-select", "format-apply", "format-revert",
+        "format-save-preset", "format-restore-preset", "doc-save-preset", "doc-restore-preset", "layout-select", "pattern-select",
+        "show-borders", "show-origin", "border-color", "bg-color", "pattern-color", "pattern-size-w", "pattern-height",
+        "pattern-width", "invert-colors", "pen-test-copy",
+    )
+
+    /** The bounds of what receives the touch: the node with the tag, or the clickable node above it. */
+    private fun touchTarget(node: androidx.compose.ui.semantics.SemanticsNode) =
+        node.boundsInWindow
+
+    private fun clickableBounds(tag: String): androidx.compose.ui.geometry.Rect {
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
+        var n: androidx.compose.ui.semantics.SemanticsNode? = node
+        var best = node.boundsInWindow
+        while (n != null) {
+            if (n.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)) best = n.boundsInWindow
+            n = n.parent
+        }
+        return best
+    }
+
+    @Test
+    fun controlsFitAt320AndAre48dp() {
+        show(320)
+        for (tag in clickableTags) {
+            val bounds = clickableBounds(tag)
+            val density = 2f
+            val left = bounds.left / density
+            val right = bounds.right / density
+            val height = bounds.height / density
+            assertTrue("$tag starts at $left dp, outside the page", left >= -0.5f)
+            assertTrue("$tag ends at $right dp, past 320 dp", right <= 320.5f)
+            assertTrue("$tag is only $height dp tall", height >= 47.5f)
+        }
+    }
+
+    @Test
+    fun controlsFitAt1280() {
+        show(1280)
+        for (tag in clickableTags) {
+            val bounds = clickableBounds(tag)
+            assertTrue("$tag ends past 1280 dp", bounds.right / 2f <= 1280.5f)
+            assertTrue("$tag is only ${bounds.height / 2f} dp tall", bounds.height / 2f >= 47.5f)
+        }
+    }
+
+    /** The shortcut rows' two dropdowns fit on a 320 dp row without being cut. */
+    @Test
+    fun shortcutControlsFitAt320() {
+        show(320)
+        for (key in listOf("stylus_primary_button", "stylus_secondary_button", "mouse_secondary_button", "keyboard_ctrl_space")) {
+            for (part in listOf("style", "mode")) {
+                val tag = "shortcut-$part-shortcut-$key-button"
+                val bounds = clickableBounds(tag)
+                assertTrue("$tag ends at ${bounds.right / 2f} dp", bounds.right / 2f <= 320.5f)
+                assertTrue("$tag is only ${bounds.height / 2f} dp tall", bounds.height / 2f >= 47.5f)
+            }
+        }
+    }
+}

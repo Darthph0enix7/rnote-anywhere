@@ -131,7 +131,10 @@ internal fun SpinRow(
     }
 }
 
-/** The number or length in a spin row: right aligned, 48 dp tall, typed in with the decimal keyboard. */
+/**
+ * The number or length in a spin row: right aligned, 48 dp tall, typed in with the decimal keyboard.
+ * The text field is inside a Box, because a single-line text field does not keep a min height itself.
+ */
 @Composable
 private fun NumberField(
     value: String,
@@ -142,24 +145,29 @@ private fun NumberField(
     testTag: String?,
 ) {
     val colors = LocalRnoteColors.current
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = TextStyle(fontSize = 15.2.sp, color = colors.text, textAlign = TextAlign.End),
-        cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
+    Box(
         modifier = Modifier
             .widthIn(min = 56.dp)
             .heightIn(min = RnoteDimens.tap)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clip(RoundedCornerShape(RnoteDimens.radiusControl))
             .background(colors.hover.copy(alpha = colors.hover.alpha * 0.6f))
-            .padding(horizontal = 8.dp, vertical = 12.dp)
             .semantics { this.contentDescription = contentDescription }
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-    )
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 15.2.sp, color = colors.text, textAlign = TextAlign.End),
+            cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier.widthIn(min = 40.dp),
+        )
+    }
 }
 
 @Composable
