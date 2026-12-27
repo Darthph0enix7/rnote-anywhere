@@ -168,6 +168,8 @@ class ScreenshotsMoreTest {
         rule.waitForIdle()
         rule.onNodeWithTag("export-order").performClick()
         screen("export-360-open-dropdown-light.png")
+        dark = true
+        screen("export-360-open-dropdown-dark.png")
     }
 
     @Test
@@ -269,7 +271,29 @@ class ScreenshotsMoreTest {
         for (d in listOf(false, true)) {
             dark = d
             rule.waitForIdle()
-            cap("conflict-${if (d) "dark" else "light"}.png")
+            screen("conflict-${if (d) "dark" else "light"}.png")
+        }
+    }
+
+    @Test
+    fun conflictQuestionAt360LightDark() {
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            narrow(dark) {
+                ConfirmDialog(
+                    visible = true,
+                    question = Questions.conflict("Second note"),
+                    onKeep = {},
+                    onDiscard = {},
+                    onThird = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        for (d in listOf(false, true)) {
+            dark = d
+            rule.waitForIdle()
+            screen("conflict-360-${if (d) "dark" else "light"}.png")
         }
     }
 
