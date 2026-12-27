@@ -295,6 +295,7 @@ private fun BrushConfigPop(config: EngineConfig, windowSize: IntSize, onConfig: 
                 modifier = Modifier.width(150.dp),
                 label = "Stroke Dots Position Distribution",
                 testTag = "distribution-select",
+                menuTestTag = "distribution-select-menu",
             )
         }
     }
@@ -429,6 +430,7 @@ private fun FontPop(
             modifier = Modifier.width(160.dp),
             label = "Font",
             testTag = "font-select",
+            menuTestTag = "font-select-menu",
         )
     }
     FieldRow("Or type a font name") {

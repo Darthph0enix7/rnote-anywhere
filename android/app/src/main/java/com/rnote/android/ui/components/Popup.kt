@@ -37,10 +37,25 @@ class RnoteAnchor {
 @Composable
 fun rememberRnoteAnchor(): RnoteAnchor = remember { RnoteAnchor() }
 
-/** Records the bounds of this control in window coordinates. */
-fun Modifier.rnoteAnchor(anchor: RnoteAnchor): Modifier = this.onGloballyPositioned {
-    anchor.bounds = it.boundsInWindow()
-    anchor.placed = true
+/**
+ * Where the popup content is in the window, in pixels: the popup has a window
+ * of its own (a Compose `Popup`), so `boundsInWindow` of a control inside it
+ * is relative to that window. Anchors inside a popup add this offset so that
+ * a menu opened from inside a popover still sits at the control.
+ */
+val LocalRnotePopupOffset = androidx.compose.runtime.staticCompositionLocalOf { androidx.compose.ui.geometry.Offset.Zero }
+
+/**
+ * Records the bounds of this control in window coordinates. A control inside
+ * a popup (a dropdown of a popover) adds the popup's place in the window.
+ */
+@Composable
+fun Modifier.rnoteAnchor(anchor: RnoteAnchor): Modifier {
+    val offset = LocalRnotePopupOffset.current
+    return this.onGloballyPositioned {
+        anchor.bounds = it.boundsInWindow().translate(offset.x, offset.y)
+        anchor.placed = true
+    }
 }
 
 /** Where a popup sits relative to its anchor. */
@@ -195,8 +210,14 @@ fun RnotePopup(
     ) {
         var boxModifier = modifier
         if (testTag != null) boxModifier = boxModifier.testTag(testTag)
-        Box(modifier = boxModifier.then(if (width != null) Modifier.width(width) else Modifier)) {
-            content(metrics)
+        // Controls inside the popup (a dropdown of a popover) measure in the popup's
+        // own window; their anchors add the popup's place in the window.
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalRnotePopupOffset provides androidx.compose.ui.geometry.Offset(metrics.left.toFloat(), metrics.top.toFloat()),
+        ) {
+            Box(modifier = boxModifier.then(if (width != null) Modifier.width(width) else Modifier)) {
+                content(metrics)
+            }
         }
     }
 }
