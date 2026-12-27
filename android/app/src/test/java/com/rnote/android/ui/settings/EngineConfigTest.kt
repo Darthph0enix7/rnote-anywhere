@@ -31,7 +31,7 @@ class EngineConfigTest {
               "unknown_shaper": {"deep": true},
               "builder_type": "line",
               "style": "smooth",
-              "smooth_options": {"unknown_smooth": 7, "stroke_width": 2.0, "stroke_color": {"r": 0, "g": 0, "b": 0, "a": 1}, "fill_color": null, "pressure_curve": "const", "line_cap": "straight", "line_style": "smooth"},
+              "smooth_options": {"unknown_smooth": 7, "stroke_width": 2.0, "stroke_color": {"r": 0, "g": 0, "b": 0, "a": 1}, "fill_color": null, "pressure_curve": "const", "line_cap": "straight", "line_style": "solid"},
               "rough_options": {"unknown_rough": 8, "stroke_width": 2.4, "stroke_color": {"r": 0, "g": 0, "b": 0, "a": 1}, "fill_color": null, "fill_style": "hachure", "hachure_angle": -41.0},
               "highlight_mode": false,
               "highlight_opacity": 0.45,

@@ -266,9 +266,10 @@ def normalize_path(d):
     while SVG says the current point after a close is the start of the closed
     subpath, so a relative `m` after a `z` lands somewhere else on Android.
     Each such `m` (and the relative linetos that may follow it) becomes an
-    absolute `M`/`L`. The rest of the path is left as written.
+    absolute `M`/`L`. Arcs may have flags without spaces (`0 01.534 12`), which
+    Android reads wrongly, so paths with arcs are written out with spaces too.
     """
-    if not re.search(r"[zZ]\s*m", d):
+    if not re.search(r"[zZ]\s*m|[aA]", d):
         return d
     toks = path_tokens(d)
     out = []
@@ -523,7 +524,7 @@ def main():
         icon_block(out, name, 24, 24, markup_lines(web[name], name, web_stroke=True))
         names.append(name)
     for name in sorted(pen):
-        icon_block(out, name, 16, 16, [f"fill({kstr(d)})" for d in pen[name]])
+        icon_block(out, name, 16, 16, [f"fill({kstr(normalize_path(d))})" for d in pen[name]])
         names.append(name)
     for name in sorted(desktop):
         box, markup = desktop[name]

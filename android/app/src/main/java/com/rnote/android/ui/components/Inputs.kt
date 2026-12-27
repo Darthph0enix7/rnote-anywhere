@@ -88,7 +88,7 @@ fun RnoteTextField(
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
-    var boxModifier = modifier
+    var boxModifier = Modifier
         .heightIn(min = RnoteDimens.tap)
         .alpha(if (enabled) 1f else 0.5f)
         .clip(shape)
@@ -117,7 +117,8 @@ fun RnoteTextField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier
+        // The width the caller gives comes first; without one the field fills the row.
+        modifier = modifier
             .fillMaxWidth()
             .onFocusChanged {
                 // onFocusChanged reports "not focused" once as the field appears, before

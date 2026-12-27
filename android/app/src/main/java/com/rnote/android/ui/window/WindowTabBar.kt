@@ -68,8 +68,10 @@ private val TabGap = 2.dp
 private val TabHeight = 34.dp
 /** `.tab-add { min-width: 32px }` */
 private val AddButtonWidth = 36.dp
-/** The close and menu buttons of a tab: 28 dp each (`.tab-close`, `.tab-more`). */
-private val ButtonsWidth = 56.dp
+/** The close and menu buttons of a tab: 48 dp to touch each. A compact tab has only the close button. */
+private fun buttonsWidth(compact: Boolean) = if (compact) RnoteDimens.tap else RnoteDimens.tap * 2
+/** Room a title keeps at least, with the padding around it; more tabs make the bar scroll. */
+private val MinTitleWidth = 76.dp
 private val TabButtonSlack = 4.dp
 
 /** State of a tab drag in progress. */
@@ -179,7 +181,7 @@ internal fun WindowTabBar(
         // The tabs share the room left by the "+" button, so it stays in view with few tabs.
         val live = maxOf(tabs.size, 1)
         val room = maxWidth - AddButtonWidth - 12.dp - TabGap * (live + 1).toFloat()
-        val target = maxOf(104.dp, room / live)
+        val target = maxOf(MinTitleWidth + buttonsWidth(compact), room / live)
         val tabWidth by animateDpAsState(target, motion.tween(RnoteMotion.TAB_MS, RnoteMotion.TabEase), label = "tabWidth")
         Row(
             modifier = Modifier
@@ -233,19 +235,9 @@ internal fun WindowTabBar(
                         .onGloballyPositioned {
                             drag.nodes[tab.id] = it
                         }
-                        .pointerInput("probe", tab.id) {
-                            try {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val e = awaitPointerEvent()
-                                    }
-                                }
-                            } catch (t: Throwable) {
-                                throw t
-                            }
-                        }
-                        .pointerInput(tab.id) {
+                        .pointerInput(tab.id, compact) {
                             dragTab(
+                                buttons = buttonsWidth(compact),
                                 id = tab.id,
                                 drag = drag,
                                 suppress = { suppressClick = true },
@@ -257,8 +249,7 @@ internal fun WindowTabBar(
                                     drag.dragWidth = drag.tabWidth + drag.gap
                                 },
                             )
-                        }
-                        .then(if (source) Modifier else Modifier),
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
@@ -396,6 +387,7 @@ private class DragRun {
 }
 
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
+    buttons: Dp,
     id: Long,
     drag: TabDrag,
     suppress: () -> Unit,
@@ -404,7 +396,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
 ) {
     val startPx = DragStart.toPx()
     val holdMs = TouchHoldMs
-    val buttonZone = size.width.toFloat() - ButtonsWidth.toPx() - TabButtonSlack.toPx()
+    val buttonZone = size.width.toFloat() - buttons.toPx() - TabButtonSlack.toPx()
     awaitEachGesture {
         // Initial pass: the tab's click and the bar's scroll have not consumed the down yet.
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

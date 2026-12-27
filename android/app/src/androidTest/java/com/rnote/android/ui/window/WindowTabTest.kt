@@ -48,14 +48,6 @@ class WindowTabTest {
     }
 
     @Test
-    fun dbgPrint() {
-        println("TabDbg hello from test")
-        rule.showWindow(windowState(tabs = tabs(1, 2, 3)), WindowCalls(), CanvasSpy(), motion = false)
-        println("TabDbg after show")
-        rule.waitForIdle()
-    }
-
-    @Test
     fun shownOrderFollowsTheOrderOfTheTabs() {
         val calls = WindowCalls()
         val spy = CanvasSpy()

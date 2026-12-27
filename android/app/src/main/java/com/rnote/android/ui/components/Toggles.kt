@@ -1,5 +1,6 @@
 package com.rnote.android.ui.components
 
+import android.graphics.BlurMaskFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,8 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,9 +49,7 @@ import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.LocalRnoteContentColor
 import com.rnote.android.ui.theme.LocalRnoteMotion
 import com.rnote.android.ui.theme.RnoteDimens
-import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.RnoteType
-import com.rnote.android.ui.theme.rnoteShadow
 
 /**
  * A switch, as the `role="switch"` inputs of controls.css and SettingsBar.svelte.
@@ -85,30 +87,23 @@ fun RnoteSwitch(
             modifier = Modifier
                 .size(trackW, trackH)
                 .clip(CircleShape)
-                .background(trackColor),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(
-                modifier = Modifier
-                    .padding(start = inset)
-                    .size(thumb)
-                    .graphicsLayer { translationX = travel.toPx() * progress }
-                    .background(Color.White, CircleShape)
-                    // The shadow is drawn behind the white knob; it must come after the
-                    // background, or the knob is not drawn at all.
-                    .rnoteShadow(
-                        radius = thumb / 2,
-                        layers = listOf(
-                            com.rnote.android.ui.theme.RnoteShadowLayer(
-                                dx = 0.dp,
-                                dy = if (compact) 1.dp else 2.dp,
-                                blur = if (compact) 2.dp else 4.dp,
-                                color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f),
-                            ),
-                        ),
-                    ),
-            )
-        }
+                .background(trackColor)
+                // The knob on top of its shadow, drawn together so that neither hides the other
+                .drawBehind {
+                    val radius = thumb.toPx() / 2f
+                    val center = Offset(inset.toPx() + radius + travel.toPx() * progress, size.height / 2f)
+                    val blur = (if (compact) 2.dp else 4.dp).toPx()
+                    val shadow = Paint()
+                    shadow.asFrameworkPaint().apply {
+                        isAntiAlias = true
+                        color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f).toArgb()
+                        maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    val drop = (if (compact) 1.dp else 2.dp).toPx()
+                    drawIntoCanvas { it.drawCircle(center + Offset(0f, drop), radius, shadow) }
+                    drawCircle(Color.White, radius, center)
+                },
+        )
     }
     if (onCheckedChange == null) {
         Box(modifier = modifier.alpha(if (enabled) 1f else 0.5f)) { Visual() }

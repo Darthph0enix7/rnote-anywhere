@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -45,7 +46,7 @@ class WindowShotsTest {
             Box(
                 modifier = when {
                     w != null -> Modifier.width(w.dp).height((h ?: 800).dp)
-                    h != null -> Modifier.fillMaxSize().height(h.dp)
+                    h != null -> Modifier.fillMaxWidth().height(h.dp)
                     else -> Modifier.fillMaxSize()
                 }.background(Color(0xFFE0E0E3)),
             ) {
@@ -77,6 +78,8 @@ class WindowShotsTest {
 
     private fun shot(name: String) {
         rule.waitForIdle()
+        // The screen shows the last frame a moment later
+        Thread.sleep(250)
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         val file = File(context.getExternalFilesDir(null), "shots-$name.png")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

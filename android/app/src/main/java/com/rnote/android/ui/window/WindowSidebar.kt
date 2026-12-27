@@ -7,14 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,17 +121,17 @@ internal fun WindowSidebar(
             }
         }
         WindowHairline()
+        // The pages scroll themselves: a scroll area around them would give their lists endless height.
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .graphicsLayer { alpha = fade.value }
-                .verticalScroll(rememberScrollState()),
+                .graphicsLayer { alpha = fade.value },
         ) {
             if (page == SidebarPage.Workspace) {
-                Box(Modifier.fillMaxWidth()) { workspace() }
+                Box(Modifier.fillMaxSize()) { workspace() }
             } else {
-                Box(Modifier.fillMaxWidth()) { settings() }
+                Box(Modifier.fillMaxSize()) { settings() }
             }
         }
     }
