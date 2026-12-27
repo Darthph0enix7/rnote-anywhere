@@ -316,7 +316,8 @@ private fun ControlsRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SettingsTexts(title, subtitle, enabled, Modifier.weight(1f))
-        control()
+        // In a box, so that an open list does not count as one more child of the row and move the button
+        Box { control() }
     }
 }
 

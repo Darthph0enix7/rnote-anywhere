@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.IntSize
@@ -141,6 +142,33 @@ class SettingsLayoutTest {
         // 14 dp at density 2 from the card edge
         val cardLeft = compose.onNodeWithTag("settings-general-panel", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.left
         assertEquals(cardLeft + 28f, switchTitle.left, 1.5f)
+    }
+
+    /** An open list takes no place in its row: the button that opened it stays where it was. */
+    @Test
+    fun aButtonStaysInPlaceWhileItsListIsOpen() {
+        show(1280)
+        for (tag in listOf(
+            "setting-regular-cursor", "setting-theme", "pattern-size-w-unit-dropdown",
+            "shortcut-style-shortcut-stylus_primary_button-button", "shortcut-mode-shortcut-stylus_primary_button-button",
+        )) {
+            val node = compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo()
+            compose.waitForIdle()
+            val before = node.fetchSemanticsNode().boundsInWindow
+            node.performClick()
+            compose.waitForIdle()
+            assertEquals("$tag moved when its list opened", before, node.fetchSemanticsNode().boundsInWindow)
+        }
+    }
+
+    /** On a wide page the two dropdowns of a shortcut stand beside its text and are only as wide as needed. */
+    @Test
+    fun shortcutControlsStandBesideTheTextAt1280() {
+        show(1280)
+        val mode = clickableBounds("shortcut-mode-shortcut-stylus_primary_button-button")
+        val title = boundsOfText("Stylus Primary Button Action")
+        assertTrue("the mode is ${mode.width / 2f} dp wide", mode.width / 2f <= 160f)
+        assertTrue("the mode is below the text", mode.top < title.bottom)
     }
 
     /** The shortcut rows' two dropdowns fit on a 320 dp row without being cut. */

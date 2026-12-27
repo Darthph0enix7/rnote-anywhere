@@ -89,28 +89,32 @@ internal fun ShortcutRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // Only the icon of the chosen pen is shown, like the icon-only dropdown of the web
-                    PenDropdown(
-                        choices = PenStyleChoices,
-                        selected = style,
-                        onSelect = onStyle,
-                        anchor = anchorStyle,
-                        windowSize = windowSize,
-                        label = "$title: pen",
-                        enabled = enabled,
-                        modifier = Modifier.rnoteAnchor(anchorStyle),
-                        testTag = "shortcut-style-$testTag",
-                    )
-                    FilledDropdown(
-                        options = ModeOptions,
-                        selected = mode,
-                        onSelect = onMode,
-                        anchor = anchorMode,
-                        windowSize = windowSize,
-                        label = "$title: mode",
-                        enabled = enabled,
-                        modifier = Modifier.rnoteAnchor(anchorMode),
-                        testTag = "shortcut-mode-$testTag",
-                    )
+                    Box {
+                        PenDropdown(
+                            choices = PenStyleChoices,
+                            selected = style,
+                            onSelect = onStyle,
+                            anchor = anchorStyle,
+                            windowSize = windowSize,
+                            label = "$title: pen",
+                            enabled = enabled,
+                            modifier = Modifier.rnoteAnchor(anchorStyle),
+                            testTag = "shortcut-style-$testTag",
+                        )
+                    }
+                    Box {
+                        FilledDropdown(
+                            options = ModeOptions,
+                            selected = mode,
+                            onSelect = onMode,
+                            anchor = anchorMode,
+                            windowSize = windowSize,
+                            label = "$title: mode",
+                            enabled = enabled,
+                            modifier = Modifier.rnoteAnchor(anchorMode),
+                            testTag = "shortcut-mode-$testTag",
+                        )
+                    }
                 }
             },
             modifier = Modifier

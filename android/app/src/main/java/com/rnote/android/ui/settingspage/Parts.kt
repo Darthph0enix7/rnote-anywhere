@@ -385,18 +385,20 @@ internal fun UnitEntry(
             onClick = { bump(1.0) },
             testTag = testTag?.let { "$it-plus" },
         )
-        RnoteDropdown(
-            options = UnitOptions,
-            selected = unit.id,
-            onSelect = { onUnit(MeasureUnit.of(it)) },
-            anchor = anchor,
-            windowSize = windowSize,
-            label = "$label: unit",
-            enabled = enabled,
-            modifier = Modifier.width(72.dp).rnoteAnchor(anchor),
-            testTag = testTag?.let { "$it-unit-dropdown" },
-            menuTestTag = testTag?.let { "$it-unit-dropdown-menu" },
-        )
+        Box {
+            RnoteDropdown(
+                options = UnitOptions,
+                selected = unit.id,
+                onSelect = { onUnit(MeasureUnit.of(it)) },
+                anchor = anchor,
+                windowSize = windowSize,
+                label = "$label: unit",
+                enabled = enabled,
+                modifier = Modifier.width(72.dp).rnoteAnchor(anchor),
+                testTag = testTag?.let { "$it-unit-dropdown" },
+                menuTestTag = testTag?.let { "$it-unit-dropdown-menu" },
+            )
+        }
     }
 }
 
@@ -509,7 +511,8 @@ internal fun ControlRow(
     Layout(
         content = {
             SettingsTexts(title, subtitle, enabled)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { control() }
+            // In a box, so that an open list does not count as one more child and move the control
+            Box { control() }
         },
         modifier = modifier
             .fillMaxWidth()

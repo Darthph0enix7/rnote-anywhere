@@ -216,6 +216,15 @@ class SettingsPageTest {
         }
         compose.waitForIdle()
         SystemClock.sleep(60)
+        // Both strokes are really drawn, below the pen: the strong one darker than the light one
+        val field = compose.onNodeWithTag("pen-test", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        fun darkest(dy: Int): Float = (-8..8).minOf {
+            android.graphics.Color.luminance(field.getPixel(field.width / 2 - 128, field.height / 2 + dy + it))
+        }
+        val light = darkest(-50)
+        val strong = darkest(50)
+        assertTrue("the light stroke is not drawn: $light", light < 0.8f)
+        assertTrue("the strong stroke is not drawn: $strong", strong < 0.2f)
         compose.onNodeWithTag("pen-test-stats", useUnmergedTree = true).performScrollTo()
         compose.waitForIdle()
         screenShot("settings-light-pentest-light-and-strong")

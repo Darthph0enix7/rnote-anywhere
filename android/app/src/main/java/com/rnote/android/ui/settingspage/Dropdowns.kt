@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.LocalDensity
@@ -155,7 +156,7 @@ internal fun FilledDropdown(
     Row(
         modifier = modifier
             .heightIn(min = RnoteDimens.tap)
-            .widthIn(min = maxOf(110.dp, needed))
+            .width(maxOf(110.dp, needed))
             .clip(shape)
             .then(rnoteClickable(remember { MutableInteractionSource() }, enabled, Role.DropdownList, onClick = { expanded = !expanded }))
             .background(colors.cardBg)
