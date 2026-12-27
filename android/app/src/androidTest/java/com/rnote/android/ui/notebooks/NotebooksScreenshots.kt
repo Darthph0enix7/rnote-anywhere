@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -22,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteTheme
 import java.io.File
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,10 +97,30 @@ class NotebooksScreenshots {
         else -> sampleFake()
     }
 
+    /** The list and its rows are loaded before a picture is taken: an empty page is a wrong picture. */
+    private fun waitForList(screen: String) {
+        waitFor("file-list")
+        if (screen == "emptyfolder") {
+            rule.waitUntil(5000) { rule.onAllNodesWithText("This folder is empty.").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(
+                "the empty folder message is not shown",
+                rule.onAllNodesWithText("This folder is empty.").fetchSemanticsNodes().isNotEmpty(),
+            )
+        } else if (screen != "nopermission") {
+            rule.waitUntil(5000) { rule.onAllNodesWithTag("entry-row-Ideas").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(
+                "the list rows are not shown",
+                rule.onAllNodesWithTag("entry-row-Ideas").fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty(),
+            )
+        }
+    }
+
     private fun capture(screen: String, dark: Boolean, sidebarDp: Int) {
         val fake = fakeFor(screen)
         show(dark, sidebarDp, fake)
-        if (screen != "nopermission") waitFor("file-list")
+        waitForList(screen)
         when (screen) {
             "nopermission" -> waitFor("permission-notice")
             "foldermenu" -> openFolderMenu()
