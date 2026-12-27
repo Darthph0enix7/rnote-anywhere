@@ -31,7 +31,7 @@ class CanvasSpy {
 
 /** Collects what the window asked the app to do. */
 class WindowCalls {
-    val list = ArrayList<String>()
+    val list = java.util.Collections.synchronizedList(ArrayList<String>())
     var bounds = WindowBarBounds()
     var state by mutableStateOf<RnoteWindowState?>(null)
 

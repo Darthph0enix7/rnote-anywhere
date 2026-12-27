@@ -1,6 +1,12 @@
 package com.rnote.android.ui.window
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import com.rnote.android.ui.theme.RnoteTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -109,6 +115,62 @@ class WindowInputTest {
         val d = rule.density.density
         tapStage((toast.left.value + toast.right.value) / 2f * d, (toast.top.value + toast.bottom.value) / 2f * d)
         assertEquals("a touch on the toast reached the canvas", 0, spy.pointerEvents)
+    }
+
+    @Test
+    fun shadeReadsTheCloseCallbackOfTheLatestComposition() {
+        val calls = WindowCalls()
+        val spy = CanvasSpy()
+        var latest: RnoteWindowState? = null
+        calls.state = windowState(sidebar = true)
+        rule.setContent {
+            val s = calls.state ?: return@setContent
+            val version = s.subtitle
+            RnoteTheme {
+                Box(Modifier.width(900.dp)) {
+                    RnoteWindow(
+                        state = s,
+                        callbacks = RnoteWindowCallbacks(onSidebarClose = { calls.list += "close:$version" }),
+                        canvas = { m -> Box(m) },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("shade").assertExists()
+        calls.state = calls.state!!.copy(subtitle = "second")
+        rule.waitForIdle()
+        calls.list.clear()
+        rule.onNodeWithTag("shade").performTouchInput { click(center) }
+        assertEquals(listOf("close:second"), calls.list)
+    }
+
+    @Test
+    fun shadeBlocksThePageWhileOpen() {
+        val calls = WindowCalls()
+        val spy = CanvasSpy()
+        rule.showWindow(windowState(sidebar = true), calls, spy, widthDp = 900)
+        val side = rule.onNodeWithTag("sidebar").getUnclippedBoundsInRoot()
+        val d = rule.density.density
+        tapWindow((side.right.value + 40f) * d, 400f * d)
+        assertEquals("a touch on the shade reached the page below it", 0, spy.pointerEvents)
+        assertTrue(calls.list.contains("sidebarClose"))
+    }
+
+    @Test
+    fun shadeThatSlidesOutBlocksNothing() {
+        val calls = WindowCalls()
+        val spy = CanvasSpy()
+        rule.showWindow(windowState(sidebar = true), calls, spy, widthDp = 900)
+        val shade = rule.onNodeWithTag("shade").getUnclippedBoundsInRoot()
+        val d = rule.density.density
+        calls.state = calls.state!!.copy(sidebar = false)
+        rule.waitForIdle()
+        val base = spy.pointerEvents
+        // A touch where the shade still fades out goes to the page.
+        tapWindow((shade.right.value - 40f) * d, 400f * d)
+        assertTrue("the shade that slides out blocked the page", spy.pointerEvents > base)
+        rule.onNodeWithTag("shade").assertDoesNotExist()
     }
 
     @Test

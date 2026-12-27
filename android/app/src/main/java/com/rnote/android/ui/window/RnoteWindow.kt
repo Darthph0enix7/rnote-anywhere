@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,7 +27,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -67,6 +67,8 @@ fun RnoteWindow(
     val colors = LocalRnoteColors.current
     val motion = LocalRnoteMotion.current
     val density = LocalDensity.current
+
+    val onSidebarClose by rememberUpdatedState(callbacks.onSidebarClose)
 
     var menu by remember { mutableStateOf<WindowMenu?>(null) }
     var menuAnchor by remember { mutableStateOf<RnoteAnchor?>(null) }
@@ -115,6 +117,9 @@ fun RnoteWindow(
         val beside by animateDpAsState(besideTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarBeside")
         val overTarget = if (sidebarOver) 1f else 0f
         val over by animateFloatAsState(overTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarOver")
+        // While the shade fades out, the sidebar is gone already: the shade must
+        // not block input then (MOTION.md).
+        val shadeBlocks = sidebarOver
 
         val sidebar: @Composable (Modifier) -> Unit = { m ->
             WindowSidebar(
@@ -250,15 +255,10 @@ fun RnoteWindow(
                         .background(colors.scrim)
                         .testTag("shade")
                         // The shade sees the tap itself; in the Final pass the touch is
-                        // consumed, so it never reaches the page below the shade.
-                        .pointerInput(Unit) { detectTapGestures { callbacks.onSidebarClose() } }
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
-                                }
-                            }
-                        },
+                        // consumed, so it never reaches the page below the shade. Only
+                        // while the sidebar is open: a shade that slides out blocks nothing.
+                        .then(if (shadeBlocks) Modifier.keepTouchesAfterHandlers() else Modifier)
+                        .pointerInput(Unit) { detectTapGestures { onSidebarClose() } },
                 )
                 val shift = with(density) { overWidth.toPx() } * (1f - over)
                 Box(
