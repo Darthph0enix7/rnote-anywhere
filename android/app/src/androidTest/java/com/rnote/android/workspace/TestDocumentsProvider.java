@@ -39,6 +39,12 @@ public class TestDocumentsProvider extends ContentProvider {
 
     private File root;
 
+    /**
+     * How many times openFile has written each path: a corrupt marker applies only to the
+     * read-back of the second and later write (the first write of a file is the test's own setup).
+     */
+    private final java.util.Map<String, Integer> writeCounts = new java.util.HashMap<>();
+
     private static final String[] COLUMNS = {
             Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,
@@ -68,6 +74,71 @@ public class TestDocumentsProvider extends ContentProvider {
     private String documentIdOf(Uri uri) {
         String id = DocumentsContract.getDocumentId(uri);
         return id.startsWith("root/") ? id.substring("root/".length()) : id;
+    }
+
+    /**
+     * A test marks a folder with hidden marker files to make the provider fail a step, as
+     * providers that refuse a call or lose a byte do. The markers are files in the folder the
+     * step works in:
+     *   .provider-no-rename       renameDocument always throws
+     *   .provider-fail-NAME[=SUB] the call NAME (rename, move, delete, create, write, read)
+     *                             throws when the name it works on contains SUB (or always)
+     *   .provider-corrupt[=NAME]  one read-back of a document called NAME comes back one byte
+     *                             short (the next read-backs are whole), as a provider that lost
+     *                             a byte once; .provider-corrupt-always=NAME does it on every
+     *                             read-back
+     */
+    private static final String MARKER = ".provider-";
+    private static final String NO_RENAME = ".provider-no-rename";
+
+    private static boolean hasMarker(File folder, String marker) {
+        return folder != null && new File(folder, marker).exists();
+    }
+
+    /**
+     * True when a marker `.provider-fail-STEP[=NAME]` (fails once, the marker is used up) or
+     * `.provider-fail-always-STEP[=NAME]` (fails every time) in `folder` matches `name`. Without
+     * `=NAME` any name matches; with it only the exact name.
+     */
+    private static boolean failByMarker(File folder, String step, String name) {
+        if (folder == null || !folder.isDirectory()) return false;
+        String[] prefixes = { MARKER + "fail-always-" + step, MARKER + "fail-" + step };
+        File[] files = folder.listFiles();
+        if (files == null) return false;
+        for (int i = 0; i < prefixes.length; i++) {
+            for (File marker : files) {
+                String n = marker.getName();
+                if (!n.startsWith(prefixes[i])) continue;
+                String rest = n.substring(prefixes[i].length());
+                boolean match = rest.isEmpty() || (rest.startsWith("=") && name != null && name.equals(rest.substring(1)));
+                if (!match) continue;
+                if (i == 1) marker.renameTo(new File(folder, MARKER + "fail-used-" + marker.getName().substring(MARKER.length())));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The substring a `.provider-corrupt=SUB` marker in `folder` holds for `name`, or null. */
+    private static String corruptMarker(File folder, String name) {
+        if (folder == null || !folder.isDirectory()) return null;
+        File[] files = folder.listFiles();
+        if (files == null) return null;
+        for (File marker : files) {
+            String n = marker.getName();
+            String prefix = null;
+            if (n.startsWith(MARKER + "corrupt-always=")) prefix = MARKER + "corrupt-always=";
+            else if (n.startsWith(MARKER + "corrupt=")) prefix = MARKER + "corrupt=";
+            if (prefix == null) continue;
+            String sub = n.substring(prefix.length());
+            if (name != null && name.equals(sub)) return prefix + sub;
+        }
+        return null;
+    }
+
+    /** True for a `.provider-corrupt-always=SUB` marker: every read-back comes back short. */
+    private static boolean corruptAlways(String markerSpec) {
+        return markerSpec != null && markerSpec.startsWith(MARKER + "corrupt-always=");
     }
 
     @Override
@@ -127,6 +198,7 @@ public class TestDocumentsProvider extends ContentProvider {
         String mime = extras.getString(Document.COLUMN_MIME_TYPE);
         String name = extras.getString(Document.COLUMN_DISPLAY_NAME);
         File parent = fileOf(documentIdOf(parentUri));
+        if (failByMarker(parent, "create", name)) throw new IllegalStateException("injected create failure: " + name);
         File target = new File(parent, name);
         if (target.exists()) throw new IllegalStateException("already there: " + name);
         try {
@@ -147,6 +219,9 @@ public class TestDocumentsProvider extends ContentProvider {
         Uri uri = extras.getParcelable("uri");
         String name = extras.getString(Document.COLUMN_DISPLAY_NAME);
         File source = fileOf(documentIdOf(uri));
+        if (hasMarker(source.getParentFile(), NO_RENAME) || failByMarker(source.getParentFile(), "rename", name)) {
+            throw new IllegalStateException("injected rename failure: " + name);
+        }
         // A provider that answers a rename with another name than asked: a name starting with
         // "weird" comes back as "give-<name>", as some providers do. SafDir must put the old name
         // back and let the caller copy under the name asked for.
@@ -187,12 +262,41 @@ public class TestDocumentsProvider extends ContentProvider {
     private Bundle moveDocument(Bundle extras) {
         Uri sourceUri = extras.getParcelable("uri");
         Uri parentUri = extras.getParcelable("parentUri");
+        // What the platform really sends, recorded for the test to check: the source parent under
+        // "parentUri" and the target parent under the TARGET_URI extra.
+        StringBuilder keys = new StringBuilder();
+        for (String key : extras.keySet()) {
+            Object value = extras.get(key);
+            keys.append(key).append('=').append(value).append('\n');
+        }
+        try {
+            java.io.FileOutputStream out = new java.io.FileOutputStream(new File(root, ".provider-move-extras.txt"), false);
+            out.write(keys.toString().getBytes("UTF-8"));
+            out.close();
+        } catch (java.io.IOException ignored) {
+        }
+        // The platform sends the source parent under "parentUri" and the target parent under the
+        // TARGET_URI extra; a provider that takes parentUri as the target would hide a caller
+        // that passes its parameters the wrong way round.
+        Uri targetUri = extras.getParcelable("android.content.extra.TARGET_URI");
+        if (targetUri == null) {
+            throw new IllegalStateException("moveDocument: no TARGET_URI extra: " + keys);
+        }
+        File sourceParent = fileOf(documentIdOf(parentUri));
+        if (!sourceParent.equals(fileOf(documentIdOf(sourceUri)).getParentFile())) {
+            throw new IllegalStateException("moveDocument: parentUri is not the source's parent: " + keys);
+        }
+        parentUri = targetUri;
         if (sourceUri == null || parentUri == null) {
             throw new IllegalStateException("moveDocument extras: keys=" + extras.keySet()
                     + " uri=" + sourceUri + " parentUri=" + parentUri);
         }
         File source = fileOf(documentIdOf(sourceUri));
         File targetParent = fileOf(documentIdOf(parentUri));
+        if (failByMarker(source.getParentFile(), "move", source.getName())
+                || failByMarker(targetParent, "move", source.getName())) {
+            throw new IllegalStateException("injected move failure: " + source.getName());
+        }
         File target = new File(targetParent, source.getName());
         if (target.exists()) throw new IllegalStateException("already there: " + target.getName());
         if (!source.renameTo(target)) throw new IllegalStateException("could not move " + source.getName());
@@ -204,8 +308,20 @@ public class TestDocumentsProvider extends ContentProvider {
     private Bundle deleteDocument(Bundle extras) {
         Uri uri = extras.getParcelable("uri");
         File file = fileOf(documentIdOf(uri));
+        if (failByMarker(file.getParentFile(), "delete", file.getName())) {
+            throw new IllegalStateException("injected delete failure: " + file.getName());
+        }
+        forgetWrites(file);
         if (!deleteRecursively(file)) throw new IllegalStateException("could not delete");
         return new Bundle();
+    }
+
+    private void forgetWrites(File file) {
+        writeCounts.remove(file.getAbsolutePath());
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) forgetWrites(child);
+        }
     }
 
     private static boolean deleteRecursively(File file) {
@@ -220,6 +336,14 @@ public class TestDocumentsProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         File file = fileOf(documentIdOf(uri));
         if (!file.isFile()) throw new FileNotFoundException(uri.toString());
+        File folder = file.getParentFile();
+        if (mode.startsWith("w") && failByMarker(folder, "write", file.getName())) {
+            throw new FileNotFoundException("injected write failure: " + file.getName());
+        }
+        if (mode.startsWith("w")) writeCounts.merge(file.getAbsolutePath(), 1, Integer::sum);
+        if (mode.equals("r") && failByMarker(folder, "read", file.getName())) {
+            throw new FileNotFoundException("injected read failure: " + file.getName());
+        }
         if (file.getName().startsWith(FLAKY_PREFIX) && mode.equals("r")) {
             // A read of a flaky document returns its content one byte short.
             try {
@@ -233,6 +357,33 @@ public class TestDocumentsProvider extends ContentProvider {
                     }
                 });
                 thread.start();
+                return pipe[0];
+            } catch (Exception e) {
+                throw new FileNotFoundException(e.toString());
+            }
+        }
+        // A read of a file that was written again is a read-back: only then does a corrupt marker apply.
+        boolean readBack = mode.equals("r") && writeCounts.getOrDefault(file.getAbsolutePath(), 0) >= 2;
+        String corruptSpec = readBack ? corruptMarker(folder, file.getName()) : null;
+        if (corruptSpec != null) {
+            // One read of a marked document comes back one byte short: the read-back after a
+            // write differs, as with a provider that lost a byte. The marker is used up.
+            try {
+                byte[] bytes = readAll(file);
+                ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+                int length = bytes.length > 0 ? bytes.length - 1 : 0;
+                Thread thread = new Thread(() -> {
+                    try (ParcelFileDescriptor.AutoCloseOutputStream out =
+                                 new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                        if (length > 0) out.write(bytes, 0, length);
+                    } catch (Exception ignored) {
+                    }
+                });
+                thread.start();
+                if (!corruptAlways(corruptSpec)) {
+                    File marker = new File(folder, corruptSpec);
+                    marker.renameTo(new File(folder, MARKER + "corrupt-used"));
+                }
                 return pipe[0];
             } catch (Exception e) {
                 throw new FileNotFoundException(e.toString());

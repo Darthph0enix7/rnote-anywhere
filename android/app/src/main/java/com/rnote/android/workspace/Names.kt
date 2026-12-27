@@ -124,6 +124,12 @@ object Names {
     /** The name of the hidden file that records where a trashed entry came from. */
     fun originName(entryName: String): String = "$entryName$ORIGIN_SUFFIX"
 
+    /**
+     * The visible name an existing file gets while a new one takes its place ([Tree.replaceFile]).
+     * Not hidden: a provider or a crash that leaves it behind leaves it where the user can see it.
+     */
+    fun backupName(name: String): String = "$name~rn-backup"
+
     /** The suffix of the file that records where a trashed entry came from. */
     fun originSuffix(): String = ORIGIN_SUFFIX
 

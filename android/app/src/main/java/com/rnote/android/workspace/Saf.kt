@@ -22,7 +22,9 @@ import java.io.OutputStream
  * empty and its bytes are written with mode "wt" in one go; an existing file is written in place
  * with mode "wt". Both are read back and compared by the caller, and a difference fails with
  * [ErrorCode.VERIFY_FAILED] so the caller keeps its recovery copy. The folder itself never
- * deletes a source it copied: [Tree] does that only after the copy was verified.
+ * deletes a source it copied: [Tree] does that only after the copy was verified. Replacing an
+ * existing file is not done here: [Tree.replaceFile] builds it from this folder's rename where
+ * the provider has one, and otherwise from a verified backup and a streamed write in place.
  *
  * Providers differ. Some report no size, no modified time, or a size or time that does not follow
  * a write. A stamp then falls back to the content's SHA-256 (see [Tree.isUnchanged]).
@@ -261,7 +263,7 @@ internal class SafDir(
             ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
         if (found.flags and Document.FLAG_SUPPORTS_MOVE == 0) return false
         if (destination.rows().any { it.name.lowercase() == destinationName.lowercase() }) return false
-        val moved = DocumentsContract.moveDocument(resolver, fromDir.docUri(found.id), docUri(), docUri()) ?: return false
+        val moved = DocumentsContract.moveDocument(resolver, fromDir.docUri(found.id), fromDir.docUri(), docUri()) ?: return false
         val movedId = DocumentsContract.getDocumentId(moved)
         if ((displayName(movedId) ?: destinationName) != destinationName) {
             // The provider gave the moved file another name. Move it back where it came from and
@@ -273,39 +275,6 @@ internal class SafDir(
             fail(ErrorCode.UNKNOWN, "Could not move \"$fromName\": the provider gave it another name.", fromName)
         }
         return true
-    }
-
-    /**
-     * Lets the verified new file `staged` take the place of `name`. The provider's own rename is
-     * used where it renames to the name asked for (the document keeps its id and the old bytes are
-     * gone in one step); otherwise the new bytes are written in place (mode "wt") and read back
-     * against the staged file's SHA-256. The staged file is removed afterwards.
-     */
-    override fun replaceFile(name: String, staged: String) {
-        if (renameFrom(this, staged, name)) return
-        val target = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
-        val source = row(staged) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$staged\" is no longer there.", staged)
-        if (target.isFolder || source.isFolder) fail(ErrorCode.CONFLICT, "\"$name\" is a folder.", name)
-        val expected = readAll(docUri(source.id))
-            ?: fail(ErrorCode.UNKNOWN, "Could not read \"$staged\" back.", staged)
-        try {
-            writeAt(docUri(target.id), name) { out -> out.write(expected) }
-            if (!sameHash(readAll(docUri(target.id)), sha256Of(expected))) {
-                fail(ErrorCode.VERIFY_FAILED, "Could not write \"$name\": it did not read back as it was written.", name)
-            }
-        } finally {
-            try {
-                DocumentsContract.deleteDocument(resolver, docUri(source.id))
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    /** SHA-256 of a document's bytes, or null when it can not be read. */
-    private fun readAll(uri: Uri): ByteArray? = try {
-        resolver.openInputStream(uri)?.use { sha256Of(it) }
-    } catch (_: Exception) {
-        null
     }
 
     override fun remove(name: String) {

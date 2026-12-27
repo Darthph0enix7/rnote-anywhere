@@ -374,6 +374,12 @@ class WorkspaceStoreDeviceTest {
         assertEquals(listOf("to"), moved.segments)
         assertEquals("in", text(store.readNote(NoteRef(workspace.id, listOf("to", "book"), "in.rnote")).bytes))
         assertEquals(emptyList<String>(), store.listFolder(workspace.id, listOf("from")).map { it.name })
+        // What the platform really sends to DocumentsContract.moveDocument: the source parent is
+        // "parentUri" and the target parent is the TARGET_URI extra (recorded by the provider).
+        val extras = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
+            .openRead(".provider-move-extras.txt").use { it.readBytes() }.toString(Charsets.UTF_8)
+        assertTrue("extras: $extras", extras.contains("parentUri=") && extras.contains("from"))
+        assertTrue("extras: $extras", extras.contains("android.content.extra.TARGET_URI=") && extras.contains("to\n"))
     }
 
     @Test

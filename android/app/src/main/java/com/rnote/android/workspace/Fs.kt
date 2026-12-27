@@ -83,15 +83,9 @@ internal interface FsDir {
     fun moveEntry(fromDir: FsDir, fromName: String, destination: FsDir, destinationName: String): Boolean =
         destination === this && destinationName != fromName && renameFrom(fromDir, fromName, destinationName)
 
-    /**
-     * Lets the verified new file `staged` in this folder take the place of the existing file `name`,
-     * the old file staying whole until then. A private folder renames (atomic); a picked folder uses
-     * the provider's rename when it can, otherwise writes the new bytes in place (mode "wt") and
-     * reads them back, and a read-back that differs fails with [ErrorCode.VERIFY_FAILED]. The staged
-     * file is gone either way: it was moved, or removed after its bytes were written or when it
-     * could not be put in place.
-     */
-    fun replaceFile(name: String, staged: String)
+    // Replacing a file (the verified new one taking the old one's place) is not one of a
+    // folder's own small operations: [Tree.replaceFile] builds it from rename, create, streams
+    // and remove, so a private folder and a picked folder replace the same way.
 
     /** Removes an entry; a folder goes recursively. */
     fun remove(name: String)
@@ -221,20 +215,6 @@ internal class PrivateDir(val file: File) : FsDir {
         if (target.exists() && target.name != source.name) return false
         // Same file system, so a plain rename is atomic and does not need more disk space.
         return source.renameTo(target)
-    }
-
-    /**
-     * Lets the verified new file `staged` take the place of `name`, atomically: a rename in the
-     * same folder replaces the old file in one step, so a crash leaves the old file whole or the
-     * new one, never a part of either.
-     */
-    override fun replaceFile(name: String, staged: String) {
-        val source = File(file, staged)
-        if (!source.exists()) fail(ErrorCode.FILE_NOT_FOUND, "\"$staged\" is no longer there.", staged)
-        val target = File(file, name)
-        if (!source.renameTo(target)) {
-            fail(ErrorCode.UNKNOWN, "Could not replace \"$name\".", name)
-        }
     }
 
     override fun remove(name: String) {

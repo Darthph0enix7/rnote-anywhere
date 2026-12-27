@@ -423,7 +423,8 @@ internal object Tree {
      * Copies the file `fromDir/name` into `toDir` as `to`. Without `replace` it is a new file. With
      * `replace` the existing file must stay whole until the new one is safe: the new bytes are
      * written to a new file in the same folder, verified against the checksum, and only then do they
-     * take the old file's place (a rename in a private folder, [FsDir.replaceFile] in a picked one).
+     * take the old file's place ([replaceFile]: a rename where the storage has one, a verified backup
+     * and a streamed write in place otherwise).
      * A failure at any step removes the new file and leaves the old one as it was.
      */
     private fun copyFile(fromDir: FsDir, name: String, toDir: FsDir, to: String, replace: Boolean) {
@@ -433,11 +434,220 @@ internal object Tree {
         }
         val staged = freeNameFor(toDir, Names.tempName())
         writeFresh(fromDir, name, toDir, staged, verify = true)
-        try {
-            toDir.replaceFile(to, staged)
+        replaceFile(toDir, to, staged)
+    }
+
+    /**
+     * Lets the verified new file `staged` take the place of the existing file `name` in `dir`.
+     * The old file stays whole until the new one is in place:
+     *  - where the storage renames ([FsDir.renameFrom]): the old file is moved to a free, visible
+     *    backup name, the staged file is moved to the wanted name, the name and the checksum are
+     *    checked, and only then is the backup deleted. A failure puts the old file back: first by
+     *    renaming the backup to its name, else by writing its bytes back, and if neither works the
+     *    error names the backup;
+     *  - where the storage does not rename: a verified copy of the old file is made as backup,
+     *    the new bytes are streamed in place (the whole file is never in memory), the checksum is
+     *    checked, and only then are the backup and the staged file deleted. A failure writes the
+     *    old bytes back from the backup; if that fails too, the backup stays and is named.
+     *
+     * The staged file is only removed when it is not the last good copy: after it was moved (no
+     * file to remove), or when the new file is in place or the old file is back.
+     */
+    fun replaceFile(dir: FsDir, name: String, staged: String) {
+        val target = findChild(dir, name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        // The staged file has a hidden temporary name: it is looked up in the raw listing.
+        val source = dir.allEntries().firstOrNull { it.name == staged }
+            ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$staged\" is no longer there.", staged)
+        if (target.kind == EntryKind.FOLDER || source.kind == EntryKind.FOLDER) {
+            fail(ErrorCode.CONFLICT, "\"$name\" is a folder.", name)
+        }
+        val expected = dir.contentHash(staged)
+            ?: fail(ErrorCode.UNKNOWN, "Could not read \"$staged\" back.", staged)
+        val backup = freeNameFor(dir, Names.backupName(name))
+        if (!dir.renameFrom(dir, name, backup)) {
+            replaceInPlace(dir, name, staged, expected)
+            return
+        }
+        // The old file is under the visible backup name and the wanted name is free. The staged
+        // file goes to the wanted name. A provider may answer the rename without renaming, or
+        // with another name: then it is looked for by its bytes.
+        val before = dir.rawNames().toSet()
+        val renamed = try {
+            dir.renameFrom(dir, staged, name)
+        } catch (_: Exception) {
+            false
+        }
+        if (renamed && sameHash(dir.contentHash(name), expected)) {
+            // The new file is in place and reads back as written: only now the old one goes.
+            dir.removeQuietly(backup)
+            return
+        }
+        val token = tokenStaged(dir, name, staged, backup, expected, before)
+        // Where the old bytes are put back: renaming the backup over the wanted name where it is
+        // free, else writing them back (a provider whose rename to the wanted name failed after
+        // moving the old file aside). False only when neither works: then the backup stays.
+        val recovered = recoverOld(dir, name, backup)
+        if (token == name) {
+            // The staged file took the wanted name but did not read back as written: the old bytes
+            // came back over it, or the new bytes stay under the name and the old file as backup.
+            if (!recovered) {
+                fail(
+                    ErrorCode.UNKNOWN,
+                    "Could not replace \"$name\": it did not read back as it was written; the old file is kept as \"$backup\".",
+                    name,
+                )
+            }
+            fail(ErrorCode.VERIFY_FAILED, "Could not replace \"$name\": it did not read back as it was written.", name)
+        }
+        if (!recovered) {
+            val new = if (token == null) "the new one is no longer there" else "the new one is kept as \"$token\""
+            fail(ErrorCode.UNKNOWN, "Could not replace \"$name\": the old file is kept as \"$backup\" and $new.", name)
+        }
+        // The old file is back under its name: the new file is no longer the last good copy and
+        // goes; a name nobody asked for must not stay beside the user's file.
+        if (token != null) dir.removeQuietly(token)
+        val why = when (token) {
+            null -> "it was not changed"
+            staged -> "it was not changed"
+            else -> "the folder kept the new file as \"$token\""
+        }
+        fail(ErrorCode.UNKNOWN, "Could not replace \"$name\": $why.", name)
+    }
+
+    /**
+     * The name the new file (the staged file's bytes) has now, or null when it has none: `name`
+     * when it took the wanted name (and read back differently), `staged` when it is still where
+     * it was, else the one other name the provider gave it.
+     */
+    private fun tokenStaged(dir: FsDir, name: String, staged: String, backup: String, expected: ByteArray, before: Set<String>): String? {
+        // The staged file is still where it was: no rename happened.
+        if (staged in dir.rawNames()) return staged
+        // The staged file took the wanted name but reads back differently.
+        val entries = dir.allEntries()
+        if (entries.any { it.name == name } && sameHash(dir.contentHash(name), expected)) return name
+        // The provider renamed it to a name nobody asked for: a name that was not there before.
+        for (entry in entries) {
+            if (entry.kind == EntryKind.FOLDER || entry.name in before || entry.name == name || entry.name == backup) continue
+            if (sameHash(dir.contentHash(entry.name), expected)) return entry.name
+        }
+        return null
+    }
+
+    /**
+     * Puts the old file (under `backup`) back under `name`: a rename back first, else its bytes
+     * written back and checked. True when the old file is under its name again; when false the
+     * backup is still there under its visible name.
+     */
+    private fun recoverOld(dir: FsDir, name: String, backup: String): Boolean {
+        val oldHash = dir.contentHash(backup) ?: return false
+        val byRename = try {
+            dir.renameFrom(dir, backup, name)
+        } catch (_: Exception) {
+            false
+        }
+        if (byRename) return sameHash(dir.contentHash(name), oldHash)
+        if (!writeBackOld(dir, name, backup, oldHash)) return false
+        // The old bytes are back under the name: the backup is not needed any more.
+        dir.removeQuietly(backup)
+        return true
+    }
+
+    /**
+     * Replaces `name` where the storage can not rename: a verified copy of the old file as
+     * backup, the new bytes streamed in place, the checksum checked, then the backup and the
+     * staged file deleted. A failure puts the old bytes back from the backup; if that fails too,
+     * the backup stays and the error names it, and the staged file is kept while it may be the
+     * only copy.
+     */
+    private fun replaceInPlace(dir: FsDir, name: String, staged: String, expected: ByteArray) {
+        val oldHash = dir.contentHash(name)
+        val backup = freeNameFor(dir, Names.backupName(name))
+        val backupError: Fail? = try {
+            dir.createFile(backup) { out -> copyFrom(dir, name, out) }
+            if (sameHash(dir.contentHash(backup), oldHash)) null
+            else {
+                dir.removeQuietly(backup)
+                Fail(ErrorCode.VERIFY_FAILED, "Could not make a backup of \"$name\" before replacing it.", name)
+            }
+        } catch (error: Fail) {
+            Fail(codeOf(error), "Could not make a backup of \"$name\" before replacing it: ${error.message}", name)
         } catch (error: Exception) {
-            toDir.removeQuietly(staged)
-            throw error
+            Fail(ErrorCode.UNKNOWN, "Could not make a backup of \"$name\" before replacing it: ${error.message}", name)
+        }
+        if (backupError != null) {
+            // The old file is whole and the new one was never put in its place: the staged file
+            // is not the last good copy and goes.
+            removeStaged(dir, staged)
+            throw backupError
+        }
+        val failure: Fail? = try {
+            dir.writeInPlace(name) { out -> copyFrom(dir, staged, out) }
+            if (sameHash(dir.contentHash(name), expected)) null
+            else Fail(ErrorCode.VERIFY_FAILED, "Could not write \"$name\": it did not read back as it was written.", name)
+        } catch (error: Fail) {
+            error
+        } catch (error: Exception) {
+            Fail(codeOf(error), "Could not write \"$name\".", name)
+        }
+        if (failure == null) {
+            // The new file is in place and reads back right: the backup and the staged file go.
+            dir.removeQuietly(backup)
+            removeStaged(dir, staged)
+            return
+        }
+        // The write failed or read back differently: the old bytes come back from the backup.
+        val restored = oldHash != null &&
+            (sameHash(dir.contentHash(name), oldHash) || writeBackOld(dir, name, backup, oldHash))
+        if (restored) {
+            dir.removeQuietly(backup)
+            removeStaged(dir, staged)
+            throw failure
+        }
+        val given = if (findChild(dir, name) != null && sameHash(dir.contentHash(name), expected)) {
+            // The new bytes are under the wanted name after all: the staged file is then not the
+            // last copy and goes, while the backup stays named in the error.
+            removeStaged(dir, staged)
+            "the new file is under \"$name\""
+        } else {
+            if (stagedPresent(dir, staged)) "the new file is kept as \"$staged\"" else "the new file is no longer there"
+        }
+        fail(
+            ErrorCode.UNKNOWN,
+            "Could not replace \"$name\": ${failure.message} The old file is kept as \"$backup\" and $given.",
+            name,
+        )
+    }
+
+    private fun stagedPresent(dir: FsDir, staged: String): Boolean = dir.rawNames().contains(staged)
+
+    private fun removeStaged(dir: FsDir, staged: String) {
+        if (stagedPresent(dir, staged)) dir.removeQuietly(staged)
+    }
+
+    /**
+     * Writes the backup's bytes back under `name` and checks them, in place when `name` is still
+     * there, as a new file when the backup was moved out of the way. False when the storage refused.
+     */
+    private fun writeBackOld(dir: FsDir, name: String, backup: String, oldHash: ByteArray): Boolean = try {
+        if (findChild(dir, name) != null) {
+            dir.writeInPlace(name) { out -> copyFrom(dir, backup, out) }
+        } else {
+            dir.createFile(name) { out -> copyFrom(dir, backup, out) }
+        }
+        sameHash(dir.contentHash(name), oldHash)
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Streams a file of `dir` into `out` in blocks: the whole file is never held in memory. */
+    private fun copyFrom(dir: FsDir, name: String, out: OutputStream) {
+        dir.openRead(name).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                out.write(buffer, 0, read)
+            }
         }
     }
 

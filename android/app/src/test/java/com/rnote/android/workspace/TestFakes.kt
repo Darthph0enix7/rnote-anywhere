@@ -135,6 +135,75 @@ internal fun unwrap(dir: FsDir): FsDir = if (dir is PickedLike) dir.unwrap() els
 
 internal fun PickedLike.unwrap(): FsDir = this.base
 
+/**
+ * A private folder that fails on chosen operations and counts what goes through it. A picked
+ * folder never does its own replacing or moving: [Tree.replaceFile] and [Tree.moveTo] run those
+ * through the small operations of the folder (create, rename, streams, remove), so the tests that
+ * count what a move or a replace does count the very operations [SafDir] performs.
+ */
+internal class OpFake(
+    private val base: PrivateDir,
+    val fail: (Op, String) -> Boolean = { _, _ -> false },
+    val renames: Boolean = true,
+) : FsDir by base {
+    var removes = 0
+    var renameCalls = 0
+    var writes = 0
+
+    override fun createFile(name: String, write: (OutputStream) -> Unit): String {
+        if (fail(Op.CREATE_FILE, name)) fail(ErrorCode.UNKNOWN, "injected create failure: $name")
+        return base.createFile(name, write)
+    }
+
+    override fun writeInPlace(name: String, write: (OutputStream) -> Unit) {
+        writes++
+        if (fail(Op.WRITE, name)) {
+            // Mode "wt" of a provider empties the file before its bytes are written: a write that
+            // fails in the middle leaves the file empty or part written, never the old bytes.
+            File(base.file, name).writeBytes(ByteArray(0))
+            fail(ErrorCode.UNKNOWN, "injected write failure: $name")
+        }
+        base.writeInPlace(name, write)
+    }
+
+    override fun openRead(name: String): java.io.InputStream {
+        if (fail(Op.READ, name)) fail(ErrorCode.UNKNOWN, "injected read failure: $name")
+        return base.openRead(name)
+    }
+
+    override fun createDir(name: String): FsDir {
+        if (fail(Op.CREATE_DIR, name)) fail(ErrorCode.UNKNOWN, "injected folder failure: $name")
+        return OpFake(base.createDir(name) as PrivateDir, fail, renames)
+    }
+
+    override fun renameFrom(fromDir: FsDir, fromName: String, to: String): Boolean {
+        renameCalls++
+        if (!renames) return false
+        // Like [SafDir], a rename the provider refuses is answered with false, not an error.
+        if (fail(Op.RENAME, to)) return false
+        val target = unwrapFake(fromDir) ?: return false
+        return base.renameFrom(target, fromName, to)
+    }
+
+    override fun remove(name: String) {
+        removes++
+        if (fail(Op.REMOVE, name)) fail(ErrorCode.UNKNOWN, "injected remove failure: $name")
+        base.remove(name)
+    }
+
+    override fun subdir(name: String): FsDir = OpFake(base.subdir(name) as PrivateDir, fail, renames)
+
+    override fun child(name: String): FsDir? = base.child(name)?.let { OpFake(it as PrivateDir, fail, renames) }
+
+    override fun sameAs(other: FsDir): Boolean = other is OpFake && base.sameAs(other.base)
+
+    override fun contains(other: FsDir): Boolean = other is OpFake && base.contains(other.base)
+
+    private fun unwrapFake(dir: FsDir): PrivateDir? = (dir as? OpFake)?.base
+
+    internal val dirFile: File get() = base.file
+}
+
 /** A folder that reports one file with a chosen size. */
 internal class ReportingDir(private val base: FsDir, private val fileName: String, private val size: Long) : FsDir by base {
     override fun list(): List<RawEntry> = base.list().map { if (it.name == fileName) it.copy(size = size) else it }
