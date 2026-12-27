@@ -312,6 +312,39 @@ class NotebooksTest {
     }
 
     @Test
+    fun dialogSaysNotesInTheAppGoWithUninstall() {
+        val fake = FakeNotebooks(
+            mutableListOf(FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder")),
+        )
+        show(fake)
+        waitFor("file-list")
+        // New Workspace: starts in the app, so the notice is there.
+        rule.onNodeWithTag("workspace-add").performClick()
+        waitFor("add-notebook-dialog")
+        rule.onNodeWithTag("workspace-uninstall-notice").assertIsDisplayed()
+        rule.onNodeWithText("Notes kept in the app are deleted when the app is uninstalled.").assertIsDisplayed()
+        rule.onNodeWithTag("workspace-cancel").performClick()
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("add-notebook-dialog").fetchSemanticsNodes().isEmpty() }
+        // Edit Workspace of a private workspace: the same notice.
+        rule.onNodeWithTag("workspace-edit").performClick()
+        waitFor("workspace-dialog")
+        rule.onNodeWithTag("workspace-uninstall-notice").assertIsDisplayed()
+    }
+
+    @Test
+    fun folderDialogDoesNotSayNotesGoWithUninstall() {
+        val fake = FakeNotebooks(
+            mutableListOf(FakeNotebooks.ws("w1", "Notes on device", "#3584e4", "folder", NotebooksKind.Folder, NotebooksPermission.Granted)),
+        )
+        fake.folderNameOf = { id -> if (id == "w1") "Documents" else null }
+        show(fake)
+        waitFor("file-list")
+        rule.onNodeWithTag("workspace-edit").performClick()
+        waitFor("workspace-dialog")
+        assertTrue(rule.onAllNodesWithTag("workspace-uninstall-notice").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun editDialogPreviewFollowsNameAndCancelChangesNothing() {
         val fake = FakeNotebooks(
             mutableListOf(FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder")),

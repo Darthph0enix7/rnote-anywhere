@@ -364,6 +364,16 @@ fun WorkspaceDialog(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).testTag("workspace-directory-reason"),
                     )
                 }
+                // Notes kept in the app are lost when the app is uninstalled (ARCHITECTURE.md: the
+                // UI says so). Shown for a new workspace without a folder and for a private one.
+                if (kind == NotebooksKind.Private) {
+                    Text(
+                        text = "Notes kept in the app are deleted when the app is uninstalled.",
+                        color = colors.textDim,
+                        style = TextStyle(fontSize = 12.48.sp, lineHeight = 16.8.sp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).testTag("workspace-uninstall-notice"),
+                    )
+                }
                 if (shownError.isNotEmpty()) {
                     Text(
                         text = shownError,
