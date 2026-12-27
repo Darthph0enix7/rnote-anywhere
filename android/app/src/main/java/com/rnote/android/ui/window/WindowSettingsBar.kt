@@ -42,6 +42,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -109,6 +111,7 @@ internal fun WindowSettingsBar(
     onInsertText: (String) -> Unit,
     onSelection: (WindowSelectionAction) -> Unit,
     modifier: Modifier = Modifier,
+    onBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
 ) {
     val colors = LocalRnoteColors.current
     val motion = LocalRnoteMotion.current
@@ -147,6 +150,7 @@ internal fun WindowSettingsBar(
                     .clip(RoundedCornerShape(RnoteDimens.radiusBar))
                     .background(colors.barBg)
                     .verticalScroll(rememberScrollState())
+                    .onGloballyPositioned { onBounds(it.boundsInWindow()) }
                     .padding(6.dp)
                     .testTag("settings-bar")
                     .semantics { contentDescription = "$toolTitle settings" },

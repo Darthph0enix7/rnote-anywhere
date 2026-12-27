@@ -452,4 +452,29 @@ class WindowTest {
         show(state())
         assertTrue("bounds reported: $boundsSeen", boundsSeen.isNotEmpty() && boundsSeen.last() == "true:true:true")
     }
+
+    @Test
+    fun hiddenBarsHaveNoBounds() {
+        val calls = WindowCalls()
+        rule.showWindow(windowState(), calls, CanvasSpy(), motion = false)
+        assertTrue("bounds reported: ${calls.bounds}", calls.bounds.colorBar != null && calls.bounds.toolbar != null && calls.bounds.settingsBar != null)
+        calls.state = calls.state!!.copy(focusMode = true)
+        rule.waitForIdle()
+        assertTrue("focus mode keeps the bounds: ${calls.bounds}", calls.bounds.colorBar == null && calls.bounds.toolbar == null && calls.bounds.settingsBar == null)
+        calls.state = calls.state!!.copy(focusMode = false, settingsBar = false)
+        rule.waitForIdle()
+        assertTrue("settings bar off keeps its bounds: ${calls.bounds}", calls.bounds.colorBar != null && calls.bounds.toolbar != null && calls.bounds.settingsBar == null)
+    }
+
+    @Test
+    fun settingsBarBoundsAreTheVisibleBar() {
+        val calls = WindowCalls()
+        rule.showWindow(windowState(), calls, CanvasSpy(), motion = false)
+        val rect = calls.bounds.settingsBar!!
+        val bar = rule.onNodeWithTag("settings-bar").getUnclippedBoundsInRoot()
+        val density = context.resources.displayMetrics.density
+        val bottom = bar.bottom.value * density
+        val top = bar.top.value * density
+        assertTrue("the settings bar bounds ($rect) are the visible bar ($top..$bottom)", kotlin.math.abs(rect.bottom - bottom) < 4f && kotlin.math.abs(rect.top - top) < 4f)
+    }
 }

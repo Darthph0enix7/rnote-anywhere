@@ -85,6 +85,17 @@ fun RnoteWindow(
     var colorBarRect by remember { mutableStateOf<Rect?>(null) }
     var toolbarRect by remember { mutableStateOf<Rect?>(null) }
     var settingsBarRect by remember { mutableStateOf<Rect?>(null) }
+    // A bar that is no longer shown has no bounds; the live ink is not cut out there.
+    LaunchedEffect(state.focusMode) {
+        if (state.focusMode) {
+            colorBarRect = null
+            toolbarRect = null
+            settingsBarRect = null
+        }
+    }
+    LaunchedEffect(state.settingsBar) {
+        if (!state.settingsBar) settingsBarRect = null
+    }
     LaunchedEffect(colorBarRect, toolbarRect, settingsBarRect) {
         callbacks.onBarsBounds(WindowBarBounds(colorBarRect, toolbarRect, settingsBarRect))
     }
@@ -255,8 +266,8 @@ fun RnoteWindow(
                                             bottom = RnoteDimens.settingsBarBottom,
                                             start = if (state.leftHanded) 0.dp else RnoteDimens.settingsBarMargin,
                                             end = if (state.leftHanded) RnoteDimens.settingsBarMargin else 0.dp,
-                                        )
-                                        .onGloballyPositioned { settingsBarRect = it.boundsInWindow() },
+                                        ),
+                                    onBounds = { settingsBarRect = it },
                                 )
                             }
                         }
