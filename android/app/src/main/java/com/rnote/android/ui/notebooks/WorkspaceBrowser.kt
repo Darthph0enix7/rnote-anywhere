@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +125,8 @@ fun WorkspaceBrowserContent(
 ) {
     val colors = LocalRnoteColors.current
     // The anchors of the rows (their bounds are in window pixels), so a menu or a field can point at a row.
+    // Only rows that are composed now have an anchor: the list's drop target is read from this
+    // map, so a row that scrolled away or belongs to another folder must not stay in it.
     val rowAnchors = remember { mutableMapOf<String, RnoteAnchor>() }
     // Drag of a list entry: the entry picked up, its finger in the list and the folder it is over.
     var dragging by remember { mutableStateOf<NotebooksEntry?>(null) }
@@ -132,6 +135,12 @@ fun WorkspaceBrowserContent(
     var listBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
 
     fun anchorOfRow(name: String): RnoteAnchor = rowAnchors.getOrPut(name) { RnoteAnchor() }
+
+    // Only rows that are composed now may be drop targets. When a row leaves the composition
+    // (scrolled away or another folder) its anchor is taken out of the map: the list's drop
+    // target reads the map, so a row that is not on screen is never hit. An open row menu holds
+    // the anchor object it was opened with, so it goes on working after the row is gone.
+    val rowLeft: (String) -> Unit = { name -> rowAnchors.remove(name) }
 
     Box(
         modifier = modifier
@@ -203,6 +212,7 @@ fun WorkspaceBrowserContent(
                             listReady = listReady,
                             isOpen = isOpen,
                             anchorOf = ::anchorOfRow,
+                            onRowLeft = rowLeft,
                             onMenu = { entry, anchor -> overlay.rowMenu = entry to anchor },
                             onListBounds = { listBounds = it },
                             dragging = dragging,
@@ -232,7 +242,10 @@ fun WorkspaceBrowserContent(
                                 dragging = null
                                 dropTarget = null
                                 overList = false
-                                if (from != null && over) actions.dropEntry(from, on)
+                                // A drag still ends when the list changed under it (a folder was made
+                                // or a row went away while the finger was down): the entry is dropped
+                                // on what is under the finger now, or onto the list itself.
+                                if (from != null) actions.dropEntry(from, on)
                             },
                             onDragCancel = {
                                 dragging = null
@@ -595,6 +608,7 @@ private fun FileList(
     anchorOf: (String) -> RnoteAnchor,
     onMenu: (NotebooksEntry, RnoteAnchor) -> Unit,
     onListBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onRowLeft: (String) -> Unit,
     dragging: NotebooksEntry?,
     dropTarget: String?,
     overList: Boolean,
@@ -651,6 +665,7 @@ private fun FileList(
                     onDragMove = onDragMove,
                     onDragEnd = onDragEnd,
                     onDragCancel = onDragCancel,
+                    onLeave = { onRowLeft(entry.name) },
                 )
             }
             for (entry in folders) item(key = "row-${entry.name}") { EntryItem(entry) }
@@ -691,7 +706,14 @@ private fun EntryRowHolder(
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit = {},
+    onLeave: () -> Unit = {},
 ) {
+    // The row left the composition (scrolled away, another folder): its anchor is no longer
+    // a drop target, and a row that is not on screen must not be hit by a drag. The anchor
+    // object itself stays alive for a row menu that is still open on it.
+    DisposableEffect(entry.name) {
+        onDispose { onLeave() }
+    }
     FileRow(
         entry = entry,
         open = open,

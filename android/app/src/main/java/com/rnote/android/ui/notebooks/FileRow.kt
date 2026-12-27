@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,9 +83,14 @@ fun FileRow(
         else -> Color.Transparent
     }
     val haptic = LocalHapticFeedback.current
-    // A long press opens the menu on release; the tap that comes with that release must not
-    // open the entry as well (the web app's swallowClick).
-    var swallowClick by remember { mutableStateOf(false) }
+    // pointerInput(key) keeps the lambdas of the composition in which it started: the
+    // callbacks are read through rememberUpdatedState so a gesture that runs across a
+    // recomposition (a drag lasting several frames) sees the current state, not the first one.
+    val currentLongPress by rememberUpdatedState(onLongPress)
+    val currentDragStart by rememberUpdatedState(onDragStart)
+    val currentDragMove by rememberUpdatedState(onDragMove)
+    val currentDragEnd by rememberUpdatedState(onDragEnd)
+    val currentDragCancel by rememberUpdatedState(onDragCancel)
     // Where this row sits in the window, so drag positions (local to the row) can be compared
     // with the window-coordinate bounds of the list and the folder rows.
     var windowOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -102,16 +108,15 @@ fun FileRow(
                             toWindow = { it + windowOrigin },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                swallowClick = true
-                                onLongPress?.invoke()
+                                currentLongPress?.invoke()
                             },
                             onDragStart = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onDragStart()
+                                currentDragStart?.invoke()
                             },
-                            onMove = { onDragMove?.invoke(it) },
-                            onEnd = { onDragEnd?.invoke() },
-                            onDragCancel = { onDragCancel?.invoke() },
+                            onMove = { currentDragMove?.invoke(it) },
+                            onEnd = { currentDragEnd?.invoke() },
+                            onDragCancel = { currentDragCancel?.invoke() },
                         )
                     }
                 } else {
@@ -131,9 +136,7 @@ fun FileRow(
                 .weight(1f)
                 .heightIn(min = 48.dp)
                 .clip(shape)
-                .then(rnoteClickable(source, enabled = true, role = Role.Button, onClick = {
-                    if (swallowClick) swallowClick = false else onActivate()
-                }))
+                .then(rnoteClickable(source, enabled = true, role = Role.Button, onClick = onActivate))
                 .semantics { stateDescription = if (open) "Open" else "" }
                 .testTag("entry-${entry.name}"),
             contentAlignment = Alignment.CenterStart,
@@ -252,9 +255,15 @@ suspend fun PointerInputScope.longPressToDrag(
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val change = event.changes.firstOrNull { it.id == longPress.id }
             if (change == null) { cancelled = true; break }
-            if (!change.pressed) {
-                // Consume the release: the row's clickable must not treat the long press as a tap.
+            if (change.changedToUp()) {
+                // The finger lifted: a long press with no move opens the row menu. The release
+                // is consumed so the row's clickable does not also treat it as a tap.
                 change.consume()
+                break
+            }
+            if (!change.pressed) {
+                // The pointer went away without an up (the system cancelled the touch).
+                cancelled = true
                 break
             }
             if ((change.position - longPress.position).getDistance() > slop) {

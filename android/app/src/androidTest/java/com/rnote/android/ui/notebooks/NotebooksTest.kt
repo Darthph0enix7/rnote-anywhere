@@ -585,6 +585,140 @@ class NotebooksTest {
         assertTrue(fake.opened.isEmpty())
     }
 
+    /**
+     * The page from plain state and a recording of every drop, no engine: the test changes
+     * the state and the callbacks while a finger is down on a row, as a recomposition would.
+     */
+    private class DropRecorder {
+        val drops = mutableListOf<Pair<NotebooksEntry, NotebooksEntry?>>()
+        val actions = object : NotebooksActions {
+            override fun selectWorkspace(id: String) {}
+            override fun openFolder(name: String) {}
+            override fun up() {}
+            override fun activate(entry: NotebooksEntry) {}
+            override fun createNote() {}
+            override fun openSearch() {}
+            override fun closeSearch() {}
+            override fun setQuery(query: String) {}
+            override fun openTrash() {}
+            override fun closeTrash() {}
+            override fun restoreTrash(item: NotebooksTrashItem) {}
+            override fun deleteTrash(item: NotebooksTrashItem) {}
+            override fun emptyTrash() {}
+            override fun startNewFolder() {}
+            override fun startRename(entry: NotebooksEntry) {}
+            override fun setInlineValue(value: String) {}
+            override fun confirmInline() {}
+            override fun cancelInline() {}
+            override fun duplicate(entry: NotebooksEntry) {}
+            override fun trash(entry: NotebooksEntry) {}
+            override fun dropEntry(from: NotebooksEntry, on: NotebooksEntry?) { drops += from to on }
+            override fun reorderWorkspace(id: String, to: Int) {}
+            override fun moveWorkspace(delta: Int) {}
+            override fun startNewWorkspace() {}
+            override fun startEditWorkspace() {}
+            override fun askRemoveWorkspace() {}
+            override fun removeWorkspace() {}
+            override fun dismissDialog() {}
+            override fun chooseDirectory() {}
+            override fun applyWorkspace(fields: NotebooksFields) {}
+            override fun addWorkspaceFolder() {}
+            override fun requestPermission() {}
+            override fun openHit(hit: NotebooksSearchHit) {}
+            override fun notifyChanged() {}
+        }
+    }
+
+    private fun showState(initial: NotebooksState): androidx.compose.runtime.MutableState<NotebooksState> =
+        androidx.compose.runtime.mutableStateOf(initial).also { st ->
+            rule.setContent {
+                val overlay = rememberWorkspaceOverlayState()
+                RnoteTheme(darkTheme = false, reducedMotion = true) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.fillMaxHeight().width(360.dp)) {
+                            WorkspaceBrowserContent(state = st.value, actions = recorder.actions, overlay = overlay)
+                        }
+                        WorkspaceOverlays(st.value, recorder.actions, overlay = overlay)
+                    }
+                }
+            }
+            rule.waitForIdle()
+        }
+
+    private val recorder = DropRecorder()
+
+    private fun stateWith(vararg entries: NotebooksEntry) = NotebooksState(
+        workspaces = listOf(FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder")),
+        workspaceId = "w1",
+        entries = entries.toList(),
+        listReady = true,
+    )
+
+    @Test
+    fun dragUsesTheFolderMadeAfterTheRowWasComposed() {
+        val st = showState(stateWith(FakeNotebooks.note("note.rnote")))
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        val noteBounds = rule.onNodeWithTag("entry-row-note.rnote").fetchSemanticsNode().boundsInWindow
+        val from = noteBounds.center
+        // Long press and move past the slop while no folder exists: the note is picked up.
+        rule.onRoot().performTouchInput {
+            down(from)
+            advanceEventTime(700)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -12f))
+            advanceEventTime(50)
+        }
+        rule.waitForIdle()
+        // A folder appears above the note while the finger is still down.
+        rule.runOnUiThread {
+            st.value = st.value.copy(entries = listOf(FakeNotebooks.folder("Ideas"), FakeNotebooks.note("note.rnote")))
+        }
+        rule.waitForIdle()
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-Ideas").fetchSemanticsNodes().isNotEmpty() }
+        // Finish the same gesture: the rest is injected in a new call, which continues the
+        // pointer that is still down from the previous one.
+        val folderBounds = rule.onNodeWithTag("entry-row-Ideas").fetchSemanticsNode().boundsInWindow
+        rule.onRoot().performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(folderBounds.center.x - (from.x - 12f), folderBounds.center.y - (from.y - 12f)))
+            advanceEventTime(50)
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(
+            "drops=" + recorder.drops,
+            listOf(FakeNotebooks.note("note.rnote") to FakeNotebooks.folder("Ideas")),
+            recorder.drops,
+        )
+    }
+
+    @Test
+    fun dropHitsOnlyARowThatIsComposedNowNotOneThatScrolledAway() {
+        val st = showState(stateWith(FakeNotebooks.folder("Ideas"), FakeNotebooks.note("note.rnote")))
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        // The folder leaves the list (another folder or scrolled away) while the finger is up:
+        // its old place in the window is where the finger goes, but it is not a drop target now.
+        val folderBounds = rule.onNodeWithTag("entry-row-Ideas").fetchSemanticsNode().boundsInWindow
+        val noteBounds = rule.onNodeWithTag("entry-row-note.rnote").fetchSemanticsNode().boundsInWindow
+        val from = noteBounds.center
+        val to = folderBounds.center
+        rule.onRoot().performTouchInput {
+            down(from)
+            advanceEventTime(700)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -12f))
+            advanceEventTime(50)
+            // The folder disappears now (the list changed under the drag): the composition
+            // updates on the next frame, which advanceEventTime lets through.
+            st.value = st.value.copy(entries = listOf(FakeNotebooks.note("note.rnote")))
+            advanceEventTime(100)
+            moveBy(androidx.compose.ui.geometry.Offset(to.x - from.x, to.y - from.y + 12f))
+            advanceEventTime(50)
+            up()
+        }
+        rule.waitForIdle()
+        assertTrue("Ideas still shown", rule.onAllNodesWithTag("entry-row-Ideas").fetchSemanticsNodes().isEmpty())
+        // Dropped on nothing: the list itself (on = null), never the folder that is gone.
+        assertEquals("drops=" + recorder.drops, listOf(FakeNotebooks.note("note.rnote") to null), recorder.drops)
+    }
+
     @Test
     fun cancelledDragDoesNotMove() {
         val fake = basicFake()
