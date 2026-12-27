@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,17 +31,17 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val DragStart = 6.dp
 /** How long a finger rests on a tab before dragging starts; a quicker move scrolls the bar. */
 private const val TouchHoldMs = 380L
+/** The gap between two tabs of the row: `.tabbar { gap: 2px }`. */
+private val TabGap = 2.dp
+/** The close and menu buttons of a tab: 28 dp each (`.tab-close`, `.tab-more`). */
+private val ButtonsWidth = 56.dp
+private val TabButtonSlack = 4.dp
 
 /** State of a tab drag in progress. */
 private class TabDrag {
@@ -69,12 +75,26 @@ private class TabDrag {
     var dragWidth by mutableStateOf(0f)
     var dragging by mutableStateOf(false)
     var onDrop: ((Long, Int) -> Unit)? = null
+    /** Cancel the drag that is running (the dragged tab was closed). */
+    var cancel: (() -> Unit)? = null
     /** The tabs of the latest composition, so a drag that is already running sees a reorder. */
     var tabs: List<WindowTab> = emptyList()
-    val bounds = mutableStateMapOf<Long, Rect>()
+    /** Width of a tab in pixels when the drag started, and the gap after it. */
+    var tabWidth = 0f
+    var gap = 0f
+    /** Left edge of the first tab in the row's content, in pixels. */
+    var rowStart = 0f
+    /** Layout coordinates of each tab, to read a pointer's position in the window. */
+    val nodes = mutableStateMapOf<Long, androidx.compose.ui.layout.LayoutCoordinates>()
 }
 
-private class ShownTab(val tab: WindowTab, val appear: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, var leaving: Boolean = false)
+/**
+ * A tab of the row. [leaving] is state, so a tab that is closed recomposes and
+ * animates out whatever composition changed it.
+ */
+private class ShownTab(var tab: WindowTab, val appear: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) {
+    var leaving by mutableStateOf(false)
+}
 
 /**
  * The row of open tabs under the header, as on desktop Rnote, with a per-tab
@@ -103,27 +123,45 @@ internal fun WindowTabBar(
     if (tabs.size <= 1 && reveal <= 0.001f) return
 
     val shown = remember { mutableStateListOf<ShownTab>() }
+    val drag = remember { TabDrag() }
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val rowStartPx = with(density) { 6.dp.toPx() + TabGap.toPx() }
+    drag.onDrop = onMove
+    drag.tabs = tabs
+    var suppressClick by remember { mutableStateOf(false) }
     LaunchedEffect(tabs) {
         val ids = tabs.map { it.id }
         for (t in tabs) {
             val found = shown.firstOrNull { it.tab.id == t.id }
             if (found == null) {
                 shown.add(ShownTab(t, Animatable(if (motion.enabled) 0f else 1f)))
-            } else if (found.tab != t) {
-                shown[shown.indexOf(found)] = ShownTab(t, found.appear, found.leaving)
+            } else {
+                if (found.tab != t) found.tab = t
+                found.leaving = false
             }
         }
         for (s in shown) if (s.tab.id !in ids) s.leaving = true
-        shown.removeAll { it.leaving && it.appear.value <= 0f && it.tab.id !in ids }
+        // The shown order follows the tab list, so the tabs glide to their places.
+        val live = ids.mapNotNull { id -> shown.firstOrNull { it.tab.id == id } }
+        val leaving = shown.filter { it.tab.id !in ids }
+        val next = live + leaving
+        if (shown.toList() != next) {
+            shown.clear()
+            shown.addAll(next)
+        }
+        // A tab that is closed while it is dragged ends the drag.
+        if (drag.dragId != null && drag.dragId !in ids) drag.cancel?.invoke()
+        // With animations off a closed tab is gone at once.
+        if (!motion.enabled) {
+            for (s in shown.toList()) {
+                if (s.leaving) {
+                    s.appear.snapTo(0f)
+                    shown.remove(s)
+                }
+            }
+        }
     }
-    // Leaving tabs first go after the live ones, so the row keeps its order.
-    val ordered = shown.filter { !it.leaving } + shown.filter { it.leaving }
-
-    val drag = remember { TabDrag() }
-    drag.onDrop = onMove
-    drag.tabs = tabs
-    val scroll = rememberScrollState()
-    var suppressClick by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -143,7 +181,12 @@ internal fun WindowTabBar(
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (s in ordered) {
+            // `.tabbar { gap: 2px }`: the gaps keep their place while a tab grows or
+            // shrinks, so the shift of a tab is its width plus one gap.
+            Spacer(Modifier.width(TabGap))
+            // Tabs that are closed stay where they are while they shrink.
+            for (s in shown.toList()) {
+                androidx.compose.runtime.key(s.tab.id) {
                 val tab = s.tab
                 val index = tabs.indexOfFirst { it.id == tab.id }
                 val shiftTarget = shift(tabs, drag, tab.id, index)
@@ -156,6 +199,10 @@ internal fun WindowTabBar(
                 val source = drag.dragId == tab.id
                 val active = tab.id == activeId
                 val shape = RoundedCornerShape(9.dp)
+                // The drag gesture keeps the lambdas of its first composition: the current
+                // width of the tab is read through state, not captured.
+                val tabWidthState = rememberUpdatedState(tabWidth)
+                val appearState = rememberUpdatedState(s.appear)
                 Row(
                     modifier = Modifier
                         .height(RnoteDimens.tabBarHeight)
@@ -169,14 +216,32 @@ internal fun WindowTabBar(
                                 else -> androidx.compose.ui.graphics.Color.Transparent
                             },
                         )
-                        .onGloballyPositioned { drag.bounds[tab.id] = it.boundsInParent() }
+                        .onGloballyPositioned {
+                            drag.nodes[tab.id] = it
+                        }
+                        .pointerInput("probe", tab.id) {
+                            try {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val e = awaitPointerEvent()
+                                    }
+                                }
+                            } catch (t: Throwable) {
+                                throw t
+                            }
+                        }
                         .pointerInput(tab.id) {
                             dragTab(
                                 id = tab.id,
                                 drag = drag,
                                 suppress = { suppressClick = true },
                                 clearSuppress = { suppressClick = false },
-                                onBegin = { drag.dragWidth = (tabWidth * s.appear.value).toPx() },
+                                onBegin = {
+                                    drag.tabWidth = (tabWidthState.value * appearState.value.value).toPx()
+                                    drag.gap = TabGap.toPx()
+                                    drag.rowStart = rowStartPx
+                                    drag.dragWidth = drag.tabWidth + drag.gap
+                                },
                             )
                         }
                         .then(if (source) Modifier else Modifier),
@@ -192,9 +257,10 @@ internal fun WindowTabBar(
                             ) {
                                 if (suppressClick) suppressClick = false else if (!drag.dragging) onSelect(tab.id)
                             }
+                            .padding(start = 12.dp, end = 4.dp)
                             .testTag("tab-${tab.id}"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
                         if (tab.dirty) {
                             Box(
@@ -210,6 +276,7 @@ internal fun WindowTabBar(
                             color = if (active) colors.text else colors.textDim,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = if (tab.dirty) 6.dp else 0.dp),
                         )
                     }
                     RnoteIconButton(
@@ -238,11 +305,16 @@ internal fun WindowTabBar(
                 }
                 LaunchedEffect(s.leaving) {
                     if (s.leaving) {
-                        s.appear.animateTo(0f, motion.tween(RnoteMotion.TAB_MS, RnoteMotion.TabEase))
+                        if (motion.enabled) {
+                            s.appear.animateTo(0f, motion.tween(RnoteMotion.TAB_MS, RnoteMotion.TabEase))
+                        } else {
+                            s.appear.snapTo(0f)
+                        }
                         shown.remove(s)
                     } else {
                         s.appear.animateTo(1f, motion.tween(RnoteMotion.TAB_MS, RnoteMotion.TabEase))
                     }
+                }
                 }
             }
             RnoteIconButton(
@@ -271,14 +343,33 @@ private fun shift(tabs: List<WindowTab>, drag: TabDrag, id: Long, index: Int): F
     }
 }
 
-/** The index among the other tabs where a pointer at [x] (bar coordinates) wants to drop. */
+/**
+ * The index among the other tabs where a pointer at [x] wants to drop, like
+ * `indexAt` of `TabBar.svelte`: where the other tabs belong, not where they
+ * are drawn while they make room. [x] is in the scrolling row's coordinates
+ * (the row starts after its 6 dp padding and one gap).
+ * All tabs have the same width, so the place of the k-th tab is
+ * k * (width + gap) + the row's left padding. It is computed from the index,
+ * not from the drawn bounds: a tab's bounds move with its shift.
+ */
 private fun indexAt(tabs: List<WindowTab>, drag: TabDrag, x: Float, exclude: Long): Int {
     val others = tabs.filter { it.id != exclude }
+    val pitch = drag.tabWidth + drag.gap
     val index = others.indexOfFirst { tab ->
-        val r = drag.bounds[tab.id] ?: return@indexOfFirst false
-        x <= r.left + r.width / 2f
+        val k = tabs.indexOf(tab)
+        x <= drag.rowStart + k * pitch + drag.tabWidth / 2f
     }
     return if (index < 0) others.size else index
+}
+
+/**
+ * What a running drag reports to: closing the dragged tab ends the gesture
+ * from outside.
+ */
+private class DragRun {
+    /** Set from another composition than the gesture's: the gesture then cancels itself. */
+    @Volatile
+    var cancelled = false
 }
 
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
@@ -290,53 +381,94 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
 ) {
     val startPx = DragStart.toPx()
     val holdMs = TouchHoldMs
+    val buttonZone = size.width.toFloat() - ButtonsWidth.toPx() - TabButtonSlack.toPx()
     awaitEachGesture {
+        // Initial pass: the tab's click and the bar's scroll have not consumed the down yet.
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.x > buttonZone) {
+            // Close and menu keep their own clicks (TabBar.svelte): the pointer ends the gesture, no drag.
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+            }
+            return@awaitEachGesture
+        }
         val touch = down.type == PointerType.Touch
-        val baseLeft = drag.bounds[id]?.left ?: 0f
+        // Pointer positions in window coordinates: the tab moves with the finger
+        // (graphicsLayer), so positions inside the tab stay where the finger was.
+        fun winX(p: androidx.compose.ui.geometry.Offset): Float =
+            drag.nodes[id]?.localToWindow(p)?.x ?: p.x
+        val downWinX = winX(down.position)
+        // Where the pointer is in the row's content at the down, filled in at the
+        // drag start (the tab width is known then).
+        var downRowX = 0f
+        val run = DragRun()
         var active = !touch
         var started = false
+        var moved = false
+        var cancelled = false
         val begin = System.currentTimeMillis()
-        while (true) {
-            val wait = if (touch && !active) (holdMs - (System.currentTimeMillis() - begin)).coerceAtLeast(1) else 500L
-            val ev = withTimeoutOrNull(wait) { awaitPointerEvent(PointerEventPass.Initial) }
-            if (ev == null) {
-                // A finger that rested long enough starts dragging.
-                active = true
-                continue
+        try {
+            while (true) {
+                val wait = if (touch && !active) (holdMs - (System.currentTimeMillis() - begin)).coerceAtLeast(1) else 500L
+                val ev = withTimeoutOrNull(wait) { awaitPointerEvent(PointerEventPass.Initial) }
+                if (ev == null) {
+                    // A finger that rested long enough starts dragging.
+                    active = true
+                    continue
+                }
+                if (run.cancelled) {
+                    // The tab was closed during the drag: it ends, and nothing is reordered.
+                    cancelled = true
+                    break
+                }
+                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                // A consumed change here was consumed by something above the row (a parent scroll).
+                if (change.isConsumed) {
+                    cancelled = true
+                    break
+                }
+                val dx = winX(change.position) - downWinX
+                val dy = change.position.y - down.position.y
+                if (!active) {
+                    if (hypot(dx, dy) > startPx) break // the bar scrolls
+                    continue
+                }
+                val rowX = downRowX + dx
+                if (!started) {
+                    if (!touch && hypot(dx, dy) < startPx) continue
+                    started = true
+                    drag.dragId = id
+                    drag.dragging = true
+                    // A tab that is closed during the drag ends it: see DragRun.cancelled.
+                    drag.cancel = { run.cancelled = true }
+                    onBegin()
+                    downRowX = drag.rowStart + drag.tabs.indexOfFirst { it.id == id } * (drag.tabWidth + drag.gap) + down.position.x
+                    drag.dropIndex = indexAt(drag.tabs, drag, downRowX, id)
+                }
+                moved = true
+                drag.dragX = dx
+                drag.dropIndex = indexAt(drag.tabs, drag, rowX, id)
+                change.consume()
             }
-            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) break
-            val dx = change.position.x - down.position.x
-            val dy = change.position.y - down.position.y
-            if (!active) {
-                if (hypot(dx, dy) > startPx) break // scrolling the bar
-                continue
+        } finally {
+            val to = drag.dropIndex
+            val from = drag.tabs.indexOfFirst { it.id == id }
+            val stillThere = drag.tabs.any { it.id == id }
+            drag.cancel = null
+            drag.dragId = null
+            drag.dropIndex = null
+            drag.dragging = false
+            drag.dragX = 0f
+            if (moved) suppress()
+            when {
+                // A cancelled gesture never reorders, and neither does a tab that was closed meanwhile.
+                cancelled || !stillThere -> Unit
+                started && to != null && from >= 0 && to != from -> drag.onDrop?.invoke(id, to)
+                !started -> clearSuppress()
             }
-            if (!started) {
-                if (!touch && hypot(dx, dy) < startPx) continue
-                started = true
-                drag.dragId = id
-                drag.dragging = true
-                onBegin()
-                drag.dropIndex = indexAt(drag.tabs, drag, baseLeft + down.position.x, id)
-            }
-            drag.dragX = dx
-            drag.dropIndex = indexAt(drag.tabs, drag, baseLeft + change.position.x, id)
-            change.consume()
-        }
-        val to = drag.dropIndex
-        val moved = started
-        val from = drag.tabs.indexOfFirst { it.id == id }
-        drag.dragId = null
-        drag.dropIndex = null
-        drag.dragging = false
-        drag.dragX = 0f
-        if (moved) {
-            suppress()
-            if (to != null && from >= 0 && to != from) drag.onDrop?.invoke(id, to)
-        } else {
-            clearSuppress()
         }
     }
 }
