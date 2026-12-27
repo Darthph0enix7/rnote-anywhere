@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.rnote.android.ui.components.RnoteDropdown
 import com.rnote.android.ui.components.RnoteOption
-import com.rnote.android.ui.components.RnoteSwitch
+import com.rnote.android.ui.components.RnoteSwitchRow
 import com.rnote.android.ui.components.rememberRnoteAnchor
 import com.rnote.android.ui.components.rnoteAnchor
 import com.rnote.android.ui.icons.RnoteIcon
@@ -133,20 +133,20 @@ internal fun ShortcutChoice(
 ) {
     val colors = LocalRnoteColors.current
     Box(
-        modifier = modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 8.dp)
+            .background(colors.cardLine)
+            .padding(top = 1.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-                .background(colors.cardLine)
-                .padding(top = 1.dp)
-                .testTag("$testTag-choice"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingsTexts(title, subtitle, true, Modifier.weight(1f).padding(top = 8.dp))
-            RnoteSwitch(checked = checked, onCheckedChange = onCheckedChange, compact = false, testTag = testTag)
-        }
+        RnoteSwitchRow(
+            title = title,
+            subtitle = subtitle,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            compact = false,
+            testTag = testTag,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }

@@ -174,6 +174,8 @@ data class AppSettings(
     // Touch
     @SerialName("touch_drawing") val touchDrawing: Boolean = false,
     @SerialName("block_pinch_zoom") val blockPinchZoom: Boolean = false,
+    /** Pasted strokes stay inside the page borders (`respectBorders` in web). */
+    @SerialName("respect_borders") val respectBorders: Boolean = false,
     /** The page glides on after a finger pushed it (`inertialScrolling` in web). */
     @SerialName("inertial_scrolling") val inertialScrolling: Boolean = true,
     /** The engine shortcut `touch_two_finger_long_press`; the engine default is the eraser pen toggled. */

@@ -98,7 +98,7 @@ internal fun PenDropdown(
                         },
                         checked = id == selected,
                         leadingIcon = icon,
-                        testTag = "$testTag-option-$id",
+                        testTag = "$testTag-menu-option-$id",
                     )
                 }
             }
@@ -168,7 +168,7 @@ internal fun FilledDropdown(
                             if (option.id != selected) onSelect(option.id)
                         },
                         checked = option.id == selected,
-                        testTag = "$testTag-option-${option.id}",
+                        testTag = "$testTag-menu-option-${option.id}",
                     )
                 }
             }

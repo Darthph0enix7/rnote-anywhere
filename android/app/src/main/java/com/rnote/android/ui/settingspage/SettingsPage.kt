@@ -1,5 +1,6 @@
 package com.rnote.android.ui.settingspage
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,41 @@ fun tapActions(): List<AppAction> = listOf(
     AppAction.ZOOM_FIT_WIDTH, AppAction.ADD_PAGE,
 )
 
+/** Stored names of the choices, as the enum serializers write them: `none`, `undo_redo`, `pen_eraser`... */
+fun actionId(a: AppAction): String = enumId(a)
+fun actionById(id: String): AppAction? = enumById(AppAction.entries, id)
+fun penModeId(m: PenButtonAction): String = enumId(m)
+fun penModeById(id: String): PenButtonAction? = enumById(PenButtonAction.entries, id)
+fun volumeId(v: VolumeKeyAction): String = enumId(v)
+fun volumeById(id: String): VolumeKeyAction? = enumById(VolumeKeyAction.entries, id)
+fun orientationId(o: ScreenOrientation): String = enumId(o)
+fun orientationById(id: String): ScreenOrientation? = enumById(ScreenOrientation.entries, id)
+fun themeId(t: ThemeMode): String = enumId(t)
+fun themeById(id: String): ThemeMode? = enumById(ThemeMode.entries, id)
+
+private inline fun <reified T : Enum<T>> enumId(value: T): String =
+    kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.serializer<T>(), value).trim('"')
+
+private inline fun <reified T : Enum<T>> enumById(values: List<T>, id: String): T? =
+    values.firstOrNull { enumId(it) == id }
+
+/** The ids the pickers use; the enumerators of [enumId] are compile-time constants for the common cases. */
+private object ThemeId {
+    val SYSTEM = "system"
+    val LIGHT = "light"
+    val DARK = "dark"
+}
+private object VolumeId {
+    val NONE = "none"
+    val UNDO_REDO = "undo_redo"
+    val PEN_PREVIOUS_NEXT = "pen_previous_next"
+}
+private object OrientationId {
+    val SYSTEM = "system"
+    val PORTRAIT = "portrait"
+    val LANDSCAPE = "landscape"
+}
+
 fun penButtonActionLabel(a: PenButtonAction): String = when (a) {
     PenButtonAction.NONE -> "Disabled"
     PenButtonAction.TEMPORARY -> "Temporary"
@@ -106,21 +142,21 @@ fun penButtonActionLabel(a: PenButtonAction): String = when (a) {
 }
 
 private val ThemeOptions = listOf(
-    RnoteOption("system", "Follow the System"),
-    RnoteOption("light", "Light"),
-    RnoteOption("dark", "Dark"),
+    RnoteOption(ThemeId.SYSTEM, "Follow the System"),
+    RnoteOption(ThemeId.LIGHT, "Light"),
+    RnoteOption(ThemeId.DARK, "Dark"),
 )
 
 private val VolumeOptions = listOf(
-    RnoteOption("none", "Nothing"),
-    RnoteOption("undo_redo", "Undo and Redo"),
-    RnoteOption("pen_previous_next", "Previous and Next Pen"),
+    RnoteOption(VolumeId.NONE, "Nothing"),
+    RnoteOption(VolumeId.UNDO_REDO, "Undo and Redo"),
+    RnoteOption(VolumeId.PEN_PREVIOUS_NEXT, "Previous and Next Pen"),
 )
 
 private val OrientationOptions = listOf(
-    RnoteOption("system", "Follow the Device"),
-    RnoteOption("portrait", "Portrait"),
-    RnoteOption("landscape", "Landscape"),
+    RnoteOption(OrientationId.SYSTEM, "Follow the Device"),
+    RnoteOption(OrientationId.PORTRAIT, "Portrait"),
+    RnoteOption(OrientationId.LANDSCAPE, "Landscape"),
 )
 
 private val HoverOptions = listOf(
@@ -154,7 +190,7 @@ fun SettingsPage(
 ) {
     val colors = LocalRnoteColors.current
     val doc = remember(document) { document?.let { DocumentConfigEditor(it) } }
-    Box(modifier = modifier.fillMaxSize().testTag("settings-panel")) {
+    Box(modifier = modifier.fillMaxSize().background(colors.appBg).testTag("settings-panel")) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -484,11 +520,11 @@ private fun TouchGroup(
         )
         RowLine()
         SettingsSwitchRow(
-            title = "Inertial Touch Scrolling",
-            subtitle = "The page keeps gliding after a finger pushed it",
-            checked = settings.inertialScrolling,
-            onCheckedChange = { onSettings(settings.copy(inertialScrolling = it)) },
-            testTag = "setting-inertial",
+            title = "Respect Borders When Pasting",
+            subtitle = "Pasted strokes stay inside the page borders",
+            checked = settings.respectBorders,
+            onCheckedChange = { onSettings(settings.copy(respectBorders = it)) },
+            testTag = "setting-respect-borders",
         )
         RowLine()
         SettingsSwitchRow(
@@ -528,14 +564,14 @@ private fun PenGroup(
     val anchorFirstMode = rememberRnoteAnchor()
     val anchorSecondMode = rememberRnoteAnchor()
     val anchorHover = rememberRnoteAnchor()
-    val actionOptions = penActions().map { RnoteOption(it.name, actionLabel(it)) }
-    val modeOptions = PenButtonAction.entries.map { RnoteOption(it.name, penButtonActionLabel(it)) }
+    val actionOptions = penActions().map { RnoteOption(actionId(it), actionLabel(it)) }
+    val modeOptions = PenButtonAction.entries.map { RnoteOption(penModeId(it), penButtonActionLabel(it)) }
     SettingsGroup("Pen", "settings-pen") {
         ControlRow("First Side Button", "Set the action for the first side button of the pen") {
             RnoteDropdown(
                 options = actionOptions,
-                selected = settings.penFirstButton.name,
-                onSelect = { id -> onSettings(settings.copy(penFirstButton = AppAction.valueOf(id))) },
+                selected = actionId(settings.penFirstButton),
+                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(penFirstButton = a)) } },
                 anchor = anchorFirst,
                 windowSize = windowSize,
                 label = "First Side Button",
@@ -545,8 +581,8 @@ private fun PenGroup(
             )
             RnoteDropdown(
                 options = modeOptions,
-                selected = settings.penFirstButtonMode.name,
-                onSelect = { id -> onSettings(settings.copy(penFirstButtonMode = PenButtonAction.valueOf(id))) },
+                selected = penModeId(settings.penFirstButtonMode),
+                onSelect = { id -> penModeById(id)?.let { m -> onSettings(settings.copy(penFirstButtonMode = m)) } },
                 anchor = anchorFirstMode,
                 windowSize = windowSize,
                 label = "First Side Button: mode",
@@ -559,8 +595,8 @@ private fun PenGroup(
         ControlRow("Second Side Button", "Set the action for the second side button of the pen", enabled = !settings.secondButtonMovesPage) {
             RnoteDropdown(
                 options = actionOptions,
-                selected = settings.penSecondButton.name,
-                onSelect = { id -> onSettings(settings.copy(penSecondButton = AppAction.valueOf(id))) },
+                selected = actionId(settings.penSecondButton),
+                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(penSecondButton = a)) } },
                 anchor = anchorSecond,
                 windowSize = windowSize,
                 label = "Second Side Button",
@@ -571,8 +607,8 @@ private fun PenGroup(
             )
             RnoteDropdown(
                 options = modeOptions,
-                selected = settings.penSecondButtonMode.name,
-                onSelect = { id -> onSettings(settings.copy(penSecondButtonMode = PenButtonAction.valueOf(id))) },
+                selected = penModeId(settings.penSecondButtonMode),
+                onSelect = { id -> penModeById(id)?.let { m -> onSettings(settings.copy(penSecondButtonMode = m)) } },
                 anchor = anchorSecondMode,
                 windowSize = windowSize,
                 label = "Second Side Button: mode",
@@ -582,14 +618,6 @@ private fun PenGroup(
                 menuTestTag = "setting-pen-second-mode-menu",
             )
         }
-        RowLine()
-        SettingsSwitchRow(
-            title = "Second Button Moves the Page",
-            subtitle = "Hold the second side button to move the page instead of using its action",
-            checked = settings.secondButtonMovesPage,
-            onCheckedChange = { onSettings(settings.copy(secondButtonMovesPage = it)) },
-            testTag = "setting-second-button-moves-page",
-        )
         RowLine()
         SettingsSwitchRow(
             title = "Eraser End",
@@ -634,13 +662,13 @@ private fun GesturesGroup(
     val anchorTwo = rememberRnoteAnchor()
     val anchorThree = rememberRnoteAnchor()
     val anchorLong = rememberRnoteAnchor()
-    val options = tapActions().map { RnoteOption(it.name, actionLabel(it)) }
+    val options = tapActions().map { RnoteOption(actionId(it), actionLabel(it)) }
     SettingsGroup("Gestures", "settings-gestures") {
         ControlRow("Two-Finger Tap", "Set the action for a short tap with two fingers") {
             RnoteDropdown(
                 options = options,
-                selected = settings.twoFingerTap.name,
-                onSelect = { id -> onSettings(settings.copy(twoFingerTap = AppAction.valueOf(id))) },
+                selected = actionId(settings.twoFingerTap),
+                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(twoFingerTap = a)) } },
                 anchor = anchorTwo,
                 windowSize = windowSize,
                 label = "Two-Finger Tap",
@@ -653,8 +681,8 @@ private fun GesturesGroup(
         ControlRow("Three-Finger Tap", "Set the action for a short tap with three fingers") {
             RnoteDropdown(
                 options = options,
-                selected = settings.threeFingerTap.name,
-                onSelect = { id -> onSettings(settings.copy(threeFingerTap = AppAction.valueOf(id))) },
+                selected = actionId(settings.threeFingerTap),
+                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(threeFingerTap = a)) } },
                 anchor = anchorThree,
                 windowSize = windowSize,
                 label = "Three-Finger Tap",
@@ -667,8 +695,8 @@ private fun GesturesGroup(
         ControlRow("Two-Finger Long Press", "Set the action for resting two fingers on the page") {
             RnoteDropdown(
                 options = options.filter { it.id != AppAction.FOCUS_MODE.name && it.id != AppAction.OVERVIEW.name && it.id != AppAction.ZOOM_FIT_WIDTH.name && it.id != AppAction.ADD_PAGE.name },
-                selected = settings.twoFingerLongPress.name,
-                onSelect = { id -> onSettings(settings.copy(twoFingerLongPress = AppAction.valueOf(id))) },
+                selected = actionId(settings.twoFingerLongPress),
+                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(twoFingerLongPress = a)) } },
                 anchor = anchorLong,
                 windowSize = windowSize,
                 label = "Two-Finger Long Press",
@@ -693,8 +721,8 @@ private fun VolumeKeysGroup(
         ControlRow("Volume Keys", "Volume up undoes, volume down redoes, or step through the pens. Off by default.") {
             RnoteDropdown(
                 options = VolumeOptions,
-                selected = settings.volumeKeys.name,
-                onSelect = { id -> onSettings(settings.copy(volumeKeys = VolumeKeyAction.valueOf(id))) },
+                selected = volumeId(settings.volumeKeys),
+                onSelect = { id -> volumeById(id)?.let { v -> onSettings(settings.copy(volumeKeys = v)) } },
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Volume Keys",
@@ -727,8 +755,8 @@ private fun ScreenGroup(
         ControlRow("Orientation Lock", "Set the orientation, or follow the device") {
             RnoteDropdown(
                 options = OrientationOptions,
-                selected = settings.orientation.name,
-                onSelect = { id -> onSettings(settings.copy(orientation = ScreenOrientation.valueOf(id))) },
+                selected = orientationId(settings.orientation),
+                onSelect = { id -> orientationById(id)?.let { o -> onSettings(settings.copy(orientation = o)) } },
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Orientation Lock",
@@ -753,8 +781,8 @@ private fun AppearanceGroup(
         ControlRow("Color Scheme", "Follow the system, or always light or dark") {
             RnoteDropdown(
                 options = ThemeOptions,
-                selected = settings.theme.name,
-                onSelect = { id -> onSettings(settings.copy(theme = ThemeMode.valueOf(id))) },
+                selected = themeId(settings.theme),
+                onSelect = { id -> themeById(id)?.let { t -> onSettings(settings.copy(theme = t)) } },
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Color Scheme",
