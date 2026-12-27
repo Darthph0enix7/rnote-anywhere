@@ -63,7 +63,7 @@ class DialogScreenshotsTest {
                         status = ExportStatus.Idle,
                         onPreview = { _, _ -> },
                         onPage = { page = it },
-                        onExport = { _, _ -> },
+                        onExport = { _, _, _ -> },
                         onCancelExport = {},
                         onClose = {},
                     )

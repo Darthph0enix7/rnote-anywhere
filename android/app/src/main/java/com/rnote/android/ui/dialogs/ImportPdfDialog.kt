@@ -93,9 +93,11 @@ fun ImportPdfDialog(
 ) {
     val colors = LocalRnoteColors.current
     val opened = openState is PdfOpenState.Ready || openState is PdfOpenState.NeedsPassword
-    var started by remember(fileName) { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(fileName) {
-        if (!started && !opened) {
+    // Every opening starts fresh: the state is keyed by the shown flag, so a new opening of the
+    // same file resets the fields and asks for the open state again.
+    var started by remember(fileName, visible) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(fileName, visible) {
+        if (visible && !started && !opened) {
             started = true
             onOpen(null)
         }
@@ -105,7 +107,7 @@ fun ImportPdfDialog(
     val pageCount = (openState as? PdfOpenState.Ready)?.pageCount ?: 0
 
     if (needsPassword) {
-        var text by remember(fileName) { mutableStateOf("") }
+        var text by remember(fileName, visible) { mutableStateOf("") }
         RnoteDialog(
             visible = visible,
             onDismiss = onClose,
@@ -154,13 +156,18 @@ fun ImportPdfDialog(
     val error = (importState as? PdfImportState.Failed)?.message
             ?: (openState as? PdfOpenState.Failed)?.message
 
-    var startText by remember(fileName) { mutableStateOf("1") }
-    var endText by remember(fileName) { mutableStateOf("") }
+    var startText by remember(fileName, visible) { mutableStateOf("1") }
+    var endText by remember(fileName, visible) { mutableStateOf("") }
     val startPage = startText.toIntOrNull()?.coerceIn(1, pageCount.coerceAtLeast(1)) ?: 1
     val endPage = endText.toIntOrNull()?.coerceIn(1, pageCount.coerceAtLeast(1)) ?: pageCount
-    var prefs by remember(fileName) { mutableStateOf(PdfImportPrefs()) }
+    var prefs by remember(fileName, visible) { mutableStateOf(PdfImportPrefs()) }
 
-    if (endText.isEmpty() && pageCount > 0) endText = pageCount.toString()
+    // The end page starts as the last page once the count is known, and stays empty (the last
+    // page) until the user types something: a value typed over it must not be put back.
+    var endEdited by remember(fileName, visible) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(pageCount, visible) {
+        if (visible && !endEdited && pageCount > 0) endText = pageCount.toString()
+    }
 
     RnoteDialog(
         visible = visible,
@@ -241,7 +248,7 @@ fun ImportPdfDialog(
                 control = {
                     SimpleNumberField(
                         value = endText,
-                        onValueChange = { endText = it },
+                        onValueChange = { endText = it; endEdited = true },
                         onCommit = {
                             val n = endText.trim().toIntOrNull()
                             val clamped = n?.coerceIn(1, pageCount.coerceAtLeast(1)) ?: pageCount

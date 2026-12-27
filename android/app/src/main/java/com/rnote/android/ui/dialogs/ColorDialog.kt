@@ -102,7 +102,8 @@ fun ColorDialog(
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val maxWidth = minOf(488.dp, screenWidth - 48.dp)
     val motion = LocalRnoteMotion.current
-    val open = remember(color) { ColorDialogState(color, alpha, customColors, onCustomColorsChange) }
+    // Every opening starts at the palette with the given colour, page and pending edits gone.
+    val open = remember(color, alpha, visible) { ColorDialogState(color, alpha, customColors, onCustomColorsChange) }
     val page = open.page
 
     RnoteDialog(

@@ -33,7 +33,7 @@ fun ImportXoppDialog(
     modifier: Modifier = Modifier,
     initialDpi: Int = XOPP_IMPORT_DPI,
 ) {
-    var text by remember(fileName) { mutableStateOf(initialDpi.toString()) }
+    var text by remember(fileName, visible) { mutableStateOf(initialDpi.toString()) }
     val dpi = text.trim().toIntOrNull()?.coerceIn(1, 10000) ?: initialDpi
 
     RnoteDialog(

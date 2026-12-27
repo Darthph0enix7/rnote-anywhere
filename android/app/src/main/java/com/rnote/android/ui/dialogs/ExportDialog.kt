@@ -121,7 +121,7 @@ fun ExportDialog(
     status: ExportStatus,
     onPreview: (ExportOptions, Int) -> Unit,
     onPage: (Int) -> Unit,
-    onExport: (ExportOptions, ExportTarget) -> Unit,
+    onExport: (ExportOptions, String, ExportTarget) -> Unit,
     onCancelExport: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -133,22 +133,25 @@ fun ExportDialog(
         ExportKind.Pages -> "Export Document Pages"
         ExportKind.Selection -> "Export Selection"
     }
-    var options by remember(kind) { mutableStateOf(initialOptions) }
-    var stem by remember(kind) { mutableStateOf(title.ifBlank { "Rnote" }) }
-    var finished by remember(kind) { mutableStateOf(false) }
-    var error by remember(kind) { mutableStateOf<String?>(null) }
-    var problems by remember(kind) { mutableStateOf(emptyList<String>()) }
+    // Every opening starts fresh from its parameters: a dialog reused for another note (same
+    // kind, other title, other initial options) must not show the old name, options or result.
+    var options by remember(kind, title, initialOptions, visible) { mutableStateOf(initialOptions) }
+    var stem by remember(kind, title, visible) { mutableStateOf(title.ifBlank { "Rnote" }) }
+    var finished by remember(kind, title, visible) { mutableStateOf(false) }
+    var error by remember(kind, title, visible) { mutableStateOf<String?>(null) }
+    var problems by remember(kind, title, visible) { mutableStateOf(emptyList<String>()) }
 
     val running = status is ExportStatus.Running
     val formats = if (kind == ExportKind.Document) listOf("svg", "pdf", "xopp") else listOf("svg", "png", "jpeg")
     val bitmap = options.format == "png" || options.format == "jpeg"
     val canGo = (kind != ExportKind.Pages || stem.trim().isNotEmpty()) && (kind != ExportKind.Selection || hasSelection)
 
-    // The options or the page changed: ask for a new preview.
+    // The options or the page changed: ask for a new preview. Only while the dialog is shown:
+    // previews of a hidden dialog would draw page pictures nobody sees.
     val previewNow by rememberUpdatedState(preview)
     val onPreviewNow by rememberUpdatedState(onPreview)
-    LaunchedEffect(kind, options, preview.page) {
-        onPreviewNow(options, previewNow.page)
+    LaunchedEffect(kind, options, preview.page, visible) {
+        if (visible) onPreviewNow(options, previewNow.page)
     }
 
     // The outcome of an export shows under the options.
@@ -169,6 +172,13 @@ fun ExportDialog(
         }
     }
 
+    // The typed text of the number fields, kept here so a value typed and followed at once by
+    // Export is not lost.
+    var scaleText by remember(kind, title, visible) { mutableStateOf(fmt(options.bitmapScale)) }
+    var qualityText by remember(kind, title, visible) { mutableStateOf(options.jpegQuality.toString()) }
+    var marginText by remember(kind, title, visible) { mutableStateOf(options.margin.toInt().toString()) }
+    var lastTarget by remember(kind, title, visible) { mutableStateOf(ExportTarget.Save) }
+
     fun change(next: ExportOptions) {
         options = next
         onOptionsChange(next)
@@ -181,8 +191,15 @@ fun ExportDialog(
         error = null
         finished = false
         problems = emptyList()
-        onExport(options, target)
+        lastTarget = target
+        // The numbers typed in the fields count, even when Export is pressed before the field
+        // is left (the web reads the field on change as well).
+        val current = appliedNumbers(options, scaleText, qualityText, marginText)
+        options = current
+        onOptionsChange(current)
+        onExport(current, stem.trim(), target)
     }
+
 
     RnoteDialog(
         visible = visible,
@@ -244,8 +261,15 @@ fun ExportDialog(
                         status = status,
                         error = error,
                         finished = finished,
+                        doneText = if (lastTarget == ExportTarget.Share) "Shared." else "Saved.",
                         problems = problems,
                         narrow = true,
+                        scaleText = scaleText,
+                        onScaleText = { scaleText = it },
+                        qualityText = qualityText,
+                        onQualityText = { qualityText = it },
+                        marginText = marginText,
+                        onMarginText = { marginText = it },
                     ) }
                 }
             } else {
@@ -269,8 +293,15 @@ fun ExportDialog(
                         status = status,
                         error = error,
                         finished = finished,
+                        doneText = if (lastTarget == ExportTarget.Share) "Shared." else "Saved.",
                         problems = problems,
                         narrow = false,
+                        scaleText = scaleText,
+                        onScaleText = { scaleText = it },
+                        qualityText = qualityText,
+                        onQualityText = { qualityText = it },
+                        marginText = marginText,
+                        onMarginText = { marginText = it },
                     )
                 }
             }
@@ -350,9 +381,19 @@ private fun ExportOptionsColumn(
     status: ExportStatus,
     error: String?,
     finished: Boolean,
+    doneText: String = "Saved.",
     problems: List<String>,
     narrow: Boolean,
+    scaleText: String = fmt(options.bitmapScale),
+    onScaleText: (String) -> Unit = {},
+    qualityText: String = options.jpegQuality.toString(),
+    onQualityText: (String) -> Unit = {},
+    marginText: String = options.margin.toInt().toString(),
+    onMarginText: (String) -> Unit = {},
 ) {
+    val numberScale = scaleText
+    val numberQuality = qualityText
+    val numberMargin = marginText
     val colors = LocalRnoteColors.current
     val bitmap = options.format == "png" || options.format == "jpeg"
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -465,14 +506,13 @@ private fun ExportOptionsColumn(
                     subtitle = "Set the bitmap scale factor in relation to the actual size on the document",
                     enabled = !running,
                     control = {
-                        var text by remember(options.bitmapScale) { mutableStateOf(fmt(options.bitmapScale)) }
                         SmallField(
-                            value = text,
-                            onValueChange = { text = it },
+                            value = numberScale,
+                            onValueChange = { onScaleText(it.filter { c -> c.isDigit() || c == '.' || c == ',' }.replace(',', '.')) },
                             onCommit = {
-                                val n = text.trim().toDoubleOrNull()
+                                val n = numberScale.trim().toDoubleOrNull()
                                 if (n != null) onChange(options.copy(bitmapScale = n.coerceIn(0.1, 10.0)))
-                                text = fmt(options.bitmapScale)
+                                onScaleText(fmt(if (n != null) n.coerceIn(0.1, 10.0) else options.bitmapScale))
                             },
                             enabled = bitmap && !running,
                             contentDescription = "Bitmap Scale-Factor",
@@ -485,14 +525,13 @@ private fun ExportOptionsColumn(
                     subtitle = "Set the quality of the Jpeg image (1 - 100)",
                     enabled = !running,
                     control = {
-                        var text by remember(options.jpegQuality) { mutableStateOf(options.jpegQuality.toString()) }
                         SmallField(
-                            value = text,
-                            onValueChange = { text = it.filter { c -> c.isDigit() } },
+                            value = numberQuality,
+                            onValueChange = { onQualityText(it.filter { c -> c.isDigit() }) },
                             onCommit = {
-                                val n = text.trim().toIntOrNull()
+                                val n = numberQuality.trim().toIntOrNull()
                                 if (n != null) onChange(options.copy(jpegQuality = n.coerceIn(1, 100)))
-                                text = options.jpegQuality.toString()
+                                onQualityText((if (n != null) n.coerceIn(1, 100) else options.jpegQuality).toString())
                             },
                             enabled = options.format == "jpeg" && !running,
                             contentDescription = "Jpeg Quality",
@@ -507,14 +546,13 @@ private fun ExportOptionsColumn(
                     subtitle = "Set the margin around the selected area",
                     enabled = !running,
                     control = {
-                        var text by remember(options.margin) { mutableStateOf(options.margin.toInt().toString()) }
                         SmallField(
-                            value = text,
-                            onValueChange = { text = it.filter { c -> c.isDigit() } },
+                            value = numberMargin,
+                            onValueChange = { onMarginText(it.filter { c -> c.isDigit() }) },
                             onCommit = {
-                                val n = text.trim().toDoubleOrNull()
+                                val n = numberMargin.trim().toDoubleOrNull()
                                 if (n != null) onChange(options.copy(margin = n.coerceIn(0.0, 1000.0)))
-                                text = options.margin.toInt().toString()
+                                onMarginText((if (n != null) n.coerceIn(0.0, 1000.0) else options.margin).toInt().toString())
                             },
                             enabled = !running,
                             contentDescription = "Margin",
@@ -533,12 +571,24 @@ private fun ExportOptionsColumn(
             )
         }
         if (error != null) FormError(text = error, testTag = "export-error")
-        if (finished) FormOk(text = "Saved. Check your Downloads.", testTag = "export-done")
+        if (finished) FormOk(text = doneText, testTag = "export-done")
         ProblemsCard(head = "Some things could not be exported:", problems = problems, testTag = "export-problems")
     }
 }
 
 private fun fmt(v: Double): String = if (v == v.toInt().toDouble()) v.toInt().toString() else v.toString()
+
+/** The options with the numbers typed in the fields, clamped as the web does on change. */
+internal fun appliedNumbers(options: ExportOptions, scaleText: String, qualityText: String, marginText: String): ExportOptions {
+    val scale = scaleText.trim().toDoubleOrNull()?.coerceIn(0.1, 10.0)
+    val quality = qualityText.trim().toIntOrNull()?.coerceIn(1, 100)
+    val margin = marginText.trim().toDoubleOrNull()?.coerceIn(0.0, 1000.0)
+    return options.copy(
+        bitmapScale = scale ?: options.bitmapScale,
+        jpegQuality = quality ?: options.jpegQuality,
+        margin = margin ?: options.margin,
+    )
+}
 
 /**
  * A dropdown for one option row: the closed field with a chevron, and the list opening in a
