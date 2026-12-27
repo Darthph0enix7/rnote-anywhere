@@ -322,7 +322,7 @@ fun workspaceIconName(icon: String?): String = desktopIconName(toNotebookIcon(ic
 /** The text of the removal preview: a private workspace lists what goes with it. */
 fun removalText(workspace: NotebooksWorkspace, preview: NotebooksDeletionPreview): String =
     if (workspace.kind == NotebooksKind.Private) {
-        "This removes \"${workspace.name}\" and its ${plural(preview.notes, "note")}, ${plural(preview.folders, "folder")} and ${preview.others} other files. This cannot be undone."
+        "This removes \"${workspace.name}\" and its ${plural(preview.notes, "note")}, ${plural(preview.folders, "folder")} and ${plural(preview.others, "other file")}. This cannot be undone."
     } else {
         removalTextWithoutPreview(workspace)
     }
@@ -337,10 +337,18 @@ fun removalTextWithoutPreview(workspace: NotebooksWorkspace): String =
 
 private fun plural(count: Int, word: String): String = if (count == 1) "1 $word" else "$count ${word}s"
 
+/**
+ * The count of a workspace's content when it could not be read. It is not 0: a workspace
+ * whose content is unknown is treated as not empty, so its folder can never be changed by
+ * accident.
+ */
+const val ContentCountUnknown = -1
+
 /** Why a private workspace can not switch to a folder, or empty when it may. */
 fun directoryReason(kind: NotebooksKind, empty: Boolean, count: Int, chooseError: String): String {
     if (chooseError.isNotEmpty()) return chooseError
     if (kind == NotebooksKind.Private && !empty) {
+        if (count < 0) return "A workspace can only be moved to a folder while it is empty."
         val items = if (count == 1) "1 item" else "$count items"
         return "This workspace has $items in it. A workspace can only be moved to a folder while it is empty."
     }

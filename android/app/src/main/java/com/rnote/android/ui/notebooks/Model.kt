@@ -62,9 +62,18 @@ data class NotebooksFields(
     val icon: String,
 )
 
-/** A folder chosen for a workspace: the picker's display name. */
+/**
+ * A folder chosen for a workspace: the address of the folder (the Storage Access Framework
+ * tree Uri as a string) and its display name. Two folders in different places can have the
+ * same name, so the name alone does not tell them apart.
+ */
 @Immutable
-data class NotebooksFolderPick(val name: String)
+data class NotebooksFolderPick(
+    /** The tree Uri of the picked folder as a string. */
+    val uri: String,
+    /** The display name of the picked folder. */
+    val name: String,
+)
 
 /** A note: the workspace, the folder in it and the file name. */
 @Immutable
@@ -146,12 +155,12 @@ enum class NotebooksBusy { Apply, Inline, Trash, Remove, RemoveAsk }
 @Immutable
 sealed interface NotebooksDialog {
     /** Creating a workspace. [folder] is the picked folder, taking effect with Apply. */
-    data class New(val folder: String? = null, val chooseError: String = "") : NotebooksDialog
+    data class New(val folder: NotebooksFolderPick? = null, val chooseError: String = "") : NotebooksDialog
 
     /** Editing a workspace. [folder] is the folder picked now, null when none. */
     data class Edit(
         val workspace: NotebooksWorkspace,
-        val folder: String? = null,
+        val folder: NotebooksFolderPick? = null,
         /** For a private workspace: whether it is empty and may switch to a folder. */
         val empty: Boolean = true,
         val emptyCount: Int = 0,
@@ -160,8 +169,11 @@ sealed interface NotebooksDialog {
         val chooseError: String = "",
     ) : NotebooksDialog
 
-    /** Removing a workspace: what it would remove, and whether its notes go with it. */
-    data class Remove(val kind: NotebooksKind, val text: String) : NotebooksDialog
+    /**
+     * Removing a workspace: exactly the one the dialog was opened for ([workspaceId] and
+     * [name]), what it would remove, and whether its notes go with it.
+     */
+    data class Remove(val kind: NotebooksKind, val text: String, val workspaceId: String, val name: String) : NotebooksDialog
 }
 
 /** The small inline field over the list: a rename or a new folder name. */

@@ -76,7 +76,7 @@ fun NotebookDialogLayer(
         is NotebooksDialog.New -> WorkspaceDialog(
             mode = NotebookDialogMode.New,
             directory = DirectoryState(
-                folder = dialog.folder,
+                folder = dialog.folder?.name,
                 canPick = state.canChooseFolder,
                 canSwitch = true,
                 why = directoryReason(NotebooksKind.Private, true, 0, dialog.chooseError),
@@ -91,7 +91,7 @@ fun NotebookDialogLayer(
         )
         is NotebooksDialog.Edit -> {
             val ws = dialog.workspace
-            val folder = dialog.folder ?: if (ws.kind == NotebooksKind.Folder) dialog.folderLabel else null
+            val folder = dialog.folder?.name ?: if (ws.kind == NotebooksKind.Folder) dialog.folderLabel else null
             WorkspaceDialog(
                 mode = NotebookDialogMode.Edit,
                 workspace = ws,
@@ -112,7 +112,7 @@ fun NotebookDialogLayer(
         }
         is NotebooksDialog.Remove -> RemoveWorkspaceDialog(
             text = dialog.text,
-            name = state.workspaces.firstOrNull { it.id == state.workspaceId }?.name ?: state.workspaces.firstOrNull()?.name ?: "Workspace",
+            name = dialog.name.ifEmpty { "Workspace" },
             busy = state.busy == NotebooksBusy.Remove,
             onConfirm = actions::removeWorkspace,
             onCancel = actions::dismissDialog,

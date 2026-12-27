@@ -34,7 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -609,7 +609,7 @@ private fun FileList(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp)
-                .onGloballyPositioned { coords -> onListBounds(coords.boundsInRoot()) }
+                .onGloballyPositioned { coords -> onListBounds(coords.boundsInWindow()) }
                 .then(if (listDroptarget) Modifier.background(colors.accentSoft) else Modifier)
                 .testTag("file-list"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
@@ -644,6 +644,7 @@ private fun FileList(
                     onDragStart = { onDragStart(entry) },
                     onDragMove = onDragMove,
                     onDragEnd = onDragEnd,
+                    onDragCancel = onDragCancel,
                 )
             }
             for (entry in folders) item(key = "row-${entry.name}") { EntryItem(entry) }
@@ -683,6 +684,7 @@ private fun EntryRowHolder(
     onDragStart: () -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit = {},
 ) {
     FileRow(
         entry = entry,
@@ -694,11 +696,12 @@ private fun EntryRowHolder(
         onDragStart = onDragStart,
         onDragMove = onDragMove,
         onDragEnd = onDragEnd,
+        onDragCancel = onDragCancel,
         modifier = Modifier
             .then(if (dragging) Modifier.alpha(0.4f) else Modifier)
             .then(
                 Modifier.onGloballyPositioned { coords ->
-                    anchor.bounds = coords.boundsInRoot()
+                    anchor.bounds = coords.boundsInWindow()
                     anchor.placed = true
                 },
             ),

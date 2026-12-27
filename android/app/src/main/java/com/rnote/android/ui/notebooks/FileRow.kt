@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +69,7 @@ fun FileRow(
     onDragStart: (() -> Unit)? = null,
     onDragMove: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null,
+    onDragCancel: (() -> Unit)? = null,
 ) {
     val colors = LocalRnoteColors.current
     val source = remember { MutableInteractionSource() }
@@ -78,6 +82,12 @@ fun FileRow(
         else -> Color.Transparent
     }
     val haptic = LocalHapticFeedback.current
+    // A long press opens the menu on release; the tap that comes with that release must not
+    // open the entry as well (the web app's swallowClick).
+    var swallowClick by remember { mutableStateOf(false) }
+    // Where this row sits in the window, so drag positions (local to the row) can be compared
+    // with the window-coordinate bounds of the list and the folder rows.
+    var windowOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -89,8 +99,10 @@ fun FileRow(
                 if (onDragStart != null) {
                     Modifier.pointerInput(entry.name) {
                         longPressToDrag(
+                            toWindow = { it + windowOrigin },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                swallowClick = true
                                 onLongPress?.invoke()
                             },
                             onDragStart = {
@@ -99,10 +111,16 @@ fun FileRow(
                             },
                             onMove = { onDragMove?.invoke(it) },
                             onEnd = { onDragEnd?.invoke() },
+                            onDragCancel = { onDragCancel?.invoke() },
                         )
                     }
                 } else {
                     Modifier
+                },
+            )
+            .then(
+                Modifier.onGloballyPositioned { coords ->
+                    windowOrigin = coords.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
                 },
             )
             .testTag("entry-row-${entry.name}"),
@@ -113,7 +131,9 @@ fun FileRow(
                 .weight(1f)
                 .heightIn(min = 48.dp)
                 .clip(shape)
-                .then(rnoteClickable(source, enabled = true, role = Role.Button, onClick = onActivate))
+                .then(rnoteClickable(source, enabled = true, role = Role.Button, onClick = {
+                    if (swallowClick) swallowClick = false else onActivate()
+                }))
                 .semantics { stateDescription = if (open) "Open" else "" }
                 .testTag("entry-${entry.name}"),
             contentAlignment = Alignment.CenterStart,
@@ -195,55 +215,80 @@ fun MiddleTruncatedName(
 /**
  * Long press then drag, for the list rows. The press is the platform's long press time
  * (`viewConfiguration.longPressTimeoutMillis`; the web app holds 520 ms). A finger that moves
- * before the press is a scroll of the list and is not consumed. After the press, a finger
- * that moves past the touch slop picks the row up ([onDragStart]), every move goes to
- * [onMove] in this view's coordinates, and the release drops it ([onEnd]). A press that is
- * released without moving opens the row menu ([onLongPress]) and does not open the row, as
- * the web app's long press does.
+ * before the press is a scroll of the list and is not consumed.
+ *
+ * After the long press the finger either lifts or moves:
+ * - it lifts without moving: the row menu opens ([onLongPress]); the release is consumed so
+ *   the row's own click does not open the note as well;
+ * - it moves past the touch slop: the row is picked up ([onDragStart]), every move goes to
+ *   [onMove] in window coordinates and the release drops it ([onEnd]);
+ * - the gesture is cancelled (the touch was taken away, the system cancelled it): nothing
+ *   is dropped; [onDragCancel] runs instead of [onEnd], so a cancelled drag never moves a file.
  */
 suspend fun PointerInputScope.longPressToDrag(
     onLongPress: () -> Unit,
     onDragStart: () -> Unit,
     onMove: (androidx.compose.ui.geometry.Offset) -> Unit,
     onEnd: () -> Unit,
+    onDragCancel: () -> Unit = {},
+    /** Converts a position inside this view to window coordinates; identity when it is the same. */
+    toWindow: (androidx.compose.ui.geometry.Offset) -> androidx.compose.ui.geometry.Offset = { it },
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val longPress = awaitLongPressOrCancellation(down.id)
-        if (longPress == null) return@awaitEachGesture
-        if (longPress == down) {
-            // Released before the press was long enough.
-            onLongPress()
-            return@awaitEachGesture
-        }
+        // Null when the finger lifted or moved past the slop before the press was long enough:
+        // a tap (the row opens) or the start of a scroll of the list.
+        val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
         val slop = viewConfiguration.touchSlop
+        // Until the finger lifts (the row menu) or moves past the slop (a pick-up).
         var picked = false
-        var last = longPress.position
-        // Until the finger moves past the slop (a pick-up) or lifts (the row menu).
+        var pickedAt = longPress.position
+        var cancelled = false
         while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == longPress.id } ?: break
-            if (!change.pressed) break
-            if ((change.position - longPress.position).getDistance() > slop) {
-                picked = true
+            // The Initial pass lets the parent (this row) consume the release before the row's
+            // own clickable sees it, so a long press never also opens the note.
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == longPress.id }
+            if (change == null) { cancelled = true; break }
+            if (!change.pressed) {
+                // Consume the release: the row's clickable must not treat the long press as a tap.
                 change.consume()
-                last = change.position
-                onDragStart()
                 break
             }
+            if ((change.position - longPress.position).getDistance() > slop) {
+                picked = true
+                pickedAt = change.position
+                change.consume()
+                break
+            }
+        }
+        if (cancelled) {
+            // The point vanished without an up: the system took the touch away.
+            onDragCancel()
+            return@awaitEachGesture
         }
         if (!picked) {
             onLongPress()
             return@awaitEachGesture
         }
-        try {
-            drag(longPress.id) { change ->
+        onDragStart()
+        onMove(toWindow(pickedAt))
+        // Read the events here (not with drag(), which cannot tell a cancelled pointer from a
+        // released one): a real release ends the drag, a cancelled pointer cancels it.
+        var ended = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == longPress.id }
+            if (change == null) break
+            if (change.changedToUp()) {
                 change.consume()
-                last = change.position
-                onMove(last)
+                ended = true
+                break
             }
-        } finally {
-            onEnd()
+            if (!change.pressed) break
+            change.consume()
+            onMove(toWindow(change.position))
         }
+        if (ended) onEnd() else onDragCancel()
     }
 }

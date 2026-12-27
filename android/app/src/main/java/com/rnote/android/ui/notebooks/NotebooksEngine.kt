@@ -3,6 +3,7 @@ package com.rnote.android.ui.notebooks
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -116,7 +117,8 @@ class NotebooksEngine(
         try {
             val trash = callbacks.listTrash(id)
             state = state.copy(trash = trash)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
         }
     }
 
@@ -135,11 +137,13 @@ class NotebooksEngine(
             loadFolder()
             val storage = try {
                 callbacks.storageInfo()
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 null
             }
             state = state.copy(storage = storage)
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             state = state.copy(loadError = errorMessage(e))
         }
     }
@@ -164,6 +168,7 @@ class NotebooksEngine(
             if (request != folderRequest) return
             setEntries(key, all.filter(::isListed))
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             if (request != folderRequest) return
             if (e.isFolderNotFound()) {
                 // The folder vanished (renamed elsewhere or on disk): show the root.
@@ -242,6 +247,7 @@ class NotebooksEngine(
                 callbacks.openNote(made)
                 loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -261,6 +267,7 @@ class NotebooksEngine(
                 callbacks.reorderWorkspace(id, to)
                 state = state.copy(workspaces = callbacks.listWorkspaces())
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -287,17 +294,16 @@ class NotebooksEngine(
         }
     }
 
-    /** How many entries and trash items a private workspace holds: it may switch to a folder only at 0. */
+    /**
+     * How many entries and trash items a private workspace holds: it may switch to a folder
+     * only at 0. A failure to count is not 0: it is [ContentCountUnknown], which counts as
+     * "not empty", because a change of folder must never be allowed on an unknown count.
+     */
     private suspend fun countContent(id: String): Int = try {
-        val root = callbacks.listFolder(id, emptyList())
-        val trash = try {
-            callbacks.listTrash(id)
-        } catch (_: Throwable) {
-            emptyList()
-        }
-        root.size + trash.size
-    } catch (_: Throwable) {
-        0
+        callbacks.countWorkspaceContent(id)
+    } catch (e: Throwable) {
+        if (e is CancellationException) throw e
+        ContentCountUnknown
     }
 
     private suspend fun checkEmpty(w: NotebooksWorkspace): Pair<Boolean, Int> {
@@ -313,23 +319,24 @@ class NotebooksEngine(
             state = state.copy(busy = NotebooksBusy.RemoveAsk)
             val preview = try {
                 callbacks.deletionPreview(w.id)
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                if (e is CancellationException) throw e
                 null
             } finally {
                 state = state.copy(busy = null)
             }
             val text = preview?.let { removalText(w, it) } ?: removalTextWithoutPreview(w)
-            state = state.copy(dialog = NotebooksDialog.Remove(w.kind, text))
+            state = state.copy(dialog = NotebooksDialog.Remove(w.kind, text, w.id, w.name))
         }
     }
 
     private fun removeWorkspace() {
-        val w = current ?: return
         val d = state.dialog as? NotebooksDialog.Remove ?: return
         scope.launch {
             state = state.copy(busy = NotebooksBusy.Remove)
             try {
-                callbacks.removeWorkspace(w.id, deleteNotes = d.kind == NotebooksKind.Private)
+                callbacks.removeWorkspace(d.workspaceId, deleteNotes = d.kind == NotebooksKind.Private)
                 val list = callbacks.listWorkspaces()
                 state = state.copy(workspaces = list, dialog = null)
                 val first = list.firstOrNull()
@@ -340,6 +347,8 @@ class NotebooksEngine(
                     state = state.copy(workspaceId = null, segments = emptyList(), entries = emptyList(), listReady = true)
                 }
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e), dialog = null)
             } finally {
                 state = state.copy(busy = null)
@@ -353,6 +362,7 @@ class NotebooksEngine(
             val pick = try {
                 callbacks.chooseFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 // A picker closed by the user is not an error.
                 if (!e.isCancelled()) state = state.copy(loadError = errorMessage(e))
                 return@launch
@@ -376,6 +386,7 @@ class NotebooksEngine(
                 state = state.copy(workspaces = callbacks.listWorkspaces())
                 selectWorkspace(made.id)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -390,6 +401,7 @@ class NotebooksEngine(
                 state = state.copy(workspaces = list)
                 if (list.firstOrNull { it.id == w.id }?.permission == NotebooksPermission.Granted) loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -401,11 +413,13 @@ class NotebooksEngine(
                 callbacks.persistNotes()
                 val storage = try {
                     callbacks.storageInfo()
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
                     null
                 }
                 state = state.copy(storage = storage)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -419,18 +433,19 @@ class NotebooksEngine(
         scope.launch {
             try {
                 val pick = callbacks.chooseFolder() ?: return@launch
-                setDialogFolder(pick.name)
+                setDialogFolder(pick)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 if (e.isCancelled()) return@launch
                 setDialogChooseError(errorMessage(e))
             }
         }
     }
 
-    private fun setDialogFolder(name: String) {
+    private fun setDialogFolder(pick: NotebooksFolderPick) {
         state = when (val d = state.dialog) {
-            is NotebooksDialog.New -> state.copy(dialog = d.copy(folder = name, chooseError = ""))
-            is NotebooksDialog.Edit -> state.copy(dialog = d.copy(folder = name, chooseError = ""))
+            is NotebooksDialog.New -> state.copy(dialog = d.copy(folder = pick, chooseError = ""))
+            is NotebooksDialog.Edit -> state.copy(dialog = d.copy(folder = pick, chooseError = ""))
             else -> state
         }
     }
@@ -468,6 +483,7 @@ class NotebooksEngine(
                 val problem = applyNotebook(fields, d)
                 state = state.copy(applyError = problem)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(applyError = errorMessage(e))
             } finally {
                 state = state.copy(busy = null)
@@ -477,8 +493,8 @@ class NotebooksEngine(
 
     private suspend fun applyNotebook(fields: NotebooksFields, d: NotebooksDialog): String? {
         val pick = when (d) {
-            is NotebooksDialog.New -> d.folder?.let { NotebooksFolderPick(it) }
-            is NotebooksDialog.Edit -> d.folder?.let { NotebooksFolderPick(it) }
+            is NotebooksDialog.New -> d.folder
+            is NotebooksDialog.Edit -> d.folder
             else -> null
         }
         if (pick != null) {
@@ -562,6 +578,7 @@ class NotebooksEngine(
                     state = state.copy(inline = null)
                     loadFolder()
                 } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
                     setInlineError(errorMessage(e))
                 } finally {
                     state = state.copy(busy = null)
@@ -584,6 +601,7 @@ class NotebooksEngine(
                 callbacks.followMove(NotebooksNoteRef(id, segments, name), made)
                 loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 setInlineError(errorMessage(e))
             } finally {
                 state = state.copy(busy = null)
@@ -604,6 +622,7 @@ class NotebooksEngine(
                 callbacks.duplicateEntry(id, segments, entry.name)
                 loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -618,6 +637,7 @@ class NotebooksEngine(
                 callbacks.forgetEntry(NotebooksNoteRef(id, segments, entry.name))
                 loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -637,6 +657,7 @@ class NotebooksEngine(
                 callbacks.followMove(ref, moved)
                 loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -675,6 +696,7 @@ class NotebooksEngine(
             val hits = callbacks.search(q, state.workspaceId)
             if (request == searchRequest) state = state.copy(hits = hits)
         } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             if (request == searchRequest) state = state.copy(hits = emptyList(), loadError = errorMessage(e))
         } finally {
             if (request == searchRequest) state = state.copy(searching = false)
@@ -684,14 +706,16 @@ class NotebooksEngine(
     // ---- Trash -------------------------------------------------------------------------
 
     private fun openTrash() {
-        if (state.workspaceId == null) return
+        val id = state.workspaceId ?: return
         searchTimer?.cancel()
         searchRequest += 1
         state = state.copy(trashOpen = true, searchOpen = false, query = "", hits = emptyList(), searching = false, trashBusy = true)
         scope.launch {
             try {
-                state = state.copy(trash = callbacks.listTrash(state.workspaceId!!))
+                val trash = callbacks.listTrash(id)
+                state = state.copy(trash = trash)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             } finally {
                 state = state.copy(trashBusy = false)
@@ -703,8 +727,7 @@ class NotebooksEngine(
         state = state.copy(trashOpen = false)
     }
 
-    private suspend fun refreshTrash() {
-        val id = state.workspaceId ?: return
+    private suspend fun refreshTrash(id: String) {
         state = state.copy(trash = callbacks.listTrash(id))
     }
 
@@ -713,9 +736,10 @@ class NotebooksEngine(
         scope.launch {
             try {
                 callbacks.restoreTrash(id, item.name)
-                refreshTrash()
+                refreshTrash(id)
                 loadFolder()
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -726,8 +750,9 @@ class NotebooksEngine(
         scope.launch {
             try {
                 callbacks.deleteTrash(id, item.name)
-                refreshTrash()
+                refreshTrash(id)
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             }
         }
@@ -741,6 +766,7 @@ class NotebooksEngine(
                 callbacks.emptyTrash(id)
                 state = state.copy(trash = emptyList())
             } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e))
             } finally {
                 state = state.copy(busy = null)

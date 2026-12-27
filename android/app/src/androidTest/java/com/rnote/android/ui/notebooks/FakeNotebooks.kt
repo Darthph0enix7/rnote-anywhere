@@ -27,8 +27,12 @@ class FakeNotebooks(
     var folderNameOf: (String) -> String? = { null }
     var hasOpenNotes: (String) -> Boolean = { false }
     var choosePicker: (() -> NotebooksFolderPick?)? = null
+    /** The tree Uri of each folder workspace, by workspace id. */
+    val folderUris = mutableMapOf<String, String>()
     var preview: NotebooksDeletionPreview? = NotebooksDeletionPreview(notes = 2, others = 1, folders = 1)
     var permanent = false
+    /** True: countWorkspaceContent throws, as when the listing fails. */
+    var countFails = false
     var listWorkspacesGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     private fun maybeFail() {
@@ -187,10 +191,11 @@ class FakeNotebooks(
     }
 
     override suspend fun addFolderWorkspace(pick: NotebooksFolderPick, fields: NotebooksFields): NotebooksWorkspace {
-        log += "addFolderWorkspace ${pick.name} ${fields.name}"
+        log += "addFolderWorkspace ${pick.uri} ${pick.name} ${fields.name}"
         maybeFail()
         val ws = NotebooksWorkspace("w${workspaces.size + 1}", fields.name, fields.color, fields.icon, NotebooksKind.Folder, NotebooksPermission.Granted)
         workspaces += ws
+        folderUris[ws.id] = pick.uri
         return ws
     }
 
@@ -202,19 +207,22 @@ class FakeNotebooks(
     }
 
     override suspend fun setWorkspaceFolder(id: String, pick: NotebooksFolderPick) {
-        log += "setWorkspaceFolder $id ${pick.name}"
+        log += "setWorkspaceFolder $id ${pick.uri} ${pick.name}"
         maybeFail()
         val at = workspaces.indexOfFirst { it.id == id }
         if (at >= 0) workspaces[at] = workspaces[at].copy(kind = NotebooksKind.Folder, permission = NotebooksPermission.Granted)
+        folderUris[id] = pick.uri
     }
 
-    override suspend fun countWorkspaceContent(id: String): Int =
-        (folders[key(id, emptyList())]?.size ?: 0) + (trash[id]?.size ?: 0)
+    override suspend fun countWorkspaceContent(id: String): Int {
+        if (countFails) throw NotebooksError("The workspace could not be read.")
+        return (folders[key(id, emptyList())]?.size ?: 0) + (trash[id]?.size ?: 0)
+    }
 
     override fun folderNameOf(id: String): String? = folderNameOf.invoke(id)
 
     override suspend fun workspaceForFolder(pick: NotebooksFolderPick): NotebooksWorkspace? =
-        workspaces.firstOrNull { it.kind == NotebooksKind.Folder && folderNameOf(it.id) == pick.name }
+        workspaces.firstOrNull { it.kind == NotebooksKind.Folder && folderUris[it.id] == pick.uri }
 
     override suspend fun chooseFolder(): NotebooksFolderPick? = choosePicker?.invoke()
 

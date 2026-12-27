@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -281,6 +282,9 @@ class NotebooksTest {
         waitFor("workspace-icon-popover")
         val icons = rule.onAllNodes(hasTestTagPrefix("workspace-icon-")).fetchSemanticsNodes()
         assertEquals(51, icons.size)
+        // The grid is 240 dp tall and scrolls: the star is below the first rows.
+        rule.onNodeWithTag("workspace-icon-grid").performScrollToNode(androidx.compose.ui.test.hasTestTag("workspace-icon-star"))
+        rule.waitForIdle()
         rule.onNodeWithTag("workspace-icon-star").performClick()
         rule.onNodeWithTag("workspace-apply").performClick()
         rule.waitForIdle()
@@ -299,8 +303,65 @@ class NotebooksTest {
         waitFor("file-list")
         rule.onNodeWithTag("workspace-remove").performClick()
         waitFor("remove-workspace-dialog")
-        rule.onNodeWithText("This removes \"My Notes\" and its 2 notes, 1 folders and 1 other files. This cannot be undone.")
+        rule.onNodeWithText("This removes \"My Notes\" and its 2 notes, 1 folder and 1 other file. This cannot be undone.")
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun removeDialogKeepsTheWorkspaceItWasOpenedFor() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder"),
+                FakeNotebooks.ws("w2", "College", "#e01b24", "book"),
+            ),
+        )
+        val engine = show(fake)
+        waitFor("file-list")
+        rule.runOnIdle {
+            engine.actions.askRemoveWorkspace()
+        }
+        rule.waitUntil(3000) { engine.state.dialog is NotebooksDialog.Remove }
+        val dialog = engine.state.dialog as NotebooksDialog.Remove
+        assertEquals("w1", dialog.workspaceId)
+        assertEquals("My Notes", dialog.name)
+        // The selection changes while the dialog is open: the dialog still names its own workspace.
+        rule.runOnIdle { engine.actions.selectWorkspace("w2") }
+        rule.waitForIdle()
+        rule.onNodeWithTag("remove-workspace-dialog").assertIsDisplayed()
+        rule.onNodeWithText("Remove My Notes").assertIsDisplayed()
+        rule.onNodeWithText("This removes \"My Notes\" and its 2 notes, 1 folder and 1 other file. This cannot be undone.", substring = true)
+            .assertIsDisplayed()
+        rule.runOnIdle { engine.actions.removeWorkspace() }
+        rule.waitUntil(3000) { fake.workspaces.size == 1 }
+        // Exactly w1 was removed, not the newly selected w2.
+        assertEquals(listOf("w2"), fake.workspaces.map { it.id })
+        assertTrue(fake.log.any { it == "removeWorkspace w1 true" })
+    }
+
+    @Test
+    fun foldersWithTheSameNameAreToldApartByTheirAddress() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "School", "#3584e4", "folder", NotebooksKind.Folder, NotebooksPermission.Granted),
+            ),
+        )
+        fake.folders["w1/"] = mutableListOf(FakeNotebooks.note("note.rnote"))
+        fake.folderUris["w1"] = "content://tree/a%3Aone/School"
+        fake.folderNameOf = { id -> if (id == "w1") "School" else null }
+        show(fake)
+        waitFor("file-list")
+        rule.onNodeWithTag("workspace-edit").performClick()
+        waitFor("workspace-dialog")
+        // A folder with the same name but another address is not this workspace.
+        val sameName = NotebooksFolderPick(uri = "content://tree/a%3Atwo/School", name = "School")
+        rule.runOnIdle { fake.choosePicker = { sameName } }
+        rule.onNodeWithTag("workspace-directory-button").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("workspace-apply").performClick()
+        rule.waitForIdle()
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("workspace-dialog").fetchSemanticsNodes().isEmpty() }
+        // It was accepted as a real folder change, not refused as "already is the workspace".
+        assertTrue(fake.log.any { it.startsWith("setWorkspaceFolder w1 content://tree/a%3Atwo/School") })
     }
 
     @Test
@@ -362,6 +423,98 @@ class NotebooksTest {
         }
         rule.waitForIdle()
         rule.waitUntil(3000) { fake.workspaces.first().id == "w3" }
+    }
+
+    @Test
+    fun dragNoteIntoFolderMovesIt() {
+        val fake = basicFake()
+        show(fake)
+        waitFor("file-list")
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        val folderBounds = rule.onNodeWithTag("entry-row-Ideas").fetchSemanticsNode().boundsInWindow
+        val noteBounds = rule.onNodeWithTag("entry-row-note.rnote").fetchSemanticsNode().boundsInWindow
+        val dx = folderBounds.center.x - noteBounds.center.x
+        val dy = folderBounds.center.y - noteBounds.center.y
+        rule.onNodeWithTag("entry-row-note.rnote").performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            // Move past the slop, then onto the folder row.
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -12f))
+            advanceEventTime(50)
+            moveBy(androidx.compose.ui.geometry.Offset(dx, dy + 12f))
+            advanceEventTime(50)
+            up()
+        }
+        rule.waitForIdle()
+        rule.waitUntil(3000) { fake.folders["w1/Ideas"]?.any { it.name == "note.rnote" } == true }
+        assertTrue(fake.folders["w1/"]!!.none { it.name == "note.rnote" })
+    }
+
+    @Test
+    fun longPressAndMoveStartsADragNotAMenu() {
+        val fake = basicFake()
+        show(fake)
+        waitFor("file-list")
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("entry-row-note.rnote").performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -20f))
+            advanceEventTime(50)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -20f))
+            advanceEventTime(50)
+            up()
+        }
+        rule.waitForIdle()
+        // The menu did not open and the note was not opened.
+        assertTrue(rule.onAllNodesWithTag("notebook-row-menu").fetchSemanticsNodes().isEmpty())
+        assertTrue(fake.opened.isEmpty())
+    }
+
+    @Test
+    fun cancelledDragDoesNotMove() {
+        val fake = basicFake()
+        show(fake)
+        waitFor("file-list")
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        val folderBounds = rule.onNodeWithTag("entry-row-Ideas").fetchSemanticsNode().boundsInWindow
+        val noteBounds = rule.onNodeWithTag("entry-row-note.rnote").fetchSemanticsNode().boundsInWindow
+        val dx = folderBounds.center.x - noteBounds.center.x
+        val dy = folderBounds.center.y - noteBounds.center.y
+        rule.onNodeWithTag("entry-row-note.rnote").performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -12f))
+            advanceEventTime(50)
+            moveBy(androidx.compose.ui.geometry.Offset(dx, dy + 12f))
+            advanceEventTime(50)
+            cancel()
+        }
+        rule.waitForIdle()
+        // A cancelled drag drops nothing: the note is still in the root and nothing was moved.
+        assertTrue(fake.log.none { it.startsWith("moveEntry") })
+        assertTrue(fake.folders["w1/"]!!.any { it.name == "note.rnote" })
+    }
+
+    @Test
+    fun unknownContentCountIsNotTreatedAsEmpty() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder"),
+                FakeNotebooks.ws("w2", "College", "#e01b24", "book"),
+            ),
+        )
+        val engine = show(fake)
+        waitFor("file-list")
+        // Counting the content fails: the private workspace must not count as empty.
+        fake.countFails = true
+        rule.runOnIdle { engine.actions.startEditWorkspace() }
+        rule.waitUntil(3000) { engine.state.dialog is NotebooksDialog.Edit }
+        val d = engine.state.dialog as NotebooksDialog.Edit
+        assertFalse(d.empty)
+        assertEquals(ContentCountUnknown, d.emptyCount)
+        rule.onNodeWithTag("workspace-dialog").assertIsDisplayed()
+        rule.onNodeWithText("A workspace can only be moved to a folder while it is empty.").assertIsDisplayed()
     }
 
     @Test
