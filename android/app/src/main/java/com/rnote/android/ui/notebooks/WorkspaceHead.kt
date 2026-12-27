@@ -16,7 +16,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rnote.android.ui.components.RnoteAnchor
 import com.rnote.android.ui.components.RnoteIconButton
+import com.rnote.android.ui.components.rnoteAnchor
 import com.rnote.android.ui.theme.LocalRnoteColors
 
 /**
@@ -32,6 +34,8 @@ fun WorkspaceHead(
     onUp: () -> Unit,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Points the folder menu at the menu button itself (the web's centre of the button). */
+    menuAnchor: RnoteAnchor? = null,
 ) {
     val colors = LocalRnoteColors.current
     val path = folderPath(segments)
@@ -85,6 +89,7 @@ fun WorkspaceHead(
                 iconSize = 16.dp,
                 visualSize = 32.dp,
                 testTag = "folder-menu-toggle",
+                modifier = if (menuAnchor != null) Modifier.rnoteAnchor(menuAnchor) else Modifier,
             )
         }
     }

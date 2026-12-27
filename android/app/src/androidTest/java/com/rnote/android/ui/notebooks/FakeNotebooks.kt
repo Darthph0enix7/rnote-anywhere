@@ -33,6 +33,10 @@ class FakeNotebooks(
     /** True: countWorkspaceContent throws, as when the listing fails. */
     var countFails = false
     var listWorkspacesGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** Each listing of the trash takes the next gate of [trashGates] and waits for it. */
+    val trashGates = ArrayDeque<kotlinx.coroutines.CompletableDeferred<Unit>>()
+    /** Creating or updating a workspace waits for this gate to complete. */
+    var workspaceGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     private fun maybeFail() {
         failure?.let { val e = it; if (e.code != null) failure = null; throw e }
@@ -56,6 +60,8 @@ class FakeNotebooks(
 
     override suspend fun listTrash(workspace: String): List<NotebooksTrashItem> {
         log += "listTrash $workspace"
+        val gate = if (trashGates.isEmpty()) null else trashGates.removeFirst()
+        gate?.await()
         maybeFail()
         return trash[workspace]?.toList() ?: emptyList()
     }
@@ -183,6 +189,7 @@ class FakeNotebooks(
 
     override suspend fun createPrivateWorkspace(fields: NotebooksFields): NotebooksWorkspace {
         log += "createPrivateWorkspace ${fields.name}"
+        workspaceGate?.let { it.await() }
         maybeFail()
         val ws = NotebooksWorkspace("w${workspaces.size + 1}", fields.name, fields.color, fields.icon, NotebooksKind.Private, NotebooksPermission.Private)
         workspaces += ws
@@ -200,6 +207,7 @@ class FakeNotebooks(
 
     override suspend fun updateWorkspace(id: String, fields: NotebooksFields) {
         log += "updateWorkspace $id ${fields.name}"
+        workspaceGate?.let { it.await() }
         maybeFail()
         val at = workspaces.indexOfFirst { it.id == id }
         if (at >= 0) workspaces[at] = workspaces[at].copy(name = fields.name.ifEmpty { workspaces[at].name }, color = fields.color, icon = fields.icon)

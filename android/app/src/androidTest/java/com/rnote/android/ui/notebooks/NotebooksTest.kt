@@ -783,6 +783,213 @@ class NotebooksTest {
     }
 
     @Test
+    fun lateTrashAnswerOfAnotherWorkspaceIsDropped() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder"),
+                FakeNotebooks.ws("w2", "College", "#e01b24", "book"),
+            ),
+        )
+        fake.trash["w1"] = mutableListOf(NotebooksTrashItem("a.rnote", NotebooksEntryKind.Note, 10))
+        fake.trash["w2"] = mutableListOf(NotebooksTrashItem("b.rnote", NotebooksEntryKind.Note, 20))
+        val engine = show(fake)
+        waitFor("file-list")
+        // Open the trash of w1, but its listing is held.
+        val w1Gate = CompletableDeferred<Unit>()
+        fake.trashGates.addLast(w1Gate)
+        rule.runOnIdle { engine.actions.openTrash() }
+        rule.waitUntil(3000) { engine.state.trashOpen }
+        // Switch to w2 and open its trash: its listing is not held; w2's items show.
+        rule.runOnIdle { engine.actions.selectWorkspace("w2") }
+        rule.waitForIdle()
+        rule.runOnIdle { engine.actions.openTrash() }
+        rule.waitUntil(3000) { engine.state.trashOpen && engine.state.trash.any { it.name == "b.rnote" } }
+        assertEquals(listOf("b.rnote"), engine.state.trash.map { it.name })
+        // The late answer of w1 arrives now: it must not replace w2's trash.
+        w1Gate.complete(Unit)
+        rule.waitForIdle()
+        Thread.sleep(200)
+        rule.waitForIdle()
+        assertEquals(listOf("b.rnote"), engine.state.trash.map { it.name })
+    }
+
+    @Test
+    fun openingAnotherTrashEmptiesTheOldListAtOnce() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder"),
+                FakeNotebooks.ws("w2", "College", "#e01b24", "book"),
+            ),
+        )
+        fake.trash["w1"] = mutableListOf(NotebooksTrashItem("a.rnote", NotebooksEntryKind.Note, 10))
+        fake.trash["w2"] = mutableListOf(NotebooksTrashItem("b.rnote", NotebooksEntryKind.Note, 20))
+        val engine = show(fake)
+        waitFor("file-list")
+        rule.runOnIdle { engine.actions.openTrash() }
+        rule.waitUntil(3000) { engine.state.trash.any { it.name == "a.rnote" } }
+        rule.runOnIdle { engine.actions.closeTrash() }
+        rule.runOnIdle { engine.actions.selectWorkspace("w2") }
+        rule.waitForIdle()
+        val w2Gate = CompletableDeferred<Unit>()
+        fake.trashGates.addLast(w2Gate)
+        rule.runOnIdle { engine.actions.openTrash() }
+        rule.waitUntil(3000) { engine.state.trashOpen }
+        // While w2's trash is still loading, w1's items must not be shown (a "delete for good"
+        // would take the name from them).
+        assertTrue(engine.state.trash.isEmpty())
+        w2Gate.complete(Unit)
+        rule.waitUntil(3000) { engine.state.trash.any { it.name == "b.rnote" } }
+    }
+
+    @Test
+    fun inlineNameActsInTheWorkspaceAndFolderItWasOpenedIn() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder"),
+                FakeNotebooks.ws("w2", "College", "#e01b24", "book"),
+            ),
+        )
+        fake.folders["w1/"] = mutableListOf(FakeNotebooks.note("note.rnote"))
+        fake.folders["w2/"] = mutableListOf(FakeNotebooks.note("other.rnote"))
+        val engine = show(fake)
+        waitFor("file-list")
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        // Open the rename field of w1's note from its row menu.
+        rule.onNodeWithTag("entry-menu-note.rnote").performClick()
+        waitFor("notebook-row-menu")
+        rule.onNodeWithTag("entry-rename-note.rnote").performClick()
+        waitFor("inline-name")
+        rule.onNodeWithTag("rename-input").performTextInput("renamed")
+        // The page moves to another workspace while the field is still open.
+        rule.runOnIdle { engine.actions.selectWorkspace("w2") }
+        rule.waitUntil(3000) { engine.state.workspaceId == "w2" }
+        rule.runOnIdle { engine.actions.confirmInline() }
+        rule.waitUntil(3000) { fake.folders["w1/"]!!.any { it.name == "renamed.rnote" } }
+        // The rename happened in w1, where the field was opened, not in w2.
+        assertTrue(fake.folders["w1/"]!!.any { it.name == "renamed.rnote" })
+        assertTrue(fake.folders["w2/"]!!.any { it.name == "other.rnote" })
+    }
+
+    @Test
+    fun secondTapOnRemoveRunsItOnce() {
+        val fake = FakeNotebooks(
+            mutableListOf(
+                FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder"),
+                FakeNotebooks.ws("w2", "College", "#e01b24", "book"),
+            ),
+        )
+        val engine = show(fake)
+        waitFor("file-list")
+        rule.runOnIdle { engine.actions.askRemoveWorkspace() }
+        rule.waitUntil(3000) { engine.state.dialog is NotebooksDialog.Remove }
+        // Hold the listing that follows the removal, then tap twice.
+        fake.listWorkspacesGate = CompletableDeferred()
+        rule.runOnIdle { engine.actions.removeWorkspace() }
+        rule.runOnIdle { engine.actions.removeWorkspace() }
+        rule.waitForIdle()
+        fake.listWorkspacesGate!!.complete(Unit)
+        fake.listWorkspacesGate = null
+        rule.waitUntil(3000) { fake.workspaces.size == 1 }
+        assertEquals(1, fake.log.count { it.startsWith("removeWorkspace") })
+    }
+
+    @Test
+    fun secondTapOnApplyCreatesOneWorkspace() {
+        val fake = FakeNotebooks(mutableListOf(FakeNotebooks.ws("w1", "My Notes", "#3584e4", "folder")))
+        val engine = show(fake)
+        waitFor("file-list")
+        rule.runOnIdle { engine.actions.startNewWorkspace() }
+        rule.waitUntil(3000) { engine.state.dialog is NotebooksDialog.New }
+        fake.workspaceGate = CompletableDeferred()
+        val fields = NotebooksFields("Travel", "#3584e4", "book")
+        rule.runOnIdle { engine.actions.applyWorkspace(fields) }
+        rule.runOnIdle { engine.actions.applyWorkspace(fields) }
+        rule.waitForIdle()
+        fake.workspaceGate!!.complete(Unit)
+        fake.workspaceGate = null
+        rule.waitUntil(3000) { fake.workspaces.size == 2 }
+        Thread.sleep(150)
+        rule.waitForIdle()
+        assertEquals(1, fake.log.count { it == "createPrivateWorkspace Travel" })
+    }
+
+    @Test
+    fun secondTapOnRenameCreatesOneFolder() {
+        val fake = basicFake()
+        val engine = show(fake)
+        waitFor("file-list")
+        rule.runOnIdle { engine.actions.startNewFolder() }
+        rule.waitUntil(3000) { engine.state.inline != null }
+        rule.runOnIdle { engine.actions.setInlineValue("Work") }
+        fake.workspaceGate = null
+        // Hold the createFolder with the gate on the listing after it would be too late: instead
+        // hold nothing and tap twice in a row; createFolder is immediate, so the busy guard is
+        // what stops the second call before the first even starts.
+        rule.runOnIdle {
+            engine.actions.confirmInline()
+            engine.actions.confirmInline()
+        }
+        rule.waitForIdle()
+        rule.waitUntil(3000) { fake.folders["w1/"]!!.any { it.name == "Work" } }
+        Thread.sleep(150)
+        rule.waitForIdle()
+        assertEquals(1, fake.log.count { it.startsWith("createFolder w1 Work") })
+    }
+
+    @Test
+    fun searchHitThatIsAFolderClosesSearchAndShowsTheFolder() {
+        val fake = basicFake()
+        fake.folders["w1/Ideas"] = mutableListOf(FakeNotebooks.note("inside.rnote"))
+        show(fake)
+        waitFor("file-list")
+        rule.onNodeWithTag("folder-menu-toggle").performClick()
+        waitFor("workspace-folder-menu")
+        rule.onNodeWithTag("folder-menu-search").performClick()
+        waitFor("workspace-search")
+        rule.onNodeWithTag("workspace-search").performTextInput("Ideas")
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("search-hit").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("search-hit").performClick()
+        rule.waitForIdle()
+        // The search is closed and the folder is shown with its notes.
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("search-hit").fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-inside.rnote").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("folder-path").assertTextContains("./Ideas", substring = true)
+        assertTrue(fake.opened.isEmpty())
+    }
+
+    @Test
+    fun folderMenuPointsAtTheMenuButtonNotTheHeader() {
+        // The folder menu's anchor is the menu button, not the whole header row: the web's
+        // menu centre is the centre of the button.
+        val anchor = com.rnote.android.ui.components.RnoteAnchor()
+        rule.setContent {
+            RnoteTheme(darkTheme = false, reducedMotion = true) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxHeight().width(360.dp)) {
+                        WorkspaceHead(
+                            name = "My Notes",
+                            segments = emptyList(),
+                            canUp = false,
+                            onUp = {},
+                            onMenu = {},
+                            menuAnchor = anchor,
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val button = rule.onNodeWithTag("folder-menu-toggle").fetchSemanticsNode().boundsInWindow
+        val head = rule.onNodeWithTag("workspace-head").fetchSemanticsNode().boundsInWindow
+        assertEquals(button.center.x, anchor.bounds.center.x, 1f)
+        assertEquals(button.center.y, anchor.bounds.center.y, 1f)
+        assertTrue(
+            "anchor=" + anchor.bounds + " head=" + head,
+            kotlin.math.abs(anchor.bounds.center.x - head.center.x) > 40f,
+        )
+    }
+
+    @Test
     fun largeFolderScrollsToTheEnd() {
         val fake = FakeNotebooks()
         fake.folders["w1/"] = (1..1000).map { FakeNotebooks.note("note%04d.rnote".format(it)) }.toMutableList()

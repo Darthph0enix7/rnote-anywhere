@@ -1,8 +1,5 @@
 package com.rnote.android.ui.notebooks
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,21 +14,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -57,7 +59,9 @@ import com.rnote.android.ui.components.rnoteClickable
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteDimens
+import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.RnoteType
+import com.rnote.android.ui.theme.rnoteShadow
 
 /** What the workspace dialog shows to its caller: the colour picker slot and the sheet flag. */
 @Composable
@@ -411,7 +415,11 @@ fun normaliseColor(hex: String): String {
     return "#" + m.groupValues[1]
 }
 
-/** The icon popover: a grid of the 51 desktop icons, 6 columns, 240 px tall and scrollable, and the name of the picked icon below it. */
+/**
+ * The icon popover: a grid of the 51 desktop icons, 6 columns, 240 px tall and scrollable, and
+ * the name of the picked icon below it. Like `.icon-pop` of `NotebookDialog.svelte`: a popover
+ * card with its ring and shadow and a small arrow pointing at the button that opened it.
+ */
 @Composable
 private fun IconPopover(
     anchor: RnoteAnchor,
@@ -421,6 +429,7 @@ private fun IconPopover(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalRnoteColors.current
+    val density = LocalDensity.current
     RnotePopup(
         anchor = anchor,
         windowSize = windowSize,
@@ -430,58 +439,98 @@ private fun IconPopover(
         gap = 8.dp,
         testTag = "workspace-icon-popover",
     ) { metrics ->
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(RnoteDimens.radiusPopover))
-                .background(colors.popoverBg)
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        val arrowPx = with(density) { 7.dp.roundToPx() }
+        val arrowTop = with(density) { 6.dp.roundToPx() }
+        val edgeMin = with(density) { 16.dp.toPx().toInt() }
+        val edgeMax = with(density) { (240.dp - 16.dp).toPx().toInt() }
+        val cardShape = RoundedCornerShape(RnoteDimens.radiusPopover)
+        Box {
+            if (!metrics.opensAbove) {
+                // The arrow along the top edge, pointing up at the button's centre; kept 16 px
+                // in from the card's corners, as the web does.
+                val centre = (metrics.arrowCenterX - metrics.left).coerceIn(edgeMin, edgeMax)
+                Box(
+                    modifier = Modifier
+                        .offsetPx(centre - arrowPx, -arrowTop + 1)
+                        .size(14.dp)
+                        .graphicsLayer { rotationZ = 45f }
+                        .clip(RoundedCornerShape(topStart = 3.dp))
+                        .background(colors.popoverBg),
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
-                    .verticalScroll(rememberScrollState())
-                    .testTag("workspace-icon-grid"),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .rnoteShadow(RnoteDimens.radiusPopover, RnoteShadows.Shadow1, ring = colors.borderSoft)
+                    .clip(cardShape)
+                    .background(colors.popoverBg)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                // The 51 icons in 6 columns, like the desktop's RnIconPicker; the grid scrolls.
-                for (row in NOTEBOOK_ICON_KEYS.chunked(6)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (key in row) {
-                            val on = icon == key
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (on) colors.selected else Color.Transparent)
-                                    .then(if (on) Modifier.border(1.5.dp, colors.accent, RoundedCornerShape(6.dp)) else Modifier)
-                                    .then(rnoteClickable(androidx.compose.foundation.interaction.MutableInteractionSource(), true, Role.Button, onClick = { onPick(key) }))
-                                    .semantics { contentDescription = NOTEBOOK_ICON_NAMES[key] ?: key }
-                                    .testTag("workspace-icon-$key"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                // The icon buttons take the text colour (web: var(--text)), so the
-                                // icons are dark in the light theme and light in the dark one.
-                                RnoteIcon(name = desktopIconName(key), size = 18.dp, tint = colors.text)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp)
+                        .verticalScroll(rememberScrollState())
+                        .testTag("workspace-icon-grid"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // The 51 icons in 6 columns, like the desktop's RnIconPicker; the grid scrolls.
+                    for (row in NOTEBOOK_ICON_KEYS.chunked(6)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (key in row) {
+                                val on = icon == key
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (on) colors.selected else Color.Transparent)
+                                        .then(if (on) Modifier.border(1.5.dp, colors.accent, RoundedCornerShape(6.dp)) else Modifier)
+                                        .then(rnoteClickable(androidx.compose.foundation.interaction.MutableInteractionSource(), true, Role.Button, onClick = { onPick(key) }))
+                                        .semantics { contentDescription = NOTEBOOK_ICON_NAMES[key] ?: key }
+                                        .testTag("workspace-icon-$key"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    // The icon buttons take the text colour (web: var(--text)), so the
+                                    // icons are dark in the light theme and light in the dark one.
+                                    RnoteIcon(name = desktopIconName(key), size = 18.dp, tint = colors.text)
+                                }
                             }
+                            // The last row has fewer than 6 icons: keep the columns aligned.
+                            repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        // The last row has fewer than 6 icons: keep the columns aligned.
-                        repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+                Text(
+                    text = NOTEBOOK_ICON_NAMES[icon] ?: icon,
+                    color = colors.textDim,
+                    style = TextStyle(fontSize = 12.8.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().testTag("workspace-icon-name"),
+                )
             }
-            Text(
-                text = NOTEBOOK_ICON_NAMES[icon] ?: icon,
-                color = colors.textDim,
-                style = TextStyle(fontSize = 12.8.sp),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().testTag("workspace-icon-name"),
-            )
+            if (metrics.opensAbove) {
+                // The arrow along the bottom edge, pointing down at the button.
+                val centre = (metrics.arrowCenterX - metrics.left).coerceIn(edgeMin, edgeMax)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offsetPx(centre - arrowPx, arrowTop - 1)
+                        .size(14.dp)
+                        .graphicsLayer { rotationZ = 45f }
+                        .clip(RoundedCornerShape(bottomEnd = 3.dp))
+                        .background(colors.popoverBg),
+                )
+            }
         }
     }
+}
+
+/** Offsets a child to a pixel position inside its parent; the offset may be negative (the arrow). */
+private fun Modifier.offsetPx(x: Int, y: Int): Modifier = this.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(x, y) }
 }
 
 @Composable

@@ -1,9 +1,8 @@
 package com.rnote.android.ui.notebooks
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -117,7 +116,9 @@ class NotebooksEngine(
         val id = state.workspaceId ?: return
         try {
             val trash = callbacks.listTrash(id)
-            state = state.copy(trash = trash)
+            // A late answer is dropped: show it only if the same workspace is still shown and
+            // the trash is still open.
+            if (state.trashOpen && state.workspaceId == id) state = state.copy(trash = trash)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
         }
@@ -316,7 +317,6 @@ class NotebooksEngine(
                 callbacks.deletionPreview(w.id)
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
-                if (e is CancellationException) throw e
                 null
             } finally {
                 state = state.copy(busy = null)
@@ -328,6 +328,8 @@ class NotebooksEngine(
 
     private fun removeWorkspace() {
         val d = state.dialog as? NotebooksDialog.Remove ?: return
+        // A second tap on the same button while it runs must not start the action again.
+        if (state.busy == NotebooksBusy.Remove) return
         scope.launch {
             state = state.copy(busy = NotebooksBusy.Remove)
             try {
@@ -342,7 +344,6 @@ class NotebooksEngine(
                     state = state.copy(workspaceId = null, segments = emptyList(), entries = emptyList(), listReady = true)
                 }
             } catch (e: Throwable) {
-                if (e is CancellationException) throw e
                 if (e is CancellationException) throw e
                 state = state.copy(loadError = errorMessage(e), dialog = null)
             } finally {
@@ -454,6 +455,8 @@ class NotebooksEngine(
     private fun applyWorkspace(fields: NotebooksFields) {
         val d = state.dialog
         if (d !is NotebooksDialog.New && d !is NotebooksDialog.Edit) return
+        // A second tap on Apply while it runs must not create or update the workspace twice.
+        if (state.busy == NotebooksBusy.Apply) return
         scope.launch {
             state = state.copy(busy = NotebooksBusy.Apply, applyError = null)
             try {
@@ -516,11 +519,19 @@ class NotebooksEngine(
     // ---- Entries: menu actions and the inline fields ----------------------------------
 
     private fun startNewFolder() {
-        state = state.copy(inline = NotebooksInline(entry = null, value = ""))
+        state = state.copy(inline = NotebooksInline(entry = null, value = "", workspaceId = state.workspaceId, segments = state.segments))
     }
 
     private fun startRename(entry: NotebooksEntry) {
-        state = state.copy(inline = NotebooksInline(entry = entry, value = entry.name, error = state.inline?.error ?: ""))
+        state = state.copy(
+            inline = NotebooksInline(
+                entry = entry,
+                value = entry.name,
+                error = state.inline?.error ?: "",
+                workspaceId = state.workspaceId,
+                segments = state.segments,
+            ),
+        )
     }
 
     private fun cancelInline() {
@@ -534,20 +545,24 @@ class NotebooksEngine(
 
     private fun confirmInline() {
         val inline = state.inline ?: return
-        val id = state.workspaceId ?: return
+        // A second tap on the same button must not start the action again.
+        if (state.busy == NotebooksBusy.Inline) return
+        // Confirm in the workspace and folder the field was opened in, not in whatever the
+        // page shows now (the field stays open while the page changes under it).
+        val id = inline.workspaceId ?: return
         val typed = inline.value.trim()
         if (typed.isEmpty()) return
-        val segments = state.segments
+        val segments = inline.segments
         if (!inline.renaming) {
             scope.launch {
                 state = state.copy(busy = NotebooksBusy.Inline)
                 try {
                     callbacks.createFolder(id, segments, typed)
-                    state = state.copy(inline = null)
+                    if (state.inline === inline) state = state.copy(inline = null)
                     loadFolder()
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
-                    setInlineError(errorMessage(e))
+                    if (state.inline === inline) setInlineError(errorMessage(e))
                 } finally {
                     state = state.copy(busy = null)
                 }
@@ -565,12 +580,12 @@ class NotebooksEngine(
             state = state.copy(busy = NotebooksBusy.Inline)
             try {
                 val made = callbacks.renameEntry(id, segments, name, to)
-                state = state.copy(inline = null)
+                if (state.inline === inline) state = state.copy(inline = null)
                 callbacks.followMove(NotebooksNoteRef(id, segments, name), made)
                 loadFolder()
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
-                setInlineError(errorMessage(e))
+                if (state.inline === inline) setInlineError(errorMessage(e))
             } finally {
                 state = state.copy(busy = null)
             }
@@ -677,16 +692,20 @@ class NotebooksEngine(
         val id = state.workspaceId ?: return
         searchTimer?.cancel()
         searchRequest += 1
-        state = state.copy(trashOpen = true, searchOpen = false, query = "", hits = emptyList(), searching = false, trashBusy = true)
+        // The old list goes at once: the items of the previous trash (another workspace or an
+        // earlier opening) must never be shown, and "delete for good" takes the name from it.
+        state = state.copy(trashOpen = true, trash = emptyList(), searchOpen = false, query = "", hits = emptyList(), searching = false, trashBusy = true)
         scope.launch {
             try {
                 val trash = callbacks.listTrash(id)
-                state = state.copy(trash = trash)
+                // Drop a late answer: it belongs to the trash of another workspace or to an
+                // opening that is over.
+                if (state.trashOpen && state.workspaceId == id) state = state.copy(trash = trash)
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
-                state = state.copy(loadError = errorMessage(e))
+                if (state.trashOpen && state.workspaceId == id) state = state.copy(loadError = errorMessage(e))
             } finally {
-                state = state.copy(trashBusy = false)
+                if (state.trashOpen && state.workspaceId == id) state = state.copy(trashBusy = false)
             }
         }
     }
@@ -696,7 +715,9 @@ class NotebooksEngine(
     }
 
     private suspend fun refreshTrash(id: String) {
-        state = state.copy(trash = callbacks.listTrash(id))
+        val trash = callbacks.listTrash(id)
+        // Only the trash of the workspace shown, and only while it is open.
+        if (state.trashOpen && state.workspaceId == id) state = state.copy(trash = trash)
     }
 
     private fun restoreTrash(item: NotebooksTrashItem) {
@@ -743,6 +764,22 @@ class NotebooksEngine(
     }
 
     private fun openHit(hit: NotebooksSearchHit) {
+        // Close the search in every case: a hit opens the note or shows the folder.
+        closeSearch()
+        if (hit.entry.kind == NotebooksEntryKind.Folder) {
+            // Show that folder: its workspace first, then the path into it (the hit names the
+            // folder it is in, so the folder itself is one step further).
+            val segments = hit.segments + hit.entry.name
+            setPending()
+            state = if (state.workspaceId != hit.workspace) {
+                callbacks.workspaceSelected(hit.workspace)
+                state.copy(workspaceId = hit.workspace, segments = segments, trashOpen = false)
+            } else {
+                state.copy(segments = segments)
+            }
+            scope.launch { loadFolder() }
+            return
+        }
         callbacks.openNote(NotebooksNoteRef(hit.workspace, hit.segments, hit.entry.name))
     }
 

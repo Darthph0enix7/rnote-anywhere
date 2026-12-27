@@ -183,6 +183,13 @@ data class NotebooksInline(
     val entry: NotebooksEntry?,
     val value: String,
     val error: String = "",
+    /**
+     * The workspace and folder the field was opened in: a confirm always acts there, even if
+     * the page shows another workspace or folder by then (the field stays open while the
+     * page changes under it).
+     */
+    val workspaceId: String? = null,
+    val segments: List<String> = emptyList(),
 ) {
     val renaming: Boolean get() = entry != null
 }

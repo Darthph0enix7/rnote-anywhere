@@ -1,11 +1,10 @@
 package com.rnote.android.ui.notebooks
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +19,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,8 +49,6 @@ import com.rnote.android.ui.components.rnoteClickable
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteDimens
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import kotlin.math.roundToInt
 
 /** The width of the strip of notebooks at the left edge (47 px). */
@@ -267,7 +266,6 @@ private fun BookRow(
         (workspace.permission == NotebooksPermission.Prompt || workspace.permission == NotebooksPermission.Denied)
     val where = if (workspace.kind == NotebooksKind.Folder) "A folder on this device" else "In this app"
     val label = workspace.name + if (needsPermission) ", needs access allowed" else ""
-    var draggingNow by remember { mutableStateOf(false) }
     val scale = if (pressed && !dragging) 0.96f else 1f
     Box(
         modifier = modifier
