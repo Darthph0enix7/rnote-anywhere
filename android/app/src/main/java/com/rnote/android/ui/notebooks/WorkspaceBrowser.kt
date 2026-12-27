@@ -1,0 +1,706 @@
+package com.rnote.android.ui.notebooks
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.rnote.android.ui.components.RnoteAnchor
+import com.rnote.android.ui.components.RnoteButton
+import com.rnote.android.ui.components.RnoteButtonKind
+import com.rnote.android.ui.components.RnoteIconButton
+import com.rnote.android.ui.components.RnoteTextField
+import com.rnote.android.ui.components.rememberRnoteAnchor
+import com.rnote.android.ui.components.rnoteAnchor
+import com.rnote.android.ui.components.rnoteClickable
+import com.rnote.android.ui.icons.RnoteIcon
+import com.rnote.android.ui.theme.LocalRnoteColors
+import com.rnote.android.ui.theme.RnoteDimens
+import com.rnote.android.ui.theme.RnoteType
+import kotlinx.coroutines.CoroutineScope
+import kotlin.math.roundToInt
+
+/**
+ * The Workspace page of the sidebar, after `web/src/ui/WorkspaceBrowser.svelte` and desktop
+ * Rnote's `workspacebrowser.ui`: the strip of notebooks at the edge (47 dp), the folder
+ * head with its path and its buttons, then the file list, search, the trash or the folder
+ * notices. Every action goes through [NotebooksActions]; the page never calls the storage.
+ * It fills the space it is given, from 320 dp wide phones to tablets.
+ *
+ * [engine] is the page's state machine ([NotebooksEngine]) and [actions] its actions; the
+ * app may instead give [state] with [NotebooksActions] within [NotebooksActionsScope].
+ */
+@Composable
+fun WorkspaceBrowser(
+    engine: NotebooksEngine,
+    modifier: Modifier = Modifier,
+    onOpenWorkspaceFolder: () -> Unit = { engine.actions.addWorkspaceFolder() },
+) {
+    LaunchedEffect(engine) { engine.start() }
+    val state = engine.state
+    val actions = engine.actions
+    WorkspaceBrowserContent(
+        state = state,
+        actions = actions,
+        current = engine.current,
+        listReady = engine.isListReady(),
+        needsPermission = engine.needsPermission(engine.current),
+        mayLoseNotes = engine.mayLoseNotes(),
+        isOpen = engine::isOpen,
+        onOpenWorkspaceFolder = onOpenWorkspaceFolder,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The page from a plain [NotebooksState] and its actions, without the engine: for previews
+ * and tests of the look, and for an app that drives the page itself.
+ */
+@Composable
+fun WorkspaceBrowserContent(
+    state: NotebooksState,
+    actions: NotebooksActions,
+    modifier: Modifier = Modifier,
+    current: NotebooksWorkspace? = state.workspaces.firstOrNull { it.id == state.workspaceId } ?: state.workspaces.firstOrNull(),
+    listReady: Boolean = state.listReady,
+    needsPermission: Boolean = current != null && current.kind == NotebooksKind.Folder &&
+        (current.permission == NotebooksPermission.Prompt || current.permission == NotebooksPermission.Denied),
+    mayLoseNotes: Boolean = state.storage != null && !state.storage.persistent && current?.kind != NotebooksKind.Folder,
+    isOpen: (NotebooksEntry) -> Boolean = { isOpenNote(state.openNote, state.workspaceId, state.segments, it.name) },
+    onOpenWorkspaceFolder: () -> Unit = actions::addWorkspaceFolder,
+) {
+    val colors = LocalRnoteColors.current
+    // What the app opens is a menu or a field over the page: the popups.
+    var folderAnchor by remember { mutableStateOf<RnoteAnchor?>(null) }
+    var rowMenu by remember { mutableStateOf<Pair<NotebooksEntry, RnoteAnchor>?>(null) }
+    var inlineAnchor by remember { mutableStateOf<RnoteAnchor?>(null) }
+    // The anchors of the rows (their bounds are in window pixels), so a menu or a field can point at a row.
+    val rowAnchors = remember { mutableMapOf<String, RnoteAnchor>() }
+    var windowSize by remember { mutableStateOf(IntSize.Zero) }
+    // Drag of a list entry: the entry picked up, its finger in the list and the folder it is over.
+    var dragging by remember { mutableStateOf<NotebooksEntry?>(null) }
+    var dropTarget by remember { mutableStateOf<String?>(null) }
+    var overList by remember { mutableStateOf(false) }
+    var listBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+
+    fun anchorOfRow(name: String): RnoteAnchor = rowAnchors.getOrPut(name) { RnoteAnchor() }
+
+    BackHandler(enabled = folderAnchor != null || rowMenu != null || state.inline != null || state.dialog != null) {
+        when {
+            state.dialog != null -> actions.dismissDialog()
+            state.inline != null -> actions.cancelInline()
+            rowMenu != null -> rowMenu = null
+            folderAnchor != null -> folderAnchor = null
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                windowSize = IntSize(coords.size.width, coords.size.height)
+            }
+            .testTag("workspace-browser"),
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxHeight()) {
+                NotebookStrip(
+                    workspaces = state.workspaces,
+                    currentId = current?.id,
+                    onSelect = actions::selectWorkspace,
+                    onMove = actions::moveWorkspace,
+                    onReorder = actions::reorderWorkspace,
+                    onAdd = actions::startNewWorkspace,
+                    onRemove = actions::askRemoveWorkspace,
+                    onEdit = actions::startEditWorkspace,
+                    removeBusy = state.busy == NotebooksBusy.RemoveAsk,
+                )
+            }
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                val menuAnchor = rememberRnoteAnchor()
+                WorkspaceHead(
+                    name = current?.name ?: "",
+                    segments = state.segments,
+                    canUp = state.segments.isNotEmpty(),
+                    onUp = actions::up,
+                    onMenu = { folderAnchor = menuAnchor },
+                    modifier = Modifier.rnoteAnchor(menuAnchor),
+                )
+                if (needsPermission && current != null) {
+                    Notice(
+                        icon = "lock",
+                        title = "This folder on this device is locked",
+                        sub = "The app needs your permission to read and write its notes again.",
+                        button = "Allow Access",
+                        buttonKind = RnoteButtonKind.Suggested,
+                        buttonTag = "workspace-permission",
+                        onButton = actions::requestPermission,
+                        testTag = "permission-notice",
+                    )
+                }
+                if (mayLoseNotes && !needsPermission) {
+                    Notice(
+                        icon = "warning",
+                        title = "These notes are kept in the app only",
+                        sub = "They are deleted when the app is uninstalled. Keep them in a folder on this device to protect them.",
+                        button = "Keep on this device",
+                        buttonKind = RnoteButtonKind.Pill,
+                        buttonTag = "persist-request",
+                        onButton = actions::makePersistent,
+                        testTag = "storage-warning",
+                    )
+                }
+                if (state.searchOpen) {
+                    SearchBar(
+                        query = state.query,
+                        onQuery = actions::setQuery,
+                        onClose = actions::closeSearch,
+                    )
+                }
+                if (state.loadError.isNotEmpty()) {
+                    Text(
+                        text = state.loadError,
+                        color = colors.danger,
+                        style = TextStyle(fontSize = 13.76.sp, lineHeight = 18.sp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Assertive }
+                            .testTag("workspace-error"),
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        state.trashOpen -> TrashList(state, actions)
+                        state.query.trim().isNotEmpty() -> SearchResults(state, actions)
+                        else -> FileList(
+                            state = state,
+                            actions = actions,
+                            listReady = listReady,
+                            isOpen = isOpen,
+                            anchorOf = ::anchorOfRow,
+                            onMenu = { entry, anchor -> rowMenu = entry to anchor },
+                            onListBounds = { listBounds = it },
+                            dragging = dragging,
+                            dropTarget = dropTarget,
+                            overList = overList,
+                            onDragStart = { entry ->
+                                dragging = entry
+                                dropTarget = null
+                                overList = true
+                            },
+                            onDragMove = { pos ->
+                                val from = dragging ?: return@FileList
+                                if (listBounds.contains(pos)) {
+                                    overList = true
+                                    // The folder row under the finger, if any; a folder can not be dropped on itself.
+                                    val hit = state.entries.firstOrNull { it.kind == NotebooksEntryKind.Folder && it.name != from.name && rowAnchors[it.name]?.bounds?.contains(pos) == true }
+                                    dropTarget = hit?.name
+                                } else {
+                                    overList = false
+                                    dropTarget = null
+                                }
+                            },
+                            onDragEnd = {
+                                val from = dragging
+                                val on = dropTarget?.let { name -> state.entries.firstOrNull { it.name == name && it.kind == NotebooksEntryKind.Folder } }
+                                val over = overList
+                                dragging = null
+                                dropTarget = null
+                                overList = false
+                                if (from != null && over) actions.dropEntry(from, on)
+                            },
+                            onDragCancel = {
+                                dragging = null
+                                dropTarget = null
+                                overList = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Popups and dialogs over the page -------------------------------------
+        folderAnchor?.let { anchor ->
+            FolderMenuPopup(
+                anchor = anchor,
+                windowSize = windowSize,
+                entries = folderMenuEntries(
+                    searchOpen = state.searchOpen,
+                    storage = state.storage,
+                    onNewFolder = {
+                        inlineAnchor = anchor
+                        actions.startNewFolder()
+                    },
+                    onOpenWorkspaceFolder = onOpenWorkspaceFolder,
+                    onNewNote = actions::createNote,
+                    onToggleSearch = { if (state.searchOpen) actions.closeSearch() else actions.openSearch() },
+                    onTrash = actions::openTrash,
+                    onPersist = actions::makePersistent,
+                ),
+                onClose = { folderAnchor = null },
+            )
+        }
+        rowMenu?.let { (entry, anchor) ->
+            RowMenuPopup(
+                anchor = anchor,
+                windowSize = windowSize,
+                entries = rowMenuEntries(
+                    entry = entry,
+                    onOpen = { actions.activate(entry) },
+                    onRename = {
+                        inlineAnchor = anchor
+                        actions.startRename(entry)
+                    },
+                    onDuplicate = { actions.duplicate(entry) },
+                    onTrash = { actions.trash(entry) },
+                ),
+                onClose = { rowMenu = null },
+            )
+        }
+        state.inline?.let { inline ->
+            InlineNamePopup(
+                inline = inline,
+                anchor = inlineAnchor,
+                windowSize = windowSize,
+                onValue = actions::setInlineValue,
+                onConfirm = actions::confirmInline,
+                onCancel = {
+                    inlineAnchor = null
+                    actions.cancelInline()
+                },
+                busy = state.busy == NotebooksBusy.Inline,
+            )
+        }
+        state.dialog?.let { dialog ->
+            NotebookDialogLayer(
+                state = state,
+                dialog = dialog,
+                actions = actions,
+                windowSize = windowSize,
+                onEndpoint = { actions.dismissDialog() },
+                onBack = { actions.dismissDialog() },
+            )
+        }
+    }
+}
+
+// ---- Notices -------------------------------------------------------------------------
+
+@Composable
+private fun Notice(
+    icon: String,
+    title: String,
+    sub: String,
+    button: String,
+    buttonKind: RnoteButtonKind,
+    buttonTag: String,
+    onButton: () -> Unit,
+    testTag: String,
+) {
+    val colors = LocalRnoteColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
+            .clip(RoundedCornerShape(RnoteDimens.radiusControl))
+            .background(colors.dangerSoft)
+            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RnoteIcon(name = icon, size = 16.dp, tint = colors.danger)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = colors.text, style = TextStyle(fontSize = 13.12.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp))
+            Text(text = sub, color = colors.textDim, style = TextStyle(fontSize = 12.16.sp, lineHeight = 15.sp))
+        }
+        RnoteButton(
+            text = button,
+            onClick = onButton,
+            kind = buttonKind,
+            testTag = buttonTag,
+            modifier = Modifier.height(48.dp),
+        )
+    }
+}
+
+// ---- Search ----------------------------------------------------------------------------
+
+@Composable
+private fun SearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
+    val colors = LocalRnoteColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            RnoteIcon(
+                name = "search",
+                size = 16.dp,
+                tint = colors.textDim,
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
+            )
+            RnoteTextField(
+                value = query,
+                onValueChange = onQuery,
+                placeholder = "Search notes",
+                label = "Search notes",
+                singleLine = true,
+                testTag = "workspace-search",
+                modifier = Modifier.fillMaxWidth().padding(start = 30.dp),
+            )
+        }
+        RnoteIconButton(
+            icon = "close",
+            contentDescription = "Close search",
+            onClick = onClose,
+            iconSize = 16.dp,
+            visualSize = 32.dp,
+            testTag = "workspace-search-close",
+        )
+    }
+}
+
+@Composable
+private fun SearchResults(state: NotebooksState, actions: NotebooksActions) {
+    val colors = LocalRnoteColors.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp).testTag("search-results"),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
+    ) {
+        if (state.searching) {
+            item(key = "searching") { Message("Searching…", colors) }
+        }
+        if (!state.searching && state.hits.isEmpty()) {
+            item(key = "nothing") { Message("Nothing found.", colors) }
+        }
+        itemsIndexed(state.hits, key = { _, hit -> hit.workspace + "/" + hit.segments.joinToString("/") + "/" + hit.entry.name }) { _, hit ->
+            SearchHitRow(hit = hit, onClick = { actions.openHit(hit) })
+        }
+    }
+}
+
+@Composable
+private fun SearchHitRow(hit: NotebooksSearchHit, onClick: () -> Unit) {
+    val colors = LocalRnoteColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .then(rnoteClickable(androidx.compose.foundation.interaction.MutableInteractionSource(), true, Role.Button, onClick = onClick))
+            .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+            .testTag("search-hit"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MimeIcon(kind = mimeFor(hit.entry), size = 16.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = hit.entry.name,
+                color = colors.text,
+                style = TextStyle(fontSize = 14.08.sp, lineHeight = 17.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = hit.segments.joinToString(" / ").ifEmpty { "/" },
+                color = colors.textDim,
+                style = TextStyle(fontSize = 11.84.sp, lineHeight = 14.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Message(text: String, colors: com.rnote.android.ui.theme.RnoteColors) {
+    Text(
+        text = text,
+        color = colors.textDim,
+        style = TextStyle(fontSize = 13.76.sp),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+    )
+}
+
+// ---- Trash -------------------------------------------------------------------------
+
+@Composable
+private fun TrashList(state: NotebooksState, actions: NotebooksActions) {
+    val colors = LocalRnoteColors.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp).testTag("trash-list"),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
+    ) {
+        item(key = "head") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RnoteButton(
+                    text = "Back",
+                    onClick = actions::closeTrash,
+                    kind = RnoteButtonKind.TextButton,
+                    icon = "left",
+                    testTag = "trash-close",
+                )
+                Text(
+                    text = "Trash",
+                    color = colors.text,
+                    style = TextStyle(fontSize = 13.12.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                RnoteButton(
+                    text = "Empty Trash",
+                    onClick = actions::emptyTrash,
+                    kind = RnoteButtonKind.TextButton,
+                    enabled = state.busy != NotebooksBusy.Trash && state.trash.isNotEmpty(),
+                    testTag = "trash-empty",
+                )
+            }
+        }
+        if (state.trashBusy) {
+            item(key = "busy") { Message("Loading…", colors) }
+        }
+        if (!state.trashBusy && state.trash.isEmpty()) {
+            item(key = "empty") { Message("The trash is empty.", colors) }
+        }
+        itemsIndexed(state.trash, key = { _, item -> item.name }) { _, item ->
+            TrashRow(item, actions)
+        }
+    }
+}
+
+@Composable
+private fun TrashRow(item: NotebooksTrashItem, actions: NotebooksActions) {
+    val colors = LocalRnoteColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RnoteIcon(name = "trash", size = 18.dp, tint = colors.textDim)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.name,
+                color = colors.text,
+                style = TextStyle(fontSize = 14.08.sp, lineHeight = 17.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (item.kind == NotebooksEntryKind.Folder) "Folder" else formatBytes(item.size),
+                color = colors.textDim,
+                style = TextStyle(fontSize = 11.84.sp, lineHeight = 14.sp),
+            )
+        }
+        RnoteIconButton(
+            icon = "fresh",
+            contentDescription = "Put ${item.name} back",
+            onClick = { actions.restoreTrash(item) },
+            iconSize = 16.dp,
+            visualSize = 32.dp,
+            round = true,
+            tint = colors.text,
+            testTag = "trash-restore",
+        )
+        RnoteIconButton(
+            icon = "close",
+            contentDescription = "Delete ${item.name} for good",
+            onClick = { actions.deleteTrash(item) },
+            iconSize = 16.dp,
+            visualSize = 32.dp,
+            round = true,
+            tint = colors.text,
+            testTag = "trash-delete",
+        )
+    }
+}
+
+// ---- The file list -----------------------------------------------------------------
+
+@Composable
+private fun FileList(
+    state: NotebooksState,
+    actions: NotebooksActions,
+    listReady: Boolean,
+    isOpen: (NotebooksEntry) -> Boolean,
+    anchorOf: (String) -> RnoteAnchor,
+    onMenu: (NotebooksEntry, RnoteAnchor) -> Unit,
+    onListBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    dragging: NotebooksEntry?,
+    dropTarget: String?,
+    overList: Boolean,
+    onDragStart: (NotebooksEntry) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+) {
+    val colors = LocalRnoteColors.current
+    val folders = remember(state.entries) { state.entries.filter { it.kind == NotebooksEntryKind.Folder } }
+    val notes = remember(state.entries) { state.entries.filter { it.kind == NotebooksEntryKind.Note } }
+    val others = remember(state.entries) { state.entries.filter { it.kind == NotebooksEntryKind.Other } }
+    val listDroptarget = overList && dropTarget == null && dragging != null
+    val listState = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp)
+                .onGloballyPositioned { coords -> onListBounds(coords.boundsInRoot()) }
+                .then(if (listDroptarget) Modifier.background(colors.accentSoft) else Modifier)
+                .testTag("file-list"),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
+        ) {
+            if (listReady && state.entries.isEmpty()) {
+                item(key = "empty-msg") {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text(
+                            text = "This folder is empty.",
+                            color = colors.textDim,
+                            style = TextStyle(fontSize = 13.76.sp),
+                        )
+                        RnoteButton(
+                            text = "Make a note in a new tab",
+                            onClick = actions::createNote,
+                            kind = RnoteButtonKind.TextButton,
+                            testTag = "empty-new-note",
+                        )
+                    }
+                }
+            }
+            @Composable
+            fun EntryItem(entry: NotebooksEntry) {
+                EntryRowHolder(
+                    entry = entry,
+                    open = isOpen(entry),
+                    dropTarget = dropTarget == entry.name,
+                    dragging = dragging?.name == entry.name,
+                    anchor = anchorOf(entry.name),
+                    onActivate = { actions.activate(entry) },
+                    onMenu = { onMenu(entry, anchorOf(entry.name)) },
+                    onDragStart = { onDragStart(entry) },
+                    onDragMove = onDragMove,
+                    onDragEnd = onDragEnd,
+                )
+            }
+            for (entry in folders) item(key = "row-${entry.name}") { EntryItem(entry) }
+            if (notes.isNotEmpty()) {
+                if (folders.isNotEmpty()) item(key = "sep-1") { ListSeparator() }
+                for (entry in notes) item(key = "row-${entry.name}") { EntryItem(entry) }
+            }
+            if (others.isNotEmpty()) {
+                if (folders.isNotEmpty() || notes.isNotEmpty()) item(key = "sep-2") { ListSeparator() }
+                for (entry in others) item(key = "row-${entry.name}") { EntryItem(entry) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListSeparator() {
+    val colors = LocalRnoteColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .height(RnoteDimens.hairline)
+            .background(colors.borderSoft),
+    )
+}
+
+@Composable
+private fun EntryRowHolder(
+    entry: NotebooksEntry,
+    open: Boolean,
+    dropTarget: Boolean,
+    dragging: Boolean,
+    anchor: RnoteAnchor,
+    onActivate: () -> Unit,
+    onMenu: () -> Unit,
+    onDragStart: () -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    FileRow(
+        entry = entry,
+        open = open,
+        dropTarget = dropTarget,
+        onActivate = onActivate,
+        onMenu = onMenu,
+        onLongPress = onMenu,
+        onDragStart = onDragStart,
+        onDragMove = onDragMove,
+        onDragEnd = onDragEnd,
+        modifier = Modifier
+            .then(if (dragging) Modifier.alpha(0.4f) else Modifier)
+            .then(
+                Modifier.onGloballyPositioned { coords ->
+                    anchor.bounds = coords.boundsInRoot()
+                    anchor.placed = true
+                },
+            ),
+    )
+}
