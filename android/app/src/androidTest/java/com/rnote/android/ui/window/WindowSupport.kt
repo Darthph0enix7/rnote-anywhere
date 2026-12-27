@@ -2,6 +2,10 @@ package com.rnote.android.ui.window
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -119,6 +123,7 @@ fun ComposeContentTestRule.showWindow(
     dark: Boolean = false,
     motion: Boolean = true,
     sidebarContent: @Composable () -> Unit = { Text("Workspace page") },
+    safeInsets: androidx.compose.foundation.layout.WindowInsets? = null,
 ) {
     calls.state = initial
     val outer = initial
@@ -156,6 +161,7 @@ fun ComposeContentTestRule.showWindow(
                     },
                     workspace = sidebarContent,
                     settings = { Text("Settings page") },
+                    safeInsets = safeInsets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
                 )
             }
         }

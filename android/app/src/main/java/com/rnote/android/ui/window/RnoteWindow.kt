@@ -11,6 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -67,6 +77,8 @@ fun RnoteWindow(
     workspace: @Composable () -> Unit = {},
     settings: @Composable () -> Unit = {},
     overlay: @Composable () -> Unit = {},
+    /** The safe area the content stays inside: the system bars and the display cutout, not the keyboard. */
+    safeInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
 ) {
     val colors = LocalRnoteColors.current
     val motion = LocalRnoteMotion.current
@@ -159,7 +171,20 @@ fun RnoteWindow(
             )
         }
 
+        // The window is edge to edge: the header colour goes up to the top edge, and
+        // everything (header, sidebar, bars, toasts) stays inside the safe area: the
+        // system bars and the display cutout, not the keyboard (the drawing area is
+        // not resized by the keyboard; a field being edited keeps itself visible).
+        val safe = safeInsets
         Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(safe.only(WindowInsetsSides.Top))
+                    .background(colors.headerBg)
+                    .testTag("header-edge"),
+            )
+            Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(safe)) {
             // The sidebar beside the page: its place in the layout is there once the
             // animation is done; until then it and the page slide together with a shift.
             if (besideShown && !state.leftHanded) {
@@ -307,7 +332,10 @@ fun RnoteWindow(
                                             bottom = RnoteDimens.settingsBarBottom,
                                             start = if (state.leftHanded) 0.dp else RnoteDimens.settingsBarMargin,
                                             end = if (state.leftHanded) RnoteDimens.settingsBarMargin else 0.dp,
-                                        ),
+                                        )
+                                        // The keyboard does not resize the canvas; the bar with the
+                                        // fields and its popovers stays above the keyboard.
+                                        .imePadding(),
                                     onBounds = { settingsBarRect = it },
                                 )
                             }
@@ -422,6 +450,7 @@ fun RnoteWindow(
             }
 
             overlay()
+            }
         }
     }
 }
