@@ -90,6 +90,12 @@ fun ImportPdfDialog(
     onCancelImport: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * The preferences the fields start with: the app passes the settings it stored from the
+     * last import (`pdf_import_prefs`), so the next import opens with them again. Used fresh at
+     * every opening (keyed like the other fields by the shown flag and the file name).
+     */
+    initialPrefs: PdfImportPrefs = PdfImportPrefs(),
 ) {
     val colors = LocalRnoteColors.current
     val opened = openState is PdfOpenState.Ready || openState is PdfOpenState.NeedsPassword
@@ -160,7 +166,7 @@ fun ImportPdfDialog(
     var endText by remember(fileName, visible) { mutableStateOf("") }
     val startPage = startText.toIntOrNull()?.coerceIn(1, pageCount.coerceAtLeast(1)) ?: 1
     val endPage = endText.toIntOrNull()?.coerceIn(1, pageCount.coerceAtLeast(1)) ?: pageCount
-    var prefs by remember(fileName, visible) { mutableStateOf(PdfImportPrefs()) }
+    var prefs by remember(fileName, visible) { mutableStateOf(initialPrefs) }
 
     // The end page starts as the last page once the count is known, and stays empty (the last
     // page) until the user types something: a value typed over it must not be put back.
