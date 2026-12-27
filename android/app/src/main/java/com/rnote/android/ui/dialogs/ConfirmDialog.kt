@@ -1,5 +1,6 @@
 package com.rnote.android.ui.dialogs
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ fun ConfirmDialog(
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
     onThird: (() -> Unit)? = null,
+    onDismiss: () -> Unit = onKeep,
 ) {
     val colors = LocalRnoteColors.current
     val conflict = question.id == "conflict-dialog"
@@ -51,9 +53,13 @@ fun ConfirmDialog(
     val discardTag = if (conflict) "conflict-mine" else "confirm-discard"
     val thirdTag = if (conflict) "conflict-copy" else "confirm-save"
 
+    // A question is over the whole window: while it is open, Back closes it through
+    // onDismiss and never reaches the app below (Escape of the web's Dialog.svelte).
+    BackHandler(enabled = visible) { onDismiss() }
+
     RnoteDialog(
         visible = visible,
-        onDismiss = onKeep,
+        onDismiss = onDismiss,
         title = question.title,
         alert = true,
         closeLabel = "Close",
