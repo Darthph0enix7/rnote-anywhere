@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -305,6 +306,7 @@ internal fun UnitEntry(
     testTag: String? = null,
     windowSize: androidx.compose.ui.unit.IntSize = androidx.compose.ui.unit.IntSize.Zero,
     pending: PendingCommit? = null,
+    followDpi: Boolean = true,
 ) {
     val colors = LocalRnoteColors.current
     val focusManager = LocalFocusManager.current
@@ -313,6 +315,20 @@ internal fun UnitEntry(
     var text by remember(shown) { mutableStateOf(shown) }
 
     fun toPx(v: Double) = MeasureUnit.convert(v, unit, dpi, MeasureUnit.PX, dpi)
+    // Another dpi changes the pixels of the same physical length, as the web and desktop keep
+    // the value shown (UnitEntry.svelte): a page of 210 mm stays 210 mm when the dpi changes
+    var lastDpi by remember { mutableStateOf(dpi) }
+    val latestValuePx by rememberUpdatedState(valuePx)
+    val latestUnit by rememberUpdatedState(unit)
+    val latestOnChangePx by rememberUpdatedState(onChangePx)
+    if (followDpi) LaunchedEffect(dpi) {
+        if (dpi != lastDpi && dpi > 0 && lastDpi > 0) {
+            val before = MeasureUnit.convert(latestValuePx, MeasureUnit.PX, lastDpi, latestUnit, lastDpi)
+            val px = MeasureUnit.convert(before, latestUnit, dpi, MeasureUnit.PX, dpi)
+            if (!sameNumber(px, latestValuePx)) latestOnChangePx(px.coerceIn(minPx, maxPx))
+        }
+        lastDpi = dpi
+    }
     fun commit(raw: String) {
         val n = parseNumber(raw)
         if (n == null) {

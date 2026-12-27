@@ -1,6 +1,7 @@
 package com.rnote.android.ui.settingspage
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
@@ -183,7 +185,7 @@ fun SettingsPage(
                 modifier = Modifier.widthIn(max = 800.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(32.dp),
             ) {
-                GeneralGroup(settings, onSettings, engine, onEngine, doc != null)
+                GeneralGroup(settings, onSettings, engine, onEngine, doc != null, windowSize)
                 PageFormatGroup(
                     document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
                     windowSize = windowSize,
@@ -231,6 +233,7 @@ private fun GeneralGroup(
     engine: EngineConfig,
     onEngine: (EngineConfig) -> Unit,
     hasDoc: Boolean,
+    windowSize: IntSize,
 ) {
     SettingsGroup("General", "settings-general") {
         SettingsSwitchRow(
@@ -273,6 +276,7 @@ private fun GeneralGroup(
                 onSelect = { onSettings { s -> s.copy(regularCursor = it) } },
                 label = "Regular Cursor",
                 testTag = "setting-regular-cursor",
+                windowSize = windowSize,
             )
         }
         RowLine()
@@ -290,6 +294,7 @@ private fun GeneralGroup(
                 onSelect = { onSettings { s -> s.copy(drawingCursor = it) } },
                 label = "Drawing Cursor",
                 testTag = "setting-drawing-cursor",
+                windowSize = windowSize,
                 enabled = settings.showDrawingCursor,
             )
         }
@@ -327,6 +332,7 @@ private fun CursorPicker(
     onSelect: (String) -> Unit,
     label: String,
     testTag: String,
+    windowSize: IntSize,
     enabled: Boolean = true,
 ) {
     val colors = LocalRnoteColors.current
@@ -334,22 +340,30 @@ private fun CursorPicker(
     val anchor = rememberRnoteAnchor()
     val current = CursorChoices.firstOrNull { it.first == value } ?: CursorChoices[0]
     Box(modifier = Modifier.rnoteAnchor(anchor)) {
-        RnoteIconButton(
-            icon = "cursor",
-            contentDescription = label,
+        // The button shows the shape of the cursor in use, as the web app does (`.cp-trigger`)
+        RnoteHighlightBox(
             onClick = { expanded = !expanded },
-            selected = expanded,
             enabled = enabled,
-            iconSize = 22.dp,
-            visualSize = 42.dp,
-            radius = 10.dp,
-            testTag = testTag,
-        )
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.size(RnoteDimens.tap).testTag(testTag),
+            contentDescription = label,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.buttonBg)
+                    .then(if (expanded) Modifier.border(2.dp, colors.accentLine, RoundedCornerShape(10.dp)) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                CursorShapeImage(id = current.first, size = 36.dp)
+            }
+        }
     }
     if (expanded) {
         RnotePopup(
             anchor = anchor,
-            windowSize = IntSize(1200, 1600),
+            windowSize = windowSize,
             placement = PopupPlacement.BelowEnd,
             onDismissRequest = { expanded = false },
             width = 280.dp,
@@ -379,7 +393,7 @@ private fun CursorPicker(
                                     contentDescription = name,
                                     testTag = "$testTag-option-$id",
                                 ) {
-                                    RnoteIcon(name = "cursor", size = 22.dp, tint = if (selected) colors.accent else colors.text)
+                                    CursorShapeImage(id = id, size = 40.dp)
                                 }
                             }
                         }

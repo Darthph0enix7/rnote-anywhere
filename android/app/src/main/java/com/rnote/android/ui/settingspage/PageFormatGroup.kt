@@ -75,6 +75,22 @@ internal fun PageFormatGroup(
         widthPx = heightPx
         heightPx = w
     }
+    /** The same length in pixels of [to] dpi, in the unit the field shows. */
+    fun sameLength(px: Double, unit: MeasureUnit, from: Double, to: Double): Double {
+        if (from <= 0 || to <= 0 || from == to) return px
+        val shown = MeasureUnit.convert(px, MeasureUnit.PX, from, unit, from)
+        return roundPx(MeasureUnit.convert(shown, unit, to, MeasureUnit.PX, to))
+    }
+    /** Another dpi keeps the length shown: a page of 210 mm stays 210 mm at the new dpi. */
+    fun setDpi(next: Double) {
+        val d = next.coerceIn(MIN_DPI, MAX_DPI)
+        if (d != dpi) {
+            widthPx = sameLength(widthPx, unitW, dpi, d)
+            heightPx = sameLength(heightPx, unitH, dpi, d)
+        }
+        dpi = d
+        updatePreset()
+    }
     val anchor = rememberRnoteAnchor()
     SettingsGroup(
         title = "Page Format",
@@ -125,6 +141,7 @@ internal fun PageFormatGroup(
                 testTag = "format-width",
                 windowSize = windowSize,
                 pending = pendingW,
+                followDpi = false,
             )
         }
         RowLine()
@@ -140,6 +157,7 @@ internal fun PageFormatGroup(
                 testTag = "format-height",
                 windowSize = windowSize,
                 pending = pendingH,
+                followDpi = false,
             )
         }
         RowLine()
@@ -147,10 +165,7 @@ internal fun PageFormatGroup(
             SpinRow(
                 value = dpi, min = MIN_DPI, max = MAX_DPI, step = 1.0, digits = 0,
                 label = "Dpi",
-                onChange = {
-                    dpi = it.coerceIn(MIN_DPI, MAX_DPI)
-                    updatePreset()
-                },
+                onChange = { setDpi(it) },
                 enabled = hasDoc,
                 testTag = "format-dpi",
                 pending = pendingDpi,

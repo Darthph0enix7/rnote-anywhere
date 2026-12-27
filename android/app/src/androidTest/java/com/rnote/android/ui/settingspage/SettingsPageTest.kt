@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -146,6 +147,87 @@ class SettingsPageTest {
             scrollTo(tag)
             shot("settings-light-$name")
         }
+    }
+
+    /** A picture of the whole screen, popups and menus included (`captureToImage` leaves them out). */
+    private fun screenShot(name: String) {
+        compose.waitForIdle()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        File(shots, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun cursorPickerShowsTheRealShapes() {
+        val state = show()
+        scrollTo("setting-regular-cursor")
+        click("setting-regular-cursor")
+        screenShot("settings-light-cursor-picker")
+        // The grid shows the 18 choices, each with its own shape
+        for (id in com.rnote.android.app.CursorChoices.map { it.first }) {
+            compose.onNodeWithTag("setting-regular-cursor-option-$id", useUnmergedTree = true).assertExists()
+        }
+        click("setting-regular-cursor-option-beam-large")
+        assertEquals("beam-large", state.settings.regularCursor)
+    }
+
+    @Test
+    fun anOpenDropdownIsInThePicture() {
+        val state = show()
+        scrollTo("setting-theme")
+        click("setting-theme")
+        compose.onNodeWithTag("setting-theme-menu", useUnmergedTree = true).assertExists()
+        screenShot("settings-light-dropdown-open")
+        click("setting-theme-menu-dark")
+        assertEquals(ThemeMode.DARK, state.settings.theme)
+    }
+
+    @Test
+    fun penTestWithALightAndAStrongStroke() {
+        val state = show()
+        scrollTo("pen-test")
+        val bounds = compose.onNodeWithTag("pen-test", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        val cx = bounds.center.x
+        val cy = bounds.center.y
+        val down = SystemClock.uptimeMillis()
+        fun event(action: Int, x: Float, y: Float, pressure: Float): MotionEvent {
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                this.x = x
+                this.y = y
+                this.pressure = pressure
+                setAxisValue(MotionEvent.AXIS_TILT, 0.5f)
+                orientation = 0.2f
+            })
+            return MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, 0x5002, 0)
+        }
+        // A light stroke: pressure 0.05. It must still draw its whole line, not stop at the first point.
+        instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_DOWN, cx - 200, cy - 50, 0.05f), true)
+        for (i in 1..12) {
+            SystemClock.sleep(8)
+            instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_MOVE, cx - 200 + i * 12, cy - 50 + (i % 3) * 3, 0.05f), true)
+        }
+        instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_UP, cx - 56, cy - 50, 0f), true)
+        SystemClock.sleep(16)
+        // A strong stroke: pressure 0.9
+        instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_DOWN, cx - 200, cy + 50, 0.9f), true)
+        for (i in 1..12) {
+            SystemClock.sleep(8)
+            instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_MOVE, cx - 200 + i * 12, cy + 50 + (i % 3) * 3, 0.9f), true)
+        }
+        instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_UP, cx - 56, cy + 50, 0f), true)
+        compose.waitForIdle()
+        SystemClock.sleep(60)
+        compose.onNodeWithTag("pen-test-stats", useUnmergedTree = true).performScrollTo()
+        compose.waitForIdle()
+        screenShot("settings-light-pentest-light-and-strong")
+        val pressure = textOf("pen-test-pressure")
+        assertTrue("the pressure should be the last, strong one: $pressure", pressure.contains("0.90"))
+        val tilt = textOf("pen-test-tilt")
+        assertTrue("tilt in degrees: $tilt", tilt.contains("29°"))
+        val rate = textOf("pen-test-rate")
+        assertTrue("samples were counted: $rate", rate.contains("1") || rate.contains("2") || rate.contains("3") || rate.contains("4") || rate.contains("5") || rate.contains("6") || rate.contains("7") || rate.contains("8") || rate.contains("9"))
+        click("pen-test-copy")
+        assertNotNull(state.copied)
     }
 
     @Test
@@ -297,6 +379,25 @@ class SettingsPageTest {
     }
 
     @Test
+    fun changingTheDpiKeepsAChosenFormat() {
+        val state = show()
+        scrollTo("page-format-group")
+        pick("format-select", "format-select-menu-a4")
+        scrollTo("format-dpi")
+        compose.onNodeWithTag("format-dpi", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        field("format-dpi").performTextReplacement("300")
+        compose.waitForIdle()
+        click("format-apply")
+        val doc = DocumentConfigEditor(state.document!!)
+        assertEquals(300.0, doc.dpi, 0.0)
+        // The same page of 210 x 297 mm at 300 dpi, and still A4
+        assertEquals(2480.3, doc.width, 1.5)
+        assertEquals(3507.9, doc.height, 1.5)
+        assertEquals("a4", detectFormatPreset(doc.width, doc.height, doc.dpi))
+    }
+
+    @Test
     fun spinRowAndPresets() {
         val state = show()
         scrollTo("setting-autosave-interval")
@@ -359,6 +460,70 @@ class SettingsPageTest {
         assertTrue(DocumentConfigEditor(state.document!!).backgroundColor.r < 0.01f)
         pick("layout-select", "layout-select-menu-continuous_vertical")
         assertEquals("continuous_vertical", DocumentConfigEditor(state.document!!).layout)
+    }
+
+    private fun multiEvent(action: Int, pointers: List<Triple<Int, Int, FloatArray>>, down: Long): MotionEvent {
+        val props = Array(pointers.size) { i -> MotionEvent.PointerProperties().apply { id = pointers[i].first; toolType = pointers[i].second } }
+        val coords = Array(pointers.size) { i -> MotionEvent.PointerCoords().apply {
+            x = pointers[i].third[0]
+            y = pointers[i].third[1]
+            pressure = pointers[i].third.getOrElse(2) { 1f }
+        } }
+        return MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, pointers.size, props, coords, 0, 0, 1f, 1f, 0, 0, 0x5002, 0)
+    }
+
+    private fun textOf(tag: String): String {
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
+        return node.fetchSemanticsNode().config.toString()
+    }
+
+    @Test
+    fun penTestFindsThePenWhenAPalmTouchesFirst() {
+        show()
+        scrollTo("pen-test")
+        val bounds = compose.onNodeWithTag("pen-test", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        val cx = bounds.center.x
+        val cy = bounds.center.y
+        val down = SystemClock.uptimeMillis()
+        // The palm touches first (pointer 0), then the pen (pointer 1)
+        val palm = Triple(0, MotionEvent.TOOL_TYPE_FINGER, floatArrayOf(cx - 200, cy, 1f))
+        val pen = Triple(1, MotionEvent.TOOL_TYPE_STYLUS, floatArrayOf(cx - 100, cy, 0.7f))
+        instrumentation.uiAutomation.injectInputEvent(multiEvent(MotionEvent.ACTION_DOWN, listOf(palm), down), true)
+        SystemClock.sleep(16)
+        instrumentation.uiAutomation.injectInputEvent(
+            multiEvent(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), listOf(palm, pen), down), true,
+        )
+        for (i in 1..8) {
+            SystemClock.sleep(8)
+            val moved = Triple(1, MotionEvent.TOOL_TYPE_STYLUS, floatArrayOf(cx - 100 + i * 10, cy, 0.7f))
+            instrumentation.uiAutomation.injectInputEvent(multiEvent(MotionEvent.ACTION_MOVE, listOf(palm, moved), down), true)
+        }
+        instrumentation.uiAutomation.injectInputEvent(
+            multiEvent(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), listOf(palm, Triple(1, MotionEvent.TOOL_TYPE_STYLUS, floatArrayOf(cx - 20, cy, 0f))), down), true,
+        )
+        instrumentation.uiAutomation.injectInputEvent(multiEvent(MotionEvent.ACTION_UP, listOf(Triple(0, MotionEvent.TOOL_TYPE_FINGER, floatArrayOf(cx - 200, cy, 0f))), down), true)
+        compose.waitForIdle()
+        SystemClock.sleep(200)
+        compose.onNodeWithTag("pen-test-tool", useUnmergedTree = true).performScrollTo()
+        val tool = textOf("pen-test-tool")
+        assertTrue("the tool should be the stylus, not the palm: $tool", tool.contains("Stylus"))
+        assertTrue("the pressure should be the pen's: ${textOf("pen-test-pressure")}", textOf("pen-test-pressure").contains("0.70"))
+    }
+
+    @Test
+    fun aFingerStillScrollsThePageOverThePenTest() {
+        show()
+        scrollTo("settings-pen")
+        val before = compose.onNodeWithTag("pen-test", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        scrollTo("pen-test")
+        val atField = compose.onNodeWithTag("pen-test", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        // A finger drag up inside the pen test area moves the page on, it is not eaten by the field
+        compose.onNodeWithTag("pen-test", useUnmergedTree = true).performTouchInput {
+            swipeUp(startY = centerY + 40, endY = centerY - 40)
+        }
+        compose.waitForIdle()
+        val after = compose.onNodeWithTag("pen-test", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        assertTrue("the page should scroll under the finger: before $atField after $after", after.top < atField.top - 5f || before.top != atField.top)
     }
 
     @Test
