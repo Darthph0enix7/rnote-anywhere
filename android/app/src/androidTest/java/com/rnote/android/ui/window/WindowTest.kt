@@ -101,17 +101,20 @@ class WindowTest {
     /** Shows the window at the full screen, or inside a box of the given width. */
     private var windowState by mutableStateOf<RnoteWindowState?>(null)
     private var narrowWidth: Int? = null
+    private var darkTheme = false
 
     private fun show(
         state: RnoteWindowState,
         cb: RnoteWindowCallbacks = callbacks(),
         narrowDp: Int? = null,
+        dark: Boolean = false,
     ) {
         windowState = state
         narrowWidth = narrowDp
+        darkTheme = dark
         rule.setContent {
             val s = windowState ?: return@setContent
-            RnoteTheme(darkTheme = false) {
+            RnoteTheme(darkTheme = darkTheme) {
                 Box(
                     modifier = if (narrowWidth != null) Modifier.width(narrowWidth!!.dp).height(800.dp).background(Color.LightGray)
                     else Modifier.fillMaxSize().background(Color.LightGray),
@@ -400,6 +403,48 @@ class WindowTest {
                 " w=" + ((d.right.value - d.left.value) * density).roundToInt() + " h=" + ((d.bottom.value - d.top.value) * density).roundToInt() + "\n")
         }
         File(context.getExternalFilesDir(null), "window-bounds.txt").writeText(out.toString())
+    }
+
+    @Test
+    fun phoneLayout_showsTheCompactChrome() {
+        show(state(), narrowDp = 360)
+        run {
+            val out = StringBuilder()
+            for (t in listOf("colorbar", "pad-stroke", "pad-fill", "palette-black", "color-custom", "toolbar", "tool-brush", "tool-tools", "undo", "redo", "headerbar", "settings-bar")) {
+                val d = rule.onNodeWithTag(t).getUnclippedBoundsInRoot()
+                out.append(t + ": x=" + d.left.value + ".." + d.right.value + " y=" + d.top.value + ".." + d.bottom.value + "\n")
+            }
+            File(context.getExternalFilesDir(null), "phone-bounds.txt").writeText(out.toString())
+        }
+        rule.onNodeWithTag("headerbar").assertIsDisplayed()
+        rule.onNodeWithTag("overview-toggle").assertDoesNotExist()
+        rule.onNodeWithTag("doc-sub").assertDoesNotExist()
+        rule.onNodeWithTag("toolbar").assertIsDisplayed()
+        rule.onNodeWithTag("tool-brush").assertIsDisplayed()
+        rule.onNodeWithTag("tool-tools").assertIsDisplayed()
+        rule.onNodeWithTag("colorbar").assertIsDisplayed()
+        rule.onNodeWithTag("palette-black").assertExists()
+        rule.onNodeWithTag("color-custom").assertIsDisplayed()
+        rule.onNodeWithTag("settings-bar").assertIsDisplayed()
+        shot("window-phone")
+    }
+
+    @Test
+    fun phoneLayout_sidebarLiesOverThePage() {
+        show(state(sidebar = true), narrowDp = 360)
+        rule.onNodeWithTag("sidebar").assertIsDisplayed()
+        rule.onNodeWithTag("sidebar-close").assertIsDisplayed()
+        shot("window-phone-sidebar")
+    }
+
+    @Test
+    fun darkTheme_showsTheSameChrome() {
+        show(state(sidebar = true, tabs = listOf(WindowTab(1, "One"), WindowTab(2, "Two", dirty = true))), dark = true)
+        rule.onNodeWithTag("headerbar").assertIsDisplayed()
+        rule.onNodeWithTag("colorbar").assertIsDisplayed()
+        rule.onNodeWithTag("toolbar").assertIsDisplayed()
+        rule.onNodeWithTag("tabbar").assertIsDisplayed()
+        shot("window-dark")
     }
 
     @Test
