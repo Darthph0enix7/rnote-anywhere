@@ -1,8 +1,13 @@
 package com.rnote.android.workspace
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -194,15 +199,19 @@ class WorkspaceStoreTest {
         val ref = NoteRef(w.id, emptyList(), created.name)
         val open = store.readNote(ref)
         assertEquals("first", text(open.bytes))
-        assertEquals(NoteStamp(5, created.modified), open.stamp)
+        assertEquals(5L, open.stamp.size)
+        assertEquals(created.modified, open.stamp.modified)
+        assertEquals(sha256Of(bytes("first")).toList(), open.stamp.hash.toList())
 
         val saved = store.writeNote(ref, bytes("second"), expect = open.stamp)
         assertEquals(6L, saved.size)
+        assertEquals(sha256Of(bytes("second")).toList(), saved.hash.toList())
         assertEquals("second", text(store.readNote(ref).bytes))
+        assertTrue(store.isUnchanged(ref, saved))
 
         assertEquals(ErrorCode.NAME_TAKEN, errorCode { store.writeNote(ref, bytes("third"), replace = false) })
         assertEquals("second", text(store.readNote(ref).bytes))
-        assertEquals(6L, store.stampNote(ref).size)
+        assertFalse(store.isUnchanged(ref, open.stamp))
     }
 
     @Test
@@ -543,5 +552,141 @@ class WorkspaceStoreTest {
             assertTrue(error.message.contains("missing.rnote"))
             assertEquals("file-not-found", error.code.wire)
         }
+    }
+
+    @Test
+    fun aDamagedListIsKeptAndEveryPrivateFolderIsAdoptedAgain() = runBlocking {
+        val root = File(temp.root, "w1")
+        newStore(root)
+        val school = store.createPrivateWorkspace(WorkspaceFields(name = "School"))
+        val work = store.createPrivateWorkspace(WorkspaceFields(name = "Work"))
+        store.createNote(school.id, emptyList(), name = "lecture", content = bytes("lecture"))
+        store.createNote(work.id, emptyList(), name = "todo", content = bytes("todo"))
+
+        // The list file is damaged: the notes are still in their folders.
+        File(root, "workspaces.json").writeText("{broken")
+
+        val again = WorkspaceStore.openWith(FakeStorage(), root)
+        val listed = again.listWorkspaces()
+        assertEquals(2, listed.size)
+        assertEquals(listOf("Workspace", "Workspace 2"), listed.map { it.name })
+        assertTrue(listed.all { it.kind == WorkspaceKind.PRIVATE })
+        // Both folders are reachable: the notes are not lost.
+        val names = listed.flatMap { w -> again.listFolder(w.id).map { it.name } }.sorted()
+        assertEquals(listOf("lecture.rnote", "todo.rnote"), names)
+        val lecture = listed.first { w -> again.listFolder(w.id).any { it.name == "lecture.rnote" } }
+        assertEquals("lecture", text(again.readNote(NoteRef(lecture.id, emptyList(), "lecture.rnote")).bytes))
+        // The damaged file was kept under a backup name, and the new list was saved.
+        assertTrue(root.list()!!.any { isMetaBackup(it) })
+        assertEquals(2, WorkspaceStore.openWith(FakeStorage(), root).listWorkspaces().size)
+    }
+
+    @Test
+    fun aReadFailureOfTheListIsAnError() = runBlocking {
+        val root = File(temp.root, "w1")
+        newStore(root)
+        createPrivate()
+        File(root, "workspaces.json").delete()
+        File(root, "workspaces.json").mkdirs()
+        try {
+            WorkspaceStore.openWith(FakeStorage(), root)
+            fail("expected an error")
+        } catch (error: WorkspaceException) {
+            assertEquals(ErrorCode.UNKNOWN, error.code)
+        }
+    }
+
+    @Test
+    fun aMissingPrivateFolderHasNothingToDelete() = runBlocking {
+        val root = File(temp.root, "w1")
+        newStore(root)
+        val w = createPrivate()
+        store.createNote(w.id, emptyList(), content = bytes("x"))
+        workspaceDir(root, w.id).deleteRecursively()
+        assertEquals(DeletionPreview(0, 0, 0), store.deletionPreview(w.id))
+        // Removing the workspace with its notes is not an error either.
+        assertEquals(DeletionPreview(0, 0, 0), store.removeWorkspace(w.id, deleteNotes = true))
+        assertEquals(emptyList<Workspace>(), store.listWorkspaces())
+    }
+
+    @Test
+    fun aReadDoesNotWaitForAWriteHoldingTheChangeLock() = runBlocking {
+        val root = File(temp.root, "w1")
+        newStore(root)
+        val w = createPrivate()
+        val note = store.createNote(w.id, emptyList(), content = bytes("one"))
+        var change: kotlinx.coroutines.Deferred<FolderEntry>? = null
+        store.withMutationLock {
+            coroutineScope {
+                val reading = async(Dispatchers.IO) {
+                    withTimeout(2000) { store.listFolder(w.id) }
+                }
+                assertEquals(listOf("note.rnote"), reading.await().map { it.name })
+                val listed = async(Dispatchers.IO) {
+                    withTimeout(2000) { store.listWorkspaces() }
+                }
+                assertEquals(listOf("School"), listed.await().map { it.name })
+                val readingNote = async(Dispatchers.IO) {
+                    withTimeout(2000) { store.readNote(NoteRef(w.id, emptyList(), note.name)) }
+                }
+                assertEquals("one", text(readingNote.await().bytes))
+                // A change waits for the lock. Seen outside coroutineScope so the scope does not
+                // wait for it while the lock is still held.
+                change = CoroutineScope(Dispatchers.IO).async {
+                    store.createNote(w.id, emptyList(), name = "second", content = bytes("two"))
+                }
+                delay(150)
+                assertFalse(change!!.isCompleted)
+            }
+        }
+        // The lock is free: the change goes ahead.
+        val created = change!!.await()
+        assertEquals("second.rnote", created.name)
+        assertEquals("two", text(store.readNote(NoteRef(w.id, emptyList(), "second.rnote")).bytes))
+    }
+
+    @Test
+    fun twoConcurrentWritesWithTheSameStampOnlyOneWins() = runBlocking {
+        val root = File(temp.root, "w1")
+        newStore(root)
+        val w = createPrivate()
+        val note = store.createNote(w.id, emptyList(), content = bytes("start"))
+        val ref = NoteRef(w.id, emptyList(), note.name)
+        val stamp = store.readNote(ref).stamp
+        repeat(10) { round ->
+            val before = store.readNote(ref).stamp
+            val results = coroutineScope {
+                listOf(
+                    async(Dispatchers.IO) { runCatching { store.writeNote(ref, bytes("A$round"), expect = before) } },
+                    async(Dispatchers.IO) { runCatching { store.writeNote(ref, bytes("B$round"), expect = before) } },
+                ).map { it.await() }
+            }
+            val succeeded = results.count { it.isSuccess }
+            val refused = results.count { it.exceptionOrNull() is WorkspaceException && (it.exceptionOrNull() as WorkspaceException).code == ErrorCode.MODIFIED }
+            assertEquals("round $round: ${results.map { it.exceptionOrNull() }}", 1, succeeded)
+            assertEquals(1, refused)
+        }
+        assertTrue(stamp.hash.isNotEmpty())
+    }
+
+    @Test
+    fun aRenameDuringAWriteDoesNotLoseTheWrite() = runBlocking {
+        val root = File(temp.root, "w1")
+        newStore(root)
+        val w = createPrivate()
+        val note = store.createNote(w.id, emptyList(), name = "note", content = bytes("v0"))
+        val ref = NoteRef(w.id, emptyList(), note.name)
+        repeat(10) { round ->
+            val stamp = store.readNote(ref).stamp
+            coroutineScope {
+                val write = async(Dispatchers.IO) { runCatching { store.writeNote(ref, bytes("v${round + 1}"), expect = stamp) } }
+                val duplicate = async(Dispatchers.IO) { runCatching { store.duplicateEntry(w.id, emptyList(), note.name) } }
+                write.await()
+                duplicate.await()
+            }
+        }
+        // Still one note under the name, and its content is one of the written ones.
+        assertEquals(listOf("note.rnote"), store.listFolder(w.id).filter { it.name.startsWith("note") && !it.name.contains(" - ") }.map { it.name })
+        assertTrue(text(store.readNote(ref).bytes).startsWith("v"))
     }
 }

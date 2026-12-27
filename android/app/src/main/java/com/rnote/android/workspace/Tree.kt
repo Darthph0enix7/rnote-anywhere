@@ -1,12 +1,30 @@
 package com.rnote.android.workspace
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+
 /**
- * The tree operations every storage shares, written once against [FsDir]. Rename, duplicate,
- * move, copy, trash and restore are expressed through the primitives of the folder, so a private
- * folder and a picked folder behave the same and fail the same way.
+ * The tree operations every storage shares, written once on top of the small operations of
+ * [FsDir]. Rename, duplicate, move, copy, trash and restore are the same for a private folder and
+ * a picked folder, including moving between the two.
+ *
+ * Data safety:
+ *  - A copied file is written while its SHA-256 is computed; a picked folder's copy is read back
+ *    and compared, and a difference fails with [ErrorCode.VERIFY_FAILED].
+ *  - A source is removed only after the whole copy, folders included, was written and verified.
+ *  - When a copy fails part way, the incomplete copy is removed and the source stays.
  */
 internal object Tree {
     private const val ORIGIN_SUFFIX = ".origin.json"
+    private val json = Json
 
     /** Lists the visible entries of a folder, sorted: folders first, then notes, then other files. */
     fun listDir(dir: FsDir): List<EntryInfo> = Names.sortEntries(dir.list().map { it.toEntry() })
@@ -25,105 +43,81 @@ internal object Tree {
     /** A folder's children as a set of lower-case names, ignoring hidden entries. */
     fun nameSet(dir: FsDir): Set<String> = dir.list().filter { !Names.isInternal(it.name) }.map { it.name.lowercase() }.toSet()
 
+    // -------------------------------------------------------------------------
+    // Notes and stamps
+    // -------------------------------------------------------------------------
+
     /**
-     * Reads a note's bytes in full, with the stamp the bytes were read at. The stamp is taken
-     * before the bytes are read, so a change in between shows up as a difference on the next
-     * write.
+     * Reads a note's bytes in full, with the stamp taken from the same bytes. The listing is read
+     * before the bytes, and the hash is of the bytes that were actually read, so the stamp
+     * describes exactly what the reader saw.
      */
     fun readNote(dir: FsDir, name: String): Pair<ByteArray, NoteStamp> {
         val child = findChild(dir, name)
         if (child == null || child.kind == EntryKind.FOLDER) fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" is no longer there.", name)
-        if (child.size > WorkspaceDefaults.MAX_FILE_BYTES) {
-            fail(ErrorCode.TOO_BIG, "The file is too large to open here (${Math.round(child.size / 1024.0 / 1024.0)} MB).", name)
-        }
-        val before = stampOf(dir, child)
-        val bytes = dir.read(name)
-        return bytes to before
+        if (child.size > WorkspaceDefaults.MAX_FILE_BYTES) fail(ErrorCode.TOO_BIG, tooBig(child.size), name)
+        val bytes = dir.openRead(name).use { readUpTo(it, WorkspaceDefaults.MAX_FILE_BYTES + 1) }
+        if (bytes.size > WorkspaceDefaults.MAX_FILE_BYTES) fail(ErrorCode.TOO_BIG, tooBig(bytes.size.toLong()), name)
+        val hash = sha256Of(bytes)
+        return bytes to NoteStamp(size = bytes.size.toLong(), modified = child.modified, hash = hash)
     }
 
-    /** The size and modified time of a note. */
-    fun statNote(dir: FsDir, name: String): NoteStamp {
-        // See stampMatches: a stamp part the storage does not report stays UNKNOWN and is not checked.
-        val child = findChild(dir, name)
-        if (child == null || child.kind == EntryKind.FOLDER) fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
-        return stampOf(dir, child)
-    }
+    private fun tooBig(bytes: Long): String =
+        "The file is too large to open here (${Math.round(bytes / 1024.0 / 1024.0)} MB)."
 
-    private fun stampOf(dir: FsDir, entry: EntryInfo): NoteStamp = if (dir.reportsMissingStamps) {
-        // A picked folder reports 0 for a size or time it does not know.
-        NoteStamp(
-            size = if (entry.size <= 0) NoteStamp.UNKNOWN else entry.size,
-            modified = NoteStamp.UNKNOWN,
-        )
-    } else {
-        NoteStamp(entry.size, entry.modified)
+    /** The stamp a write gives back: the bytes just written, and what the folder reports now. */
+    private fun stampAfterWrite(dir: FsDir, name: String, bytes: ByteArray): NoteStamp {
+        val entry = findChild(dir, name) ?: fail(ErrorCode.UNKNOWN, "Could not write \"$name\".", name)
+        return NoteStamp(size = bytes.size.toLong(), modified = entry.modified, hash = sha256Of(bytes))
     }
 
     /**
-     * Writes a note. The bytes go to a temporary file first and replace the note only when
-     * complete. `replace` must be true to replace an existing note, and `expect`, when given,
-     * refuses the write with [ErrorCode.MODIFIED] if the note's size or modified time changed since
-     * it was read: someone else changed it.
+     * Whether the note at `name` is still the one the stamp was taken from. When the folder reports
+     * both a size and a modified time and both are unchanged, it is. Otherwise (a time or size the
+     * provider did not report, or a time that did not change in the same second) the file is read
+     * and its SHA-256 compared with the stamp's. A change of the same size made elsewhere is
+     * caught by the hash; a time that moved without a byte changing is not a change.
      */
-    fun writeNote(dir: FsDir, name: String, bytes: ByteArray, replace: Boolean, expect: NoteStamp?, verified: Boolean = false): EntryInfo {
+    fun isUnchanged(dir: FsDir, name: String, stamp: NoteStamp): Boolean {
+        val entry = findChild(dir, name)
+        if (entry == null || entry.kind == EntryKind.FOLDER) return false
+        if (entry.size == stamp.size && entry.modified == stamp.modified && stamp.modified > 0) return true
+        return sameHash(dir.contentHash(name), stamp.hash)
+    }
+
+    /**
+     * Writes a note. `replace` must be true to replace an existing note, and `expect`, when given,
+     * refuses the write with [ErrorCode.MODIFIED] when the note changed since it was read (see
+     * [isUnchanged]). Returns the entry and the new stamp.
+     *
+     * A private folder writes one temporary file in the same folder and renames it over the note.
+     * A picked folder writes in place with mode "wt" and reads the file back; a difference fails
+     * with [ErrorCode.VERIFY_FAILED] so the caller keeps its recovery copy.
+     */
+    fun writeNote(dir: FsDir, name: String, bytes: ByteArray, replace: Boolean, expect: NoteStamp?): WrittenNote {
         Names.checkName(name)
         val existing = findChild(dir, name)
         if (existing != null && existing.kind == EntryKind.FOLDER) {
             fail(ErrorCode.CONFLICT, "\"$name\" is a folder, so a note can not have that name.", name)
         }
         if (existing != null && !replace) fail(ErrorCode.NAME_TAKEN, "\"$name\" is already there.", name)
-        if (existing != null && expect != null && !stampMatches(existing, expect)) {
+        if (existing != null && expect != null && !isUnchanged(dir, name, expect)) {
             fail(ErrorCode.MODIFIED, "\"$name\" was changed by someone else since it was read.", name)
         }
         if (existing == null) {
-            if (!verified) {
-                dir.writeNew(name, bytes)
-                return describe(dir, name, name)
+            dir.createFile(name) { out -> out.write(bytes) }
+            if (dir.writesInPlace && !sameHash(dir.contentHash(name), sha256Of(bytes))) {
+                dir.removeQuietly(name)
+                fail(ErrorCode.VERIFY_FAILED, "\"$name\" did not read back as it was written.", name)
             }
-            // A picked folder: write under the real name, read back, and remove it again when the
-            // read-back differs, so no half-written file stays under a real name.
-            dir.writeNew(name, bytes)
-            if (dir.matches(name, bytes)) return describe(dir, name, name)
-            dir.removeQuietly(name)
-            fail(ErrorCode.VERIFY_FAILED, "\"$name\" did not read back as it was written.", name)
-        }
-        if (!verified) {
-            val temporary = Names.tempName()
-            try {
-                dir.writeNew(temporary, bytes)
-                // The temporary is a new name: a crash up to here leaves the note as it was. The
-                // replacement itself happens inside the folder, which keeps the old bytes until
-                // the new ones are complete.
-                dir.store(temporary, name, true)
-            } finally {
-                dir.removeQuietly(temporary)
+        } else {
+            dir.writeInPlace(name) { out -> out.write(bytes) }
+            if (dir.writesInPlace && !sameHash(dir.contentHash(name), sha256Of(bytes))) {
+                fail(ErrorCode.VERIFY_FAILED, "\"$name\" did not read back as it was written. Keep your recovery copy.", name)
             }
-            return describe(dir, name, name)
         }
-        // A picked folder can not rename: write in place, then read back. A difference fails with
-        // VERIFY_FAILED so the caller keeps its recovery copy.
-        dir.overwrite(name, bytes)
-        if (!dir.matches(name, bytes)) {
-            fail(ErrorCode.VERIFY_FAILED, "\"$name\" did not read back as it was written. Keep your recovery copy.", name)
-        }
-        return describe(dir, name, name)
-    }
-
-    /**
-     * Whether a note is still the one a stamp was taken from. A stamp part the storage does not
-     * report ([NoteStamp.UNKNOWN]) is not checked. A changed time alone is not a change, because
-     * some providers keep stale times across writes; a changed size is.
-     */
-    fun stampMatches(entry: EntryInfo, expect: NoteStamp): Boolean {
-        if (expect.size != NoteStamp.UNKNOWN && entry.size != expect.size) return false
-        if (expect.modified != NoteStamp.UNKNOWN && expect.size == NoteStamp.UNKNOWN && entry.modified != expect.modified) return false
-        return true
-    }
-
-    private fun describe(dir: FsDir, name: String, forError: String): EntryInfo {
-        val entry = findChild(dir, name)
-        if (entry == null || entry.kind == EntryKind.FOLDER) fail(ErrorCode.UNKNOWN, "Could not write \"$forError\".", forError)
-        return entry
+        val entry = findChild(dir, name) ?: fail(ErrorCode.UNKNOWN, "Could not write \"$name\".", name)
+        return WrittenNote(entry, stampAfterWrite(dir, name, bytes))
     }
 
     private fun FsDir.removeQuietly(name: String) {
@@ -134,11 +128,15 @@ internal object Tree {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Folders, copies and moves
+    // -------------------------------------------------------------------------
+
     /** Creates a folder, refusing a name that is taken ignoring case. */
     fun makeFolder(dir: FsDir, name: String): EntryInfo {
         Names.checkName(name)
         if (findChildInsensitive(dir, name) != null) fail(ErrorCode.NAME_TAKEN, "\"$name\" is already there.", name)
-        val created = dir.mkdir(name)
+        val created = dir.createDir(name)
         return EntryInfo(EntryKind.FOLDER, created.name, 0, 0)
     }
 
@@ -150,7 +148,8 @@ internal object Tree {
 
     /**
      * Renames a folder, note or other file in place. A name that is taken ignoring case is
-     * refused. Changing only the case of a name is allowed.
+     * refused. Changing only the case of a name is allowed, also on a file system that ignores
+     * case: it goes through a temporary name.
      */
     fun renameEntry(dir: FsDir, name: String, to: String): EntryInfo {
         Names.checkName(to)
@@ -158,16 +157,16 @@ internal object Tree {
         val clash = findChildInsensitive(dir, to)
         if (clash != null && !Names.sameName(clash.name, name)) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already there.", to)
         if (clash != null && clash.name == name && name == to) return source
-        dir.move(name, to, false)
+        moveTo(dir, name, dir, to, replace = false)
         return findChild(dir, to) ?: fail(ErrorCode.UNKNOWN, "Could not rename \"$name\".", name)
     }
 
     /** Duplicates an entry in place under its duplicate name. */
     fun duplicateEntry(dir: FsDir, name: String): EntryInfo {
-        val source = findChild(dir, name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        if (findChild(dir, name) == null) fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
         val taken = nameSet(dir)
         val target = Names.duplicateName(name) { taken.contains(it.lowercase()) }
-        dir.store(name, target, false)
+        copyInto(dir, name, dir, target, replace = false)
         return findChild(dir, target) ?: fail(ErrorCode.UNKNOWN, "Could not duplicate \"$name\".", name)
     }
 
@@ -191,7 +190,6 @@ internal object Tree {
             ) {
                 fail(ErrorCode.INVALID_MOVE, "\"$name\" can not be moved inside itself.", name)
             }
-            // The same folder under the same name is nothing to do, not a folder put into itself.
             val sourceDir = fromDir.child(name)
             if (!fromDir.sameAs(toDir) && sourceDir != null && sourceDir.contains(toDir)) {
                 fail(ErrorCode.INVALID_MOVE, "\"$name\" can not be put inside itself.", name)
@@ -211,12 +209,47 @@ internal object Tree {
             if (existing != null && existing.kind != EntryKind.FOLDER && source.kind == EntryKind.FOLDER) {
                 fail(ErrorCode.NAME_TAKEN, "\"$name\" is a file.", name)
             }
-            toDir.moveFrom(fromDir, name, name, existing != null && existing.kind != EntryKind.FOLDER)
-            return findChild(toDir, name) ?: fail(ErrorCode.UNKNOWN, "Could not move \"$name\".", name)
+            return moveTo(fromDir, name, toDir, name, replace = true)
         }
         val chosen = freeNameFor(toDir, name)
-        toDir.moveFrom(fromDir, name, chosen, false)
-        return findChild(toDir, chosen) ?: fail(ErrorCode.UNKNOWN, "Could not move \"$name\".", name)
+        return moveTo(fromDir, name, toDir, chosen, replace = false)
+    }
+
+    /**
+     * Moves `fromDir/name` onto the fixed name `to` in `toDir`. Renames natively where the storage
+     * can; otherwise copies (verified) and removes the source only after the copy succeeded.
+     */
+    fun moveTo(fromDir: FsDir, name: String, toDir: FsDir, to: String, replace: Boolean): EntryInfo {
+        if (findChild(fromDir, name) == null) fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        val existing = findChild(toDir, to)
+        if (existing != null && !replace) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already there.", to)
+        if (existing == null && fromDir.sameAs(toDir)) {
+            // A rename in place, including one that only changes the case.
+            if (renameInPlace(toDir, name, to)) return findChild(toDir, to) ?: fail(ErrorCode.UNKNOWN, "Could not rename \"$name\".", name)
+        } else if (existing == null && toDir.renameFrom(fromDir, name, to)) {
+            return findChild(toDir, to) ?: fail(ErrorCode.UNKNOWN, "Could not move \"$name\".", name)
+        }
+        // Copy, verify, then remove the source. A failed copy leaves the source in place.
+        copyInto(fromDir, name, toDir, to, replace)
+        try {
+            fromDir.remove(name)
+        } catch (_: Exception) {
+            // The verified copy is complete; a source that could not be removed is left beside it.
+        }
+        return findChild(toDir, to) ?: fail(ErrorCode.UNKNOWN, "Could not move \"$name\".", name)
+    }
+
+    private fun renameInPlace(dir: FsDir, name: String, to: String): Boolean {
+        if (dir.renameFrom(dir, name, to)) return true
+        if (Names.sameName(name, to) && name != to) {
+            // Only the case changes, on a file system that ignores case: go through a temporary name.
+            val temp = Names.tempName()
+            if (dir.renameFrom(dir, name, temp)) {
+                if (dir.renameFrom(dir, temp, to)) return true
+                dir.renameFrom(dir, temp, name)
+            }
+        }
+        return false
     }
 
     /** Copies an entry into another folder (possibly another storage) under a free name. */
@@ -229,31 +262,136 @@ internal object Tree {
             }
         }
         val chosen = freeNameFor(toDir, name)
-        toDir.storeFrom(fromDir, name, chosen, false)
+        copyInto(fromDir, name, toDir, chosen, replace = false)
         return findChild(toDir, chosen) ?: fail(ErrorCode.UNKNOWN, "Could not copy \"$name\".", name)
     }
 
     /** Copies an entry onto a fixed name in another folder, replacing a file of that name when `replace`. */
     fun copyEntryAs(fromDir: FsDir, name: String, toDir: FsDir, to: String, replace: Boolean): EntryInfo {
-        toDir.storeFrom(fromDir, name, to, replace)
+        val source = findChild(fromDir, name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        if (source.kind == EntryKind.FOLDER) {
+            val sourceDir = fromDir.child(name)
+            if (sourceDir != null && sourceDir.contains(toDir)) {
+                fail(ErrorCode.INVALID_MOVE, "\"$name\" can not be put inside itself.", name)
+            }
+        }
+        copyInto(fromDir, name, toDir, to, replace)
         return findChild(toDir, to) ?: fail(ErrorCode.UNKNOWN, "Could not copy \"$name\".", name)
     }
 
-    /** Puts an entry in the trash folder under a free name and remembers the folder it came from. */
+    /**
+     * Copies `fromDir/name` into `toDir` as `to`. A file is streamed from its reader to the
+     * destination while its SHA-256 is computed; a picked folder's copy is read back and the
+     * checksums compared, a difference fails with [ErrorCode.VERIFY_FAILED]. A folder is copied
+     * child by child under the same rule. When anything fails, what was already copied is removed
+     * and the source stays.
+     */
+    fun copyInto(fromDir: FsDir, name: String, toDir: FsDir, to: String, replace: Boolean) {
+        val source = findChild(fromDir, name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        val existing = findChild(toDir, to)
+        if (source.kind == EntryKind.FOLDER) {
+            if (existing != null && existing.kind != EntryKind.FOLDER) {
+                fail(ErrorCode.CONFLICT, "\"$to\" is a file, so a folder can not have that name.", to)
+            }
+            if (existing == null) {
+                val created = toDir.createDir(to)
+                try {
+                    copyChildren(fromDir, name, created)
+                } catch (error: Exception) {
+                    toDir.removeQuietly(to)
+                    throw error
+                }
+            } else {
+                val created = toDir.subdir(to)
+                copyChildren(fromDir, name, created)
+            }
+            return
+        }
+        if (existing != null && existing.kind == EntryKind.FOLDER) {
+            fail(ErrorCode.CONFLICT, "\"$to\" is a folder, so a file can not have that name.", to)
+        }
+        if (existing != null && !replace) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already there.", to)
+        copyFile(fromDir, name, toDir, to, replace = existing != null)
+    }
+
+    /** Copies every visible child of `fromDir/name` into `dest`; what was copied is removed on failure. */
+    private fun copyChildren(fromDir: FsDir, name: String, dest: FsDir) {
+        val source = fromDir.subdir(name)
+        val added = ArrayList<String>()
+        try {
+            for (child in source.list()) {
+                // Hidden bookkeeping (the trash, origin records, unfinished writes) is not copied.
+                if (Names.isInternal(child.name)) continue
+                if (findChild(dest, child.name) != null) continue
+                if (child.kind == EntryKind.FOLDER) {
+                    val created = dest.createDir(child.name)
+                    added.add(child.name)
+                    copyChildren(source, child.name, created)
+                } else {
+                    copyFile(source, child.name, dest, child.name, replace = false)
+                    added.add(child.name)
+                }
+            }
+        } catch (error: Exception) {
+            for (item in added.asReversed()) dest.removeQuietly(item)
+            throw error
+        }
+    }
+
+    /**
+     * Copies the file `fromDir/name` into `toDir` as `to`. With `replace` the existing file is
+     * written in place (atomic for a private folder, mode "wt" for a picked folder).
+     */
+    private fun copyFile(fromDir: FsDir, name: String, toDir: FsDir, to: String, replace: Boolean) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val copy = { out: OutputStream ->
+            fromDir.openRead(name).use { input ->
+                val hashing = DigestOutputStream(out, digest)
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    hashing.write(buffer, 0, read)
+                }
+                hashing.flush()
+            }
+        }
+        if (!replace) {
+            // createFile removes its own half-written file when the write fails.
+            toDir.createFile(to) { out -> copy(out) }
+        } else {
+            toDir.writeInPlace(to) { out -> copy(out) }
+        }
+        if (toDir.writesInPlace) {
+            val expected = digest.digest()
+            if (!sameHash(toDir.contentHash(to), expected)) {
+                if (!replace) toDir.removeQuietly(to)
+                fail(ErrorCode.VERIFY_FAILED, "Could not write \"$to\": it did not read back as it was written.", to)
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // The trash
+    // -------------------------------------------------------------------------
+
+    /**
+     * Puts an entry in the trash folder under a free name and remembers the folder it came from.
+     * The origin record is written first; the entry is moved after it. A move that fails removes
+     * the record so the trash is as it was; the entry stays where it came from.
+     */
     fun trashEntry(fromDir: FsDir, name: String, fromSegments: List<String>, trash: FsDir): TrashItem {
         val source = findChild(fromDir, name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
         val taken = nameSet(trash)
         val target = Names.trashName(name) { taken.contains(it.lowercase()) }
-        trash.moveFrom(fromDir, name, target, false)
-        fromDir.removeQuietly(name)
         val removed = System.currentTimeMillis()
         val record = originRecord(fromSegments, removed)
+        val recordFile = recordName(target)
+        trash.createFile(recordFile) { out -> out.write(record) }
         try {
-            trash.writeNew(recordName(target), record)
+            moveTo(fromDir, name, trash, target, replace = false)
         } catch (error: Exception) {
-            // The original entry is already in the trash, so without a record it could only go back
-            // to the root. Delete the copy and let the caller try again.
-            trash.removeQuietly(target)
+            trash.removeQuietly(recordFile)
             throw error
         }
         val info = source.copy(name = target)
@@ -261,23 +399,10 @@ internal object Tree {
     }
 
     internal fun originRecord(segments: List<String>, removed: Long): ByteArray =
-        ("{\"from\":[" + segments.joinToString(",") { quote(it) } + "],\"removed\":$removed}").toByteArray(Charsets.UTF_8)
-
-    private fun quote(value: String): String {
-        val out = StringBuilder("\"")
-        for (ch in value) {
-            when {
-                ch == '"' -> out.append("\\\"")
-                ch == '\\' -> out.append("\\\\")
-                ch == '\n' -> out.append("\\n")
-                ch == '\r' -> out.append("\\r")
-                ch == '\t' -> out.append("\\t")
-                ch.code < 0x20 -> out.append("\\u%04x".format(ch.code))
-                else -> out.append(ch)
-            }
-        }
-        return out.append('"').toString()
-    }
+        buildJsonObject {
+            put("from", JsonArray(segments.map { JsonPrimitive(it) }))
+            put("removed", JsonPrimitive(removed))
+        }.toString().toByteArray(Charsets.UTF_8)
 
     /** The name of the hidden file that records where a trashed entry came from. */
     internal fun recordName(entryName: String): String = "$entryName$ORIGIN_SUFFIX"
@@ -287,7 +412,7 @@ internal object Tree {
         // The record is a hidden name, so it is looked up through the raw listing.
         if (!trash.rawNames().contains(recordName)) return emptyList()
         return try {
-            parseOrigin(trash.read(recordName))
+            parseOrigin(trash.openRead(recordName).use { readUpTo(it, 1024L * 1024L) })
         } catch (_: Exception) {
             // A damaged record: the entry goes back to the workspace root.
             emptyList()
@@ -297,50 +422,24 @@ internal object Tree {
     /** Reads the `from` list of a trash record; empty for anything damaged. */
     internal fun parseOrigin(bytes: ByteArray): List<String> {
         val text = bytes.toString(Charsets.UTF_8)
-        val key = "\"from\""
-        val start = text.indexOf(key)
-        if (start < 0) return emptyList()
-        val open = text.indexOf('[', start)
-        if (open < 0) return emptyList()
-        val close = text.indexOf(']', open + 1)
-        if (close < 0) return emptyList()
-        val out = ArrayList<String>()
-        var i = open + 1
-        while (i < close) {
-            if (text[i] != '"') {
-                i++
-                continue
-            }
-            val value = StringBuilder()
-            i++
-            while (i < close && text[i] != '"') {
-                if (text[i] == '\\' && i + 1 < close) {
-                    i++
-                    when (text[i]) {
-                        'n' -> value.append('\n')
-                        'r' -> value.append('\r')
-                        't' -> value.append('\t')
-                        'u' -> {
-                            val hex = text.substring(i + 1, minOf(i + 5, close))
-                            value.append(hex.toInt(16).toChar())
-                            i += 4
-                        }
-                        else -> value.append(text[i])
-                    }
-                } else {
-                    value.append(text[i])
-                }
-                i++
-            }
-            out.add(value.toString())
-            i++
+        val root = try {
+            json.parseToJsonElement(text).jsonObject
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val array = root["from"] as? JsonArray ?: return emptyList()
+        val out = ArrayList<String>(array.size)
+        for (element in array) {
+            val value = element as? JsonPrimitive ?: continue
+            if (value.isString) out.add(value.content)
         }
         return out
     }
 
     /**
      * Puts a trashed entry back where it came from. Missing folders are created. A name that is
-     * taken gets a duplicate suffix. Returns where the entry ended up.
+     * taken gets a duplicate suffix. The record is removed after the entry left the trash.
+     * Returns where the entry ended up.
      */
     fun restoreTrashEntry(workspaceRoot: FsDir, trash: FsDir, entryName: String): Pair<String, List<String>> {
         val record = readOrigin(trash, entryName)
@@ -357,10 +456,7 @@ internal object Tree {
             }
         }
         val target = freeNameFor(destination, entryName)
-        // A move that can not cross between folders copies instead and removes the source; a
-        // provider that can rename does it in place.
-        destination.moveFrom(trash, entryName, target, false)
-        trash.removeQuietly(entryName)
+        moveTo(trash, entryName, destination, target, replace = false)
         trash.removeQuietly(recordName(entryName))
         return target to segments
     }
@@ -375,7 +471,7 @@ internal object Tree {
                 current.subdir(segment)
             } else {
                 Names.checkName(segment)
-                current.mkdir(segment)
+                current.createDir(segment)
             }
         }
         return current
@@ -415,4 +511,19 @@ internal object Tree {
             }
         }
     }
+}
+
+/** Reads up to [limit] bytes from the stream. */
+internal fun readUpTo(stream: InputStream, limit: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (total < limit) {
+        val wanted = minOf(buffer.size.toLong(), limit - total).toInt()
+        val read = stream.read(buffer, 0, wanted)
+        if (read < 0) break
+        out.write(buffer, 0, read)
+        total += read
+    }
+    return out.toByteArray()
 }

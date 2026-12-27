@@ -68,16 +68,25 @@ data class NoteRef(
     val name: String,
 )
 
-/** The size and modified time of a note, kept from when it was read or written. */
+/**
+ * What a note was when it was read or written: its size, its modified time and the SHA-256 of
+ * its bytes. A write checks it: when size and time are both reported and unchanged the note has
+ * not changed; otherwise the file is read and the hash compared. A provider that reports no time
+ * or a late one is therefore not a conflict when the bytes are the same, and a same-size change
+ * made elsewhere is still caught.
+ */
 data class NoteStamp(
-    /** Bytes, or [UNKNOWN] when the storage does not report a size. */
+    /** Bytes. */
     val size: Long,
-    /** Milliseconds since 1970, or [UNKNOWN] when the storage does not report a usable time. */
+    /** Milliseconds since 1970; 0 when the storage does not report a time. */
     val modified: Long,
+    /** SHA-256 of the bytes that were read or written. */
+    val hash: ByteArray,
 ) {
-    companion object {
-        const val UNKNOWN: Long = -1
-    }
+    override fun equals(other: Any?): Boolean =
+        other is NoteStamp && size == other.size && modified == other.modified && hash.contentEquals(other.hash)
+
+    override fun hashCode(): Int = 31 * (31 * size.hashCode() + modified.hashCode()) + hash.contentHashCode()
 }
 
 /** A search hit: an entry anywhere in a workspace, with its folder. */
@@ -106,11 +115,14 @@ data class StorageInfo(
     val persistent: Boolean,
 )
 
+/** A note that was written: its entry and the stamp of the bytes written. */
+data class WrittenNote(val entry: EntryInfo, val stamp: NoteStamp)
+
 /** The bytes of a note and what the file system says about them. */
 data class OpenNote(
     val ref: NoteRef,
     val bytes: ByteArray,
-    /** Size and modified time the bytes were read at. A write checks these. */
+    /** Size, time and hash the bytes were read at. A write checks these. */
     val stamp: NoteStamp,
 )
 

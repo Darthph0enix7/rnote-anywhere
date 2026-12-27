@@ -3,6 +3,8 @@ package com.rnote.android.workspace
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
@@ -40,6 +42,14 @@ class WorkspaceStore private constructor(
     private var records: List<WorkspaceMeta.Stored> = emptyList()
     private var loaded = false
 
+    /**
+     * One lock for everything that changes a workspace, its list or its files: a mutation holds
+     * it from the first check to the last write, so two calls in flight (an autosave during a
+     * rename or a move) run one after the other. Listing, reading and search do not take it and
+     * never wait for a long write.
+     */
+    private val mutation = Mutex()
+
     /** What changed, in order. Collect it to refresh a folder listing or the workspace list. */
     val changeFlow: SharedFlow<WorkspaceChange> get() = changes.asSharedFlow()
 
@@ -58,10 +68,52 @@ class WorkspaceStore private constructor(
     // the storage's, so a test can run the file work on a thread of its own.
     private suspend inline fun <T> onIo(crossinline work: () -> T): T = withContext(storage.io) { work() }
 
+    /** A change, one at a time: the lock is held for the whole operation, then the work runs on IO. */
+    private suspend inline fun <T> onWrite(crossinline work: () -> T): T = withContext(storage.io) {
+        mutation.withLock { work() }
+    }
+
+    /** Runs `work` under the change lock; for a test that needs the lock held, nothing else. */
+    internal suspend fun <T> withMutationLock(work: suspend () -> T): T = mutation.withLock { work() }
+
     private fun load() {
         if (loaded) return
         loaded = true
         records = meta.read()
+        if (meta.damaged) adoptPrivateFolders()
+    }
+
+    /**
+     * A damaged list lost which workspaces there were, but the notes are still in the folders of
+     * `rnote-workspaces`. Every folder becomes a private workspace again, named "Workspace",
+     * "Workspace 2", ... The recovered list is saved right away.
+     */
+    private fun adoptPrivateFolders() {
+        val root = privateRoot().file
+        val folders = (root.listFiles() ?: emptyArray())
+            .filter { it.isDirectory && !Names.isInternal(it.name) && !it.name.startsWith(TEMP_PREFIX) }
+            .map { it.name }
+            .sorted()
+        val adopted = ArrayList<WorkspaceMeta.Stored>()
+        for (id in folders) {
+            if (records.any { it.id == id }) continue
+            adopted.add(
+                WorkspaceMeta.Stored(
+                    id = id,
+                    name = nextWorkspaceName(records + adopted),
+                    color = WorkspaceDefaults.COLOR,
+                    icon = WorkspaceDefaults.ICON,
+                    kind = WorkspaceKind.PRIVATE,
+                    folderUri = null,
+                    folderName = null,
+                    raw = kotlinx.serialization.json.JsonObject(emptyMap()),
+                ),
+            )
+        }
+        if (adopted.isNotEmpty()) {
+            records = records + adopted
+            save()
+        }
     }
 
     private fun save() {
@@ -123,7 +175,7 @@ class WorkspaceStore private constructor(
     )
 
     /** Makes a private workspace: its notes go into a new folder in the app's private storage. */
-    suspend fun createPrivateWorkspace(fields: WorkspaceFields = WorkspaceFields()): Workspace = onIo {
+    suspend fun createPrivateWorkspace(fields: WorkspaceFields = WorkspaceFields()): Workspace = onWrite {
         guarded("create the workspace") {
             load()
             val record = WorkspaceMeta.Stored(
@@ -136,7 +188,7 @@ class WorkspaceStore private constructor(
                 folderName = null,
                 raw = kotlinx.serialization.json.JsonObject(emptyMap()),
             )
-            privateRoot().mkdir(record.id)
+            privateRoot().createDir(record.id)
             records = records + record
             save()
             emit(WorkspaceChange(record.id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
@@ -149,7 +201,7 @@ class WorkspaceStore private constructor(
      * picker granted; its persistable read and write permission is taken and kept. Removing such a
      * workspace later only forgets it; nothing in the folder is deleted.
      */
-    suspend fun addFolderWorkspace(treeUri: Uri, fields: WorkspaceFields = WorkspaceFields()): Workspace = onIo {
+    suspend fun addFolderWorkspace(treeUri: Uri, fields: WorkspaceFields = WorkspaceFields()): Workspace = onWrite {
         guarded("add the folder") {
             load()
             saf.takePermission(treeUri)
@@ -217,7 +269,7 @@ class WorkspaceStore private constructor(
      * stored in it may be switched. A workspace that already is a folder keeps its notes wherever
      * they are. The old private folder is removed to leave nothing behind.
      */
-    suspend fun setWorkspaceFolder(id: String, treeUri: Uri): Workspace = onIo {
+    suspend fun setWorkspaceFolder(id: String, treeUri: Uri): Workspace = onWrite {
         guarded("change the folder") {
             load()
             val record = find(id)
@@ -233,6 +285,7 @@ class WorkspaceStore private constructor(
             )
             records = records.map { if (it.id == id) updated else it }
             save()
+            if (previous.kind == WorkspaceKind.FOLDER) releaseIfUnused(previous.folderUri, id)
             if (previous.kind == WorkspaceKind.PRIVATE) {
                 try {
                     File(privateRoot().file, previous.id).deleteRecursively()
@@ -262,14 +315,16 @@ class WorkspaceStore private constructor(
      * name is given. Used when the old folder is gone and the user picks it again. A private
      * workspace is switched with [setWorkspaceFolder].
      */
-    suspend fun reassignFolder(id: String, treeUri: Uri): Workspace = onIo {
+    suspend fun reassignFolder(id: String, treeUri: Uri): Workspace = onWrite {
         guarded("change the folder") {
             load()
             val record = find(id)
             saf.takePermission(treeUri)
+            val previous = record.folderUri
             val updated = record.copy(folderUri = treeUri.toString(), folderName = folderNameOf(treeUri))
             records = records.map { if (it.id == id) updated else it }
             save()
+            if (previous != null && previous != updated.folderUri) releaseIfUnused(previous, id)
             emit(WorkspaceChange(id, emptyList(), null, WorkspaceChange.Action.WORKSPACES))
             describe(updated)
         }
@@ -295,18 +350,20 @@ class WorkspaceStore private constructor(
         return trimmed
     }
 
-    private fun suggestWorkspaceName(): String {
-        val used = records.map { it.name.trim().lowercase() }.toSet()
+    private fun suggestWorkspaceName(): String = nextWorkspaceName(records)
+
+    private fun nextWorkspaceName(existing: List<WorkspaceMeta.Stored>): String {
+        val used = existing.map { it.name.trim().lowercase() }.toSet()
         if ("workspace" !in used) return "Workspace"
         for (i in 2 until 100_000) {
             val candidate = "Workspace $i"
             if (candidate.lowercase() !in used) return candidate
         }
-        return "Workspace ${records.size + 1}"
+        return "Workspace ${existing.size + 1}"
     }
 
     /** Renames, recolours or changes the icon of a workspace. */
-    suspend fun updateWorkspace(id: String, fields: WorkspaceFields): Workspace = onIo {
+    suspend fun updateWorkspace(id: String, fields: WorkspaceFields): Workspace = onWrite {
         guarded("save the workspace") {
             load()
             val record = find(id)
@@ -331,7 +388,7 @@ class WorkspaceStore private constructor(
     }
 
     /** Moves a workspace to another position in the list. */
-    suspend fun reorderWorkspace(id: String, toIndex: Int): Unit = onIo {
+    suspend fun reorderWorkspace(id: String, toIndex: Int): Unit = onWrite {
         guarded("reorder the workspaces") {
             load()
             val from = records.indexOfFirst { it.id == id }
@@ -355,7 +412,9 @@ class WorkspaceStore private constructor(
             load()
             val record = find(id)
             if (record.kind == WorkspaceKind.FOLDER) return@onIo DeletionPreview(0, 0, 0)
-            Tree.countUnder(rootOf(record, create = false))
+            val dir = File(privateRoot().file, record.id)
+            // A private folder that is already gone has nothing to delete.
+            if (!dir.isDirectory) DeletionPreview(0, 0, 0) else Tree.countUnder(PrivateDir(dir))
         }
     }
 
@@ -365,7 +424,7 @@ class WorkspaceStore private constructor(
      * the user how many notes go with it ([deletionPreview]). `deleteNotes = true` deletes its
      * folder, trash included. A missing private folder is not an error.
      */
-    suspend fun removeWorkspace(id: String, deleteNotes: Boolean = false): DeletionPreview? = onIo {
+    suspend fun removeWorkspace(id: String, deleteNotes: Boolean = false): DeletionPreview? = onWrite {
         guarded("remove the workspace") {
             load()
             val record = find(id)
@@ -378,7 +437,7 @@ class WorkspaceStore private constructor(
                     wsError(ErrorCode.UNKNOWN, "Could not delete the notes of \"${record.name}\".")
                 }
             } else if (record.kind == WorkspaceKind.FOLDER) {
-                record.folderUri?.let { saf.releasePermission(Uri.parse(it)) }
+                releaseIfUnused(record.folderUri, id)
             }
             records = records.filter { it.id != id }
             save()
@@ -445,7 +504,7 @@ class WorkspaceStore private constructor(
     // -------------------------------------------------------------------------
 
     /** Creates a folder inside `segments`. The name must be free, ignoring case. */
-    suspend fun createFolder(workspace: String, segments: List<String>, name: String): FolderEntry = onIo {
+    suspend fun createFolder(workspace: String, segments: List<String>, name: String): FolderEntry = onWrite {
         guarded("create the folder", name) {
             load()
             val dir = dirAt(find(workspace), segments, create = false)
@@ -465,7 +524,7 @@ class WorkspaceStore private constructor(
         segments: List<String> = emptyList(),
         name: String? = null,
         content: ByteArray = ByteArray(0),
-    ): FolderEntry = onIo {
+    ): FolderEntry = onWrite {
         load()
         val record = find(workspace)
         val dir = dirAt(record, segments, create = false)
@@ -475,9 +534,9 @@ class WorkspaceStore private constructor(
             Names.uniqueNoteName({ taken.contains(it.lowercase()) }, preferred)
         }
         guarded("create the note", chosen) {
-            val entry = Tree.writeNote(dir, chosen, content, replace = false, expect = null, verified = isPicked(record))
-            emit(WorkspaceChange(workspace, segments, entry.name, WorkspaceChange.Action.CREATED))
-            FolderEntry(workspace, segments, entry)
+            val written = Tree.writeNote(dir, chosen, content, replace = false, expect = null)
+            emit(WorkspaceChange(workspace, segments, written.entry.name, WorkspaceChange.Action.CREATED))
+            FolderEntry(workspace, segments, written.entry)
         }
     }
 
@@ -491,36 +550,41 @@ class WorkspaceStore private constructor(
         }
     }
 
-    /** The size and modified time of a note now, to see whether it changed since it was read. */
-    suspend fun stampNote(ref: NoteRef): NoteStamp = onIo {
+    /**
+     * Whether the note is still the one a stamp was taken from. True when the folder reports the
+     * same size and time, or when the bytes have the same SHA-256. False for a changed note or one
+     * that is gone.
+     */
+    suspend fun isUnchanged(ref: NoteRef, stamp: NoteStamp): Boolean = onIo {
         guarded("read the note", ref.name) {
             load()
             val dir = dirAt(find(ref.workspace), ref.segments, create = false)
-            Tree.statNote(dir, ref.name)
+            Tree.isUnchanged(dir, ref.name, stamp)
         }
     }
 
     /**
-     * Writes a note. A note that exists is replaced only with `replace = true` (the default is to
-     * refuse, so a creator and an editor can not overwrite each other by accident). With `expect`,
-     * the write is refused with [ErrorCode.MODIFIED] when the note's size or modified time changed
-     * since it was read: someone else changed it. The previous bytes stay in place until the new
-     * ones are complete; on a picked folder they are written in place and read back, and a
-     * read-back that differs fails with [ErrorCode.VERIFY_FAILED].
+     * Writes a note and returns its new stamp. A note that exists is replaced only with
+     * `replace = true` (the default is to refuse, so a creator and an editor can not overwrite each
+     * other by accident). With `expect`, the write is refused with [ErrorCode.MODIFIED] when the
+     * note changed since it was read: when its size or time differ and its bytes hash differently
+     * (see [isUnchanged]). A private note is written to one temporary file and renamed over the
+     * note; on a picked folder it is written in place and read back, and a read-back that differs
+     * fails with [ErrorCode.VERIFY_FAILED] so the caller keeps its recovery copy.
      */
-    suspend fun writeNote(ref: NoteRef, bytes: ByteArray, expect: NoteStamp? = null, replace: Boolean = true): FolderEntry = onIo {
+    suspend fun writeNote(ref: NoteRef, bytes: ByteArray, expect: NoteStamp? = null, replace: Boolean = true): NoteStamp = onWrite {
         guarded("save the note", ref.name) {
             load()
             val record = find(ref.workspace)
             val dir = dirAt(record, ref.segments, create = false)
-            val entry = Tree.writeNote(dir, ref.name, bytes, replace = replace, expect = expect, verified = isPicked(record))
-            emit(WorkspaceChange(ref.workspace, ref.segments, entry.name, WorkspaceChange.Action.CHANGED))
-            FolderEntry(ref.workspace, ref.segments, entry)
+            val written = Tree.writeNote(dir, ref.name, bytes, replace = replace, expect = expect)
+            emit(WorkspaceChange(ref.workspace, ref.segments, written.entry.name, WorkspaceChange.Action.CHANGED))
+            written.stamp
         }
     }
 
     /** Renames a folder, note or other file in place. The new name must be free ignoring case. */
-    suspend fun renameEntry(workspace: String, segments: List<String>, name: String, to: String): FolderEntry = onIo {
+    suspend fun renameEntry(workspace: String, segments: List<String>, name: String, to: String): FolderEntry = onWrite {
         guarded("rename the entry", name) {
             load()
             val dir = dirAt(find(workspace), segments, create = false)
@@ -531,7 +595,7 @@ class WorkspaceStore private constructor(
     }
 
     /** Duplicates a folder or a note in place: `note - 1.rnote`, as on the desktop. */
-    suspend fun duplicateEntry(workspace: String, segments: List<String>, name: String): FolderEntry = onIo {
+    suspend fun duplicateEntry(workspace: String, segments: List<String>, name: String): FolderEntry = onWrite {
         guarded("duplicate the entry", name) {
             load()
             val dir = dirAt(find(workspace), segments, create = false)
@@ -547,7 +611,7 @@ class WorkspaceStore private constructor(
      * gets a duplicate name (`note - 1.rnote`), or, when `replace` is set and the destination is a
      * file, replaces it. Moving a folder inside itself is refused ([ErrorCode.INVALID_MOVE]).
      */
-    suspend fun moveEntry(from: EntryRef, to: EntryRef, replace: Boolean = false): FolderEntry = onIo {
+    suspend fun moveEntry(from: EntryRef, to: EntryRef, replace: Boolean = false): FolderEntry = onWrite {
         guarded("move the entry", from.name) {
             load()
             val source = find(from.workspace)
@@ -570,7 +634,7 @@ class WorkspaceStore private constructor(
     }
 
     /** Copies a folder, note or other file into another folder or workspace under a free name. */
-    suspend fun copyEntry(from: EntryRef, to: EntryRef): FolderEntry = onIo {
+    suspend fun copyEntry(from: EntryRef, to: EntryRef): FolderEntry = onWrite {
         guarded("copy the entry", from.name) {
             load()
             val source = find(from.workspace)
@@ -587,7 +651,7 @@ class WorkspaceStore private constructor(
      * Copies a note under a chosen name in a folder, replacing an existing file of that name when
      * `replace` is set. Used for "save a copy" into a folder of the app.
      */
-    suspend fun copyNoteAs(from: EntryRef, to: EntryRef, replace: Boolean = false): FolderEntry = onIo {
+    suspend fun copyNoteAs(from: EntryRef, to: EntryRef, replace: Boolean = false): FolderEntry = onWrite {
         guarded("copy the note", from.name) {
             load()
             val source = find(from.workspace)
@@ -601,7 +665,7 @@ class WorkspaceStore private constructor(
     }
 
     /** Deletes a folder, note or other file for good. This does not use the trash. */
-    suspend fun deleteEntry(workspace: String, segments: List<String>, name: String): Unit = onIo {
+    suspend fun deleteEntry(workspace: String, segments: List<String>, name: String): Unit = onWrite {
         guarded("delete the entry", name) {
             load()
             val dir = dirAt(find(workspace), segments, create = false)
@@ -614,7 +678,7 @@ class WorkspaceStore private constructor(
      * Moves an entry into the workspace's trash. A name already in the trash gets a duplicate
      * suffix; the entry keeps a record of the folder it came from, so restoring puts it back there.
      */
-    suspend fun trashEntry(workspace: String, segments: List<String>, name: String): TrashItem = onIo {
+    suspend fun trashEntry(workspace: String, segments: List<String>, name: String): TrashItem = onWrite {
         guarded("move the entry to the trash", name) {
             load()
             val record = find(workspace)
@@ -645,7 +709,7 @@ class WorkspaceStore private constructor(
      * Puts a trashed entry back where it came from, creating missing folders. A name that is taken
      * there gets a duplicate suffix. Returns the entry.
      */
-    suspend fun restoreFromTrash(workspace: String, name: String): FolderEntry = onIo {
+    suspend fun restoreFromTrash(workspace: String, name: String): FolderEntry = onWrite {
         guarded("restore the entry from the trash", name) {
             load()
             val record = find(workspace)
@@ -660,7 +724,7 @@ class WorkspaceStore private constructor(
     }
 
     /** Removes one entry from the trash for good. */
-    suspend fun deleteFromTrash(workspace: String, name: String): Unit = onIo {
+    suspend fun deleteFromTrash(workspace: String, name: String): Unit = onWrite {
         guarded("delete from the trash", name) {
             load()
             val record = find(workspace)
@@ -678,7 +742,7 @@ class WorkspaceStore private constructor(
     }
 
     /** Removes everything in a workspace's trash. */
-    suspend fun emptyTrash(workspace: String): Unit = onIo {
+    suspend fun emptyTrash(workspace: String): Unit = onWrite {
         guarded("empty the trash") {
             load()
             val trash = trashOf(find(workspace), create = true)
@@ -691,7 +755,7 @@ class WorkspaceStore private constructor(
      * The name a removed entry would get in the trash, for a message shown before removing
      * (`"note.rnote"` stays, or becomes `"note - 1.rnote"`).
      */
-    suspend fun trashPreviewName(workspace: String, name: String): String = onIo {
+    suspend fun trashPreviewName(workspace: String, name: String): String = onWrite {
         guarded("check the trash", name) {
             load()
             val trash = trashOf(find(workspace), create = true)
@@ -734,7 +798,20 @@ class WorkspaceStore private constructor(
     // Storage access
     // -------------------------------------------------------------------------
 
-    private fun isPicked(record: WorkspaceMeta.Stored): Boolean = record.kind == WorkspaceKind.FOLDER
+    /**
+     * Releases the persisted permission of a folder no workspace uses any more. A folder shared by
+     * two workspaces keeps its permission: the other one still needs it.
+     */
+    private fun releaseIfUnused(folderUri: String?, leaving: String) {
+        val uri = folderUri ?: return
+        val stillUsed = records.any { it.id != leaving && it.kind == WorkspaceKind.FOLDER && it.folderUri == uri }
+        if (!stillUsed) {
+            try {
+                saf.releasePermission(Uri.parse(uri))
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private fun privateRoot(): PrivateDir {
         if (!privateRootDir.exists() && !privateRootDir.mkdirs()) wsError(ErrorCode.UNKNOWN, "Could not open the app's storage.")
@@ -769,23 +846,25 @@ class WorkspaceStore private constructor(
     private fun trashOf(record: WorkspaceMeta.Stored, create: Boolean): FsDir {
         val root = rootOf(record, create)
         for (name in root.rawNames()) if (name == Names.TRASH_SEGMENT) return root.subdir(name)
-        if (create) return root.mkdir(Names.TRASH_SEGMENT)
+        if (create) return root.createDir(Names.TRASH_SEGMENT)
         wsError(ErrorCode.FOLDER_NOT_FOUND, "The workspace has no trash.")
     }
 
     companion object {
         /** Opens the workspace store: reads the saved list from the app's storage on a background thread. */
         suspend fun open(context: android.content.Context): WorkspaceStore = withContext(Dispatchers.IO) {
-            val storage = AppStorage(context.applicationContext)
-            val store = WorkspaceStore(storage, context.applicationContext.filesDir)
-            store.load()
-            store
+            guarded("open the workspace storage", null) {
+                val storage = AppStorage(context.applicationContext)
+                val store = WorkspaceStore(storage, context.applicationContext.filesDir)
+                store.load()
+                store
+            }
         }
 
         /** A store with supplied services and storage folder, for tests. */
         internal fun openWith(storage: AppStorage, base: File): WorkspaceStore {
             val store = WorkspaceStore(storage, base)
-            store.load()
+            guarded("open the workspace storage", null) { store.load() }
             return store
         }
 

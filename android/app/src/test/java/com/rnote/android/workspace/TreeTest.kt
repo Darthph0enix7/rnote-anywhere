@@ -58,13 +58,16 @@ class TreeTest {
     fun readsAndWritesANoteAndRefusesToOverwriteWithoutAsking() {
         val root = dir()
         val created = Tree.writeNote(root, "note.rnote", bytes("first"), replace = false, expect = null)
-        assertEquals(5L, created.size)
+        assertEquals(5L, created.entry.size)
         val (read, stamp) = Tree.readNote(root, "note.rnote")
         assertEquals("first", text(read))
-        assertEquals(NoteStamp(5, created.modified), stamp)
+        assertEquals(5L, stamp.size)
+        assertEquals(created.entry.modified, stamp.modified)
+        assertEquals(sha256Of(bytes("first")).toList(), stamp.hash.toList())
+        assertEquals(stamp, created.stamp)
 
         val saved = Tree.writeNote(root, "note.rnote", bytes("second"), replace = true, expect = stamp)
-        assertEquals(6L, saved.size)
+        assertEquals(6L, saved.entry.size)
         assertEquals("second", text(Tree.readNote(root, "note.rnote").first))
 
         assertEquals(ErrorCode.NAME_TAKEN, codeOf { Tree.writeNote(root, "note.rnote", bytes("third"), replace = false, expect = null) })
@@ -85,35 +88,49 @@ class TreeTest {
     }
 
     @Test
-    fun aStampWithUnknownPartsIsCheckedOnWhatIsKnown() {
-        assertTrue(Tree.stampMatches(EntryInfo(EntryKind.NOTE, "note.rnote", 12345, 4), NoteStamp(4, NoteStamp.UNKNOWN)))
-        assertFalse(Tree.stampMatches(EntryInfo(EntryKind.NOTE, "note.rnote", 0, 5), NoteStamp(4, NoteStamp.UNKNOWN)))
-        assertTrue(Tree.stampMatches(EntryInfo(EntryKind.NOTE, "note.rnote", 0, 4), NoteStamp(4, 0)))
-        assertFalse(Tree.stampMatches(EntryInfo(EntryKind.NOTE, "note.rnote", 0, 4), NoteStamp(NoteStamp.UNKNOWN, 1)))
-        assertTrue(Tree.stampMatches(EntryInfo(EntryKind.NOTE, "note.rnote", 0, 0), NoteStamp(NoteStamp.UNKNOWN, 0)))
+    fun aChangeOfTheSameSizeMadeElsewhereIsRefused() {
+        val root = dir()
+        Tree.writeNote(root, "note.rnote", bytes("mine"), replace = false, expect = null)
+        val (_, stamp) = Tree.readNote(root, "note.rnote")
+        // Same size, different bytes, written by another program: the size is unchanged, the time
+        // may be the same second. The hash of the bytes decides, so this is a conflict.
+        File(rootPath(), "note.rnote").writeText("ours")
+        assertEquals(ErrorCode.MODIFIED, codeOf { Tree.writeNote(root, "note.rnote", bytes("new!"), replace = true, expect = stamp) })
+        assertEquals("ours", text(Tree.readNote(root, "note.rnote").first))
+        assertFalse(Tree.isUnchanged(root, "note.rnote", stamp))
     }
 
     @Test
-    fun aPickedFolderLeavesMissingStampsUnknown() {
+    fun aTimeThatMovedWithoutAByteChangedIsNotAChangeButSizeAndTimeTogetherAre() {
+        val root = dir()
+        Tree.writeNote(root, "note.rnote", bytes("mine"), replace = false, expect = null)
+        val (_, stamp) = Tree.readNote(root, "note.rnote")
+        // Only the time changed: the bytes are the same, so the write is allowed.
+        assertTrue(File(rootPath(), "note.rnote").setLastModified(stamp.modified + 60_000))
+        assertTrue(Tree.isUnchanged(root, "note.rnote", stamp))
+        val saved = Tree.writeNote(root, "note.rnote", bytes("ours"), replace = true, expect = stamp)
+        assertEquals("ours", text(Tree.readNote(root, "note.rnote").first))
+        // The new stamp has the new time and the hash of the new bytes.
+        assertEquals(sha256Of(bytes("ours")).toList(), saved.stamp.hash.toList())
+    }
+
+    @Test
+    fun aFolderThatReportsNoTimeOrSizeIsCheckedByTheHash() {
         val root = dir()
         File(rootPath(), "note.rnote").writeText("mine")
         val picked = ZeroTimeDir(root)
         val (_, stamp) = Tree.readNote(picked, "note.rnote")
-        assertEquals(NoteStamp(4, NoteStamp.UNKNOWN), stamp)
-        // The stamp matches although the provider reports no time.
+        assertEquals(0L, stamp.modified)
+        assertEquals(4L, stamp.size)
+        // No time is reported: the bytes are compared. The same bytes are not a conflict.
+        assertTrue(Tree.isUnchanged(picked, "note.rnote", stamp))
         Tree.writeNote(picked, "note.rnote", bytes("ours"), replace = true, expect = stamp)
         assertEquals("ours", text(Tree.readNote(picked, "note.rnote").first))
-    }
-
-    @Test
-    fun aWriteWithANewerTimeButTheSameSizeIsAllowed() {
-        val root = dir()
-        Tree.writeNote(root, "note.rnote", bytes("mine"), replace = false, expect = null)
-        val stamp = Tree.statNote(root, "note.rnote")
-        File(rootPath(), "note.rnote").writeText("ours")
-        // Different bytes, same size: this is not detected, only the size and the time are checked.
-        Tree.writeNote(root, "note.rnote", bytes("ours"), replace = true, expect = stamp)
-        assertEquals("ours", text(Tree.readNote(root, "note.rnote").first))
+        // Different bytes of the same size with no time: the hash catches it.
+        val saved = Tree.readNote(picked, "note.rnote").second
+        File(rootPath(), "note.rnote").writeText("else")
+        assertFalse(Tree.isUnchanged(picked, "note.rnote", saved))
+        assertEquals(ErrorCode.MODIFIED, codeOf { Tree.writeNote(picked, "note.rnote", bytes("x"), replace = true, expect = saved) })
     }
 
     @Test
@@ -186,7 +203,7 @@ class TreeTest {
         Tree.makeFolder(b, "dst")
         val note = Tree.writeNote(a.subdir("src"), "plan.rnote", bytes("plan"), replace = false, expect = null)
 
-        val moved = Tree.moveEntry(a.subdir("src"), note.name, a, replace = false, fromPath = listOf("src"), into = emptyList())
+        val moved = Tree.moveEntry(a.subdir("src"), note.entry.name, a, replace = false, fromPath = listOf("src"), into = emptyList())
         assertEquals("plan.rnote", moved.name)
         assertEquals(emptyList<String>(), Tree.listDir(a.subdir("src")).map { it.name })
         assertEquals("plan", text(Tree.readNote(a, "plan.rnote").first))
@@ -268,7 +285,7 @@ class TreeTest {
         val root = dir()
         Tree.makeFolder(root, "term")
         Tree.writeNote(root.subdir("term"), "lecture.rnote", bytes("lecture"), replace = false, expect = null)
-        val trash = root.mkdir(".trash")
+        val trash = root.createDir(".trash")
 
         val trashed = Tree.trashEntry(root.subdir("term"), "lecture.rnote", listOf("term"), trash)
         assertEquals("lecture.rnote", trashed.name)
@@ -289,7 +306,7 @@ class TreeTest {
     @Test
     fun keepsSameNameEntriesInTheTrashAndRestoresThemUnderFreeNames() {
         val root = dir()
-        val trash = root.mkdir(".trash")
+        val trash = root.createDir(".trash")
         Tree.writeNote(root, "note.rnote", bytes("one"), replace = false, expect = null)
         Tree.trashEntry(root, "note.rnote", emptyList(), trash)
         Tree.writeNote(root, "note.rnote", bytes("two"), replace = false, expect = null)
@@ -308,7 +325,7 @@ class TreeTest {
         val root = dir()
         Tree.makeFolder(root, "project")
         Tree.writeNote(root.subdir("project"), "note.rnote", bytes("x"), replace = false, expect = null)
-        val trash = root.mkdir(".trash")
+        val trash = root.createDir(".trash")
         Tree.trashEntry(root.subdir("project"), "note.rnote", listOf("project"), trash)
         root.remove("project")
         val (name, segments) = Tree.restoreTrashEntry(root, trash, "note.rnote")
@@ -320,7 +337,7 @@ class TreeTest {
     @Test
     fun aDamagedOriginRecordGoesToTheRoot() {
         val root = dir()
-        val trash = root.mkdir(".trash")
+        val trash = root.createDir(".trash")
         Tree.writeNote(root, "note.rnote", bytes("x"), replace = false, expect = null)
         val trashed = Tree.trashEntry(root, "note.rnote", emptyList(), trash)
         File(rootPath(), ".trash/${trashed.name}.origin.json").writeText("{broken")
@@ -334,7 +351,7 @@ class TreeTest {
     @Test
     fun trashesAndRestoresFoldersWithTheirContent() {
         val root = dir()
-        val trash = root.mkdir(".trash")
+        val trash = root.createDir(".trash")
         Tree.makeFolder(root, "book")
         Tree.writeNote(root.subdir("book"), "note.rnote", bytes("p1"), replace = false, expect = null)
         assertEquals("book", Tree.trashEntry(root, "book", emptyList(), trash).name)
@@ -353,14 +370,14 @@ class TreeTest {
         Tree.writeNote(root, "b.rnote", bytes("b"), replace = false, expect = null)
         File(rootPath(), "other.pdf").writeText("pdf")
         File(rootPath(), ".hidden").writeText("h")
-        root.mkdir(".trash")
+        root.createDir(".trash")
         assertEquals(DeletionPreview(notes = 2, others = 1, folders = 1), Tree.countUnder(root))
     }
 
     @Test
     fun emptiesTheTrashIncludingHiddenRecords() {
         val root = dir()
-        val trash = root.mkdir(".trash")
+        val trash = root.createDir(".trash")
         Tree.writeNote(root, "note.rnote", bytes("1"), replace = false, expect = null)
         Tree.trashEntry(root, "note.rnote", emptyList(), trash)
         assertEquals(2, trash.rawNames().size)
@@ -386,15 +403,8 @@ class TreeTest {
         assertEquals(WorkspaceDefaults.MAX_FILE_BYTES + 1, Tree.listDir(root).first { it.name == "big.rnote" }.size)
     }
 
-    /** A folder that reports one file with a chosen size. */
-    private class ReportingDir(private val base: FsDir, private val fileName: String, private val size: Long) : FsDir by base {
-        override fun list(): List<RawEntry> = base.list().map { if (it.name == fileName) it.copy(size = size) else it }
-    }
-
     /** A folder whose files have no modified time, as some picked folders report them. */
     private class ZeroTimeDir(private val base: FsDir) : FsDir by base {
-        override val reportsMissingStamps: Boolean get() = true
-
         override fun list(): List<RawEntry> = base.list().map { it.copy(modified = 0) }
     }
 

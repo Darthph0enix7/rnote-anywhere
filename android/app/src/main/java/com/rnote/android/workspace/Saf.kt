@@ -4,14 +4,15 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.os.StatFs
-import android.os.storage.StorageManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.io.File
-import java.io.FileOutputStream
+import java.io.FileNotFoundException
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * A folder the user picked with the Storage Access Framework, seen through [FsDir].
@@ -19,12 +20,12 @@ import java.io.FileOutputStream
  * A folder is listed with one children query, never a query per entry: that is what DocumentFile
  * does and it is very slow. A picked folder can not rename atomically, so a new file is created
  * empty and its bytes are written with mode "wt" in one go; an existing file is written in place
- * with mode "wt". Both are read back and compared, and a difference fails with
- * [ErrorCode.VERIFY_FAILED] so the caller keeps its recovery copy.
+ * with mode "wt". Both are read back and compared by the caller, and a difference fails with
+ * [ErrorCode.VERIFY_FAILED] so the caller keeps its recovery copy. The folder itself never
+ * deletes a source it copied: [Tree] does that only after the copy was verified.
  *
  * Providers differ. Some report no size, no modified time, or a size or time that does not follow
- * a write. What the storage does not report stays 0 and is not checked: the store takes a stamp
- * with [NoteStamp.UNKNOWN] there.
+ * a write. A stamp then falls back to the content's SHA-256 (see [Tree.isUnchanged]).
  */
 internal class SafDir(
     private val resolver: ContentResolver,
@@ -32,7 +33,7 @@ internal class SafDir(
     override val name: String,
     val treeUri: Uri,
 ) : FsDir {
-    override val reportsMissingStamps: Boolean get() = true
+    override val writesInPlace: Boolean get() = true
 
     private fun docUri(id: String = documentId): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
 
@@ -89,164 +90,135 @@ internal class SafDir(
         return dir(found)
     }
 
-    override fun mkdir(name: String): FsDir {
-        val created = DocumentsContract.createDocument(resolver, docUri(), Document.MIME_TYPE_DIR, name)
-            ?: fail(ErrorCode.UNKNOWN, "Could not create the folder \"$name\".", name)
-        return SafDir(resolver, DocumentsContract.getDocumentId(created), name, treeUri)
-    }
-
-    override fun remove(name: String) {
-        val found = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
-        if (!DocumentsContract.deleteDocument(resolver, docUri(found.id))) {
-            fail(ErrorCode.UNKNOWN, "Could not delete \"$name\".", name)
-        }
-    }
-
     private fun tooBig(bytes: Long): String =
         "The file is too large to open here (${Math.round(bytes / 1024.0 / 1024.0)} MB)."
 
-    override fun read(name: String): ByteArray {
+    override fun openRead(name: String): InputStream {
         val found = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        if (found.isFolder) fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" is a folder, not a note.", name)
         if (found.size > WorkspaceDefaults.MAX_FILE_BYTES) fail(ErrorCode.TOO_BIG, tooBig(found.size), name)
-        val bytes = resolver.openInputStream(docUri(found.id))?.use { readUpTo(it, WorkspaceDefaults.MAX_FILE_BYTES + 1) }
-            ?: fail(ErrorCode.UNKNOWN, "Could not read \"$name\".", name)
-        if (bytes.size > WorkspaceDefaults.MAX_FILE_BYTES) fail(ErrorCode.TOO_BIG, tooBig(bytes.size.toLong()), name)
-        return bytes
-    }
-
-    private fun createFile(name: String): Uri =
-        DocumentsContract.createDocument(resolver, docUri(), "application/octet-stream", name)
-            ?: fail(ErrorCode.UNKNOWN, "Could not create \"$name\".", name)
-
-    private fun writeAt(uri: Uri, bytes: ByteArray, name: String) {
-        val out = resolver.openOutputStream(uri, "wt") ?: fail(ErrorCode.UNKNOWN, "Could not write \"$name\".", name)
-        out.use { stream ->
-            stream.write(bytes)
-            (stream as? FileOutputStream)?.fd?.sync()
+        return try {
+            resolver.openInputStream(docUri(found.id)) ?: fail(ErrorCode.UNKNOWN, "Could not read \"$name\".", name)
+        } catch (error: FileNotFoundException) {
+            fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        } catch (error: SecurityException) {
+            fail(ErrorCode.PERMISSION_DENIED, "The app is not allowed to read \"$name\".", name)
         }
     }
 
-    /** Makes a new file and writes the bytes with mode "wt". Removes it again when the write fails. */
-    private fun writeNewFile(name: String, bytes: ByteArray) {
-        val created = createFile(name)
-        try {
-            writeAt(created, bytes, name)
+    /** The display name the provider gave a document, or null when it can not be read. */
+    private fun displayName(id: String): String? = try {
+        resolver.query(docUri(id), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun createDocument(mime: String, name: String): String {
+        val created = try {
+            DocumentsContract.createDocument(resolver, docUri(), mime, name)
         } catch (error: Exception) {
+            fail(codeOf(error), "Could not create \"$name\".", name)
+        } ?: fail(ErrorCode.UNKNOWN, "Could not create \"$name\".", name)
+        val id = DocumentsContract.getDocumentId(created)
+        val actual = displayName(id) ?: name
+        if (actual != name) {
+            // A provider that gives the new document another name would leave a file the app can
+            // not find under the name it asked for. Remove it and report the failure.
             try {
                 DocumentsContract.deleteDocument(resolver, created)
             } catch (_: Exception) {
             }
+            fail(ErrorCode.UNKNOWN, "Could not create \"$name\": the folder gave it another name.", name)
+        }
+        return id
+    }
+
+    private fun writeAt(uri: Uri, name: String, write: (OutputStream) -> Unit) {
+        val out = try {
+            resolver.openOutputStream(uri, "wt")
+        } catch (error: Exception) {
+            fail(codeOf(error), "Could not write \"$name\".", name)
+        } ?: fail(ErrorCode.UNKNOWN, "Could not write \"$name\".", name)
+        out.use { stream -> write(stream); stream.flush() }
+    }
+
+    override fun createFile(name: String, write: (OutputStream) -> Unit): String {
+        if (row(name) != null) fail(ErrorCode.NAME_TAKEN, "\"$name\" is already there.", name)
+        val id = createDocument("application/octet-stream", name)
+        try {
+            writeAt(docUri(id), name, write)
+        } catch (error: Exception) {
+            // A file whose write failed is removed again: no half-written file stays under a real name.
+            try {
+                DocumentsContract.deleteDocument(resolver, docUri(id))
+            } catch (_: Exception) {
+            }
             throw error
         }
+        return name
     }
 
-    override fun writeNew(name: String, bytes: ByteArray) {
-        writeNewFile(name, bytes)
-    }
-
-    override fun overwrite(name: String, bytes: ByteArray) {
+    override fun writeInPlace(name: String, write: (OutputStream) -> Unit) {
         val found = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
-        writeAt(docUri(found.id), bytes, name)
+        if (found.isFolder) fail(ErrorCode.CONFLICT, "\"$name\" is a folder.", name)
+        writeAt(docUri(found.id), name, write)
     }
 
-    override fun store(fromName: String, to: String, replace: Boolean) = storeFrom(this, fromName, to, replace)
-
-    override fun storeFrom(fromDir: FsDir, fromName: String, to: String, replace: Boolean) {
-        val source = fromDir as? SafDir ?: fail(ErrorCode.UNKNOWN, "Could not reach \"$fromName\".", fromName)
-        val from = source.row(fromName) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
-        val toRow = row(to)
-        if (from.isFolder) {
-            if (toRow != null && !toRow.isFolder) {
-                fail(ErrorCode.CONFLICT, "\"$to\" is a file, so a folder can not have that name.", to)
-            }
-            copyTree(source.dir(from), this, toRow, to)
-            return
-        }
-        if (toRow != null && toRow.isFolder) {
-            fail(ErrorCode.CONFLICT, "\"$to\" is a folder, so a file can not have that name.", to)
-        }
-        if (toRow != null && !replace) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already there.", to)
-        copyFile(from, source, this, toRow, to)
+    override fun createDir(name: String): FsDir {
+        if (row(name) != null) fail(ErrorCode.NAME_TAKEN, "\"$name\" is already there.", name)
+        val id = createDocument(Document.MIME_TYPE_DIR, name)
+        return SafDir(resolver, id, name, treeUri)
     }
 
-    /** Copies a file row of [source] into [into] under `to`, replacing [existing] when given. */
-    private fun copyFile(from: Row, source: SafDir, into: SafDir, existing: Row?, to: String) {
-        val bytes = source.openChild(from)
-        if (existing == null) {
-            into.writeNewFile(to, bytes)
-            return
-        }
-        into.writeAt(into.docUri(existing.id), bytes, to)
-        if (!into.matches(to, bytes)) {
-            fail(ErrorCode.VERIFY_FAILED, "Could not write \"$to\": it did not read back as it was written.", to)
-        }
+    override fun renameFrom(fromDir: FsDir, fromName: String, to: String): Boolean {
+        if (fromDir !is SafDir) return false
+        if (fromDir.treeUri != treeUri || fromDir.documentId != documentId) return false
+        val found = row(fromName) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
+        if (row(to) != null) return false
+        val renamed = try {
+            DocumentsContract.renameDocument(resolver, docUri(found.id), to)
+        } catch (_: Exception) {
+            // A provider that can not rename: the caller copies and removes instead.
+            return false
+        } ?: return false
+        val newId = DocumentsContract.getDocumentId(renamed)
+        val actual = displayName(newId) ?: to
+        // A rename that only changes upper and lower case can be refused by a case-insensitive
+        // provider: then the name is unchanged and the caller tries through a temporary name.
+        if (actual != to) return false
+        return true
     }
 
-    private fun openChild(from: Row): ByteArray =
-        resolver.openInputStream(docUri(from.id))?.use { readUpTo(it, WorkspaceDefaults.MAX_FILE_BYTES + 1) }
-            ?: fail(ErrorCode.UNKNOWN, "Could not read \"${from.name}\".", from.name)
-
-    /** Copies the folder [from] into [into] under [to], into [existing] when given. */
-    private fun copyTree(from: SafDir, into: SafDir, existing: Row?, to: String = from.name) {
-        val destination = when {
-            existing == null -> into.mkdir(to) as SafDir
-            existing.isFolder -> dir(existing)
-            else -> fail(ErrorCode.CONFLICT, "\"$to\" is a file, so a folder can not have that name.", to)
+    override fun remove(name: String) {
+        val found = row(name) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$name\" no longer exists.", name)
+        val deleted = try {
+            DocumentsContract.deleteDocument(resolver, docUri(found.id))
+        } catch (error: Exception) {
+            fail(codeOf(error), "Could not delete \"$name\".", name)
         }
-        for (child in from.rows()) {
-            // Only unfinished writes are left out. Anything else would be lost when a folder is copied.
-            if (child.name.startsWith(".rnote-tmp-")) continue
-            if (child.isFolder) {
-                copyTree(from.dir(child), destination, destination.row(child.name), child.name)
-            } else {
-                copyFile(child, from, destination, destination.row(child.name), child.name)
-            }
-        }
-    }
-
-    override fun move(fromName: String, to: String, replace: Boolean) = moveFrom(this, fromName, to, replace)
-
-    override fun moveFrom(fromDir: FsDir, fromName: String, to: String, replace: Boolean) {
-        val source = fromDir as? SafDir ?: fail(ErrorCode.UNKNOWN, "Could not reach \"$fromName\".", fromName)
-        val found = source.row(fromName) ?: fail(ErrorCode.FILE_NOT_FOUND, "\"$fromName\" no longer exists.", fromName)
-        val existing = row(to)
-        if (existing != null) {
-            if (!replace) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already there.", to)
-            if (found.isFolder || existing.isFolder) fail(ErrorCode.NAME_TAKEN, "\"$to\" is already a folder.", to)
-        }
-        // A provider that can rename does it in place where the folders are the same.
-        if (existing == null && source.documentId == documentId) {
-            if (DocumentsContract.renameDocument(resolver, docUri(found.id), to) != null) return
-        }
-        if (existing == null) {
-            if (found.isFolder) {
-                copyTree(source.dir(found), this, null, to)
-            } else {
-                copyFile(found, source, this, null, to)
-            }
-            source.remove(fromName)
-            return
-        }
-        copyFile(found, source, this, existing, to)
-        source.remove(fromName)
+        if (!deleted) fail(ErrorCode.UNKNOWN, "Could not delete \"$name\".", name)
     }
 
     override fun contains(other: FsDir): Boolean {
         if (other !is SafDir) return false
-        return other.documentId == documentId || other.documentId.startsWith("$documentId/")
+        return other.treeUri == treeUri && (other.documentId == documentId || other.documentId.startsWith("$documentId/"))
     }
 
-    override fun sameAs(other: FsDir): Boolean = other is SafDir && other.documentId == documentId
+    override fun sameAs(other: FsDir): Boolean =
+        other is SafDir && other.treeUri == treeUri && other.documentId == documentId
 
-    override fun matches(name: String, bytes: ByteArray): Boolean {
-        val found = row(name) ?: return false
-        if (found.size != 0L && found.size != bytes.size.toLong()) return false
+    override fun contentHash(name: String): ByteArray? {
+        val found = row(name) ?: return null
+        if (found.isFolder) return null
         return try {
             resolver.openInputStream(docUri(found.id))?.use { stream ->
-                readUpTo(stream, bytes.size.toLong() + 1).contentEquals(bytes)
-            } ?: false
+                // The content decides, never a reported size that may be late.
+                sha256Of(stream)
+            }
         } catch (_: Exception) {
-            false
+            null
         }
     }
 }
@@ -338,10 +310,10 @@ internal open class AppStorage(val context: Context?) {
 
     open fun filesDir(): File = context?.filesDir ?: throw IllegalStateException("no context")
 
+    /** The space of the volume the app's private storage is on. StatFs(filesDir) needs API 18. */
     open fun stats(): DiskSpace {
         val app = context ?: throw IllegalStateException("no context")
-        val volume = app.getSystemService(StorageManager::class.java)?.getStorageVolume(app.filesDir)
-        val stat = StatFs(volume?.directory?.path ?: app.filesDir.absolutePath)
+        val stat = StatFs(app.filesDir.absolutePath)
         return DiskSpace(stat.totalBytes, stat.availableBytes)
     }
 }
