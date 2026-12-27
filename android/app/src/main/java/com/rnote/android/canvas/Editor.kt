@@ -36,6 +36,9 @@ data class EditorState(
 /** The visible part and the bounds of the document, in document coordinates. For scrollbars. */
 data class ViewState(val x: Double, val y: Double, val width: Double, val height: Double, val document: List<Double>)
 
+/** A document without the pixels of its images, and those of them that are new. */
+class RecoveryData(val document: Snapshot, val images: Map<Long, ByteArray>)
+
 /**
  * An open note: engine, drawing and input. The rest of the app only talks to this class, on the main
  * thread. It works without a view, and is shown by setting it as the editor of a [CanvasView].
@@ -188,8 +191,50 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         notifyState()
     }
 
+    /** Show a document that was stored as [RecoveryData]. Returns how many of its images are missing. */
+    fun load(snapshot: Snapshot, images: Map<Long, ByteArray>): Int {
+        var missing = 0
+        replace {
+            it.load(snapshot)
+            missing = it.bitmapKeys().count { key -> !(images[key]?.let { pixels -> it.restorePixels(key, pixels) } ?: false) }
+        }
+        return missing
+    }
+
     /** The document as it is now, to be written to a file on another thread. */
     fun snapshot(): Snapshot = engine.snapshot()
+
+    /** For the recovery copy. Only contains the images that are not in [known] yet. */
+    fun recoveryData(known: Set<Long>): RecoveryData {
+        val images = engine.bitmapKeys().filter { it !in known }.mapNotNull { key -> engine.bitmapPixels(key)?.let { key to it } }
+        return RecoveryData(engine.recoverySnapshot(), images.toMap())
+    }
+
+    // For import and export
+
+    /** Where something new goes, in document coordinates. By default near the left upper corner of the view. */
+    internal fun insertPosition(x: Double?, y: Double?): Pair<Double, Double> {
+        val (left, top, zoom) = engine.view()
+        if (x != null && y != null) return (left + x) / zoom to (top + y) / zoom
+        val bounds = engine.documentBounds()
+        return maxOf((left + INSERT_OFFSET) / zoom, bounds[0]) to maxOf((top + INSERT_OFFSET) / zoom, bounds[1])
+    }
+
+    /** Insert everything [add] prepares as one step. */
+    internal fun insertPictures(adjustDocument: Boolean, add: (Engine) -> Unit) {
+        engine.importCancel()
+        add(engine)
+        apply(engine.importFinish(adjustDocument))
+    }
+
+    internal suspend fun loadFonts(files: List<String>) {
+        if (files.isNotEmpty() && Fonts.load(context, files) && !closed) apply(engine.fontsChanged())
+    }
+
+    internal suspend fun loadFontsForExport() {
+        Fonts.load(context)
+        loadFonts(engine.cjkFiles(true).asList())
+    }
 
     /** Whether a stroke or another movement is in progress. */
     val busy get() = penIsDown
@@ -357,7 +402,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     /** Load missing fonts for Chinese, Japanese and Korean. Until then, boxes are shown. */
     private fun loadMissingFonts() {
         val files = engine.cjkFiles(false).asList()
-        if (files.isNotEmpty()) scope.launch { if (Fonts.load(context, files)) apply(engine.fontsChanged()) }
+        if (files.isNotEmpty()) scope.launch { loadFonts(files) }
     }
 
     // Keyboard
@@ -524,6 +569,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         const val MULTI_CLICK_MS = 400
         const val MULTI_CLICK_DP = 12
         const val CURSOR_MARGIN = 24
+        const val INSERT_OFFSET = 32
 
         val TEXT_SHORTCUTS = mapOf(
             KeyEvent.KEYCODE_B to """{"font_weight":700}""",
