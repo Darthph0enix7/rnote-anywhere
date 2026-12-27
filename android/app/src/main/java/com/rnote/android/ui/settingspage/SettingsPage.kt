@@ -169,7 +169,8 @@ private val HoverOptions = listOf(
 /**
  * The whole settings page.
  *
- * @param settings the app's own settings; [onSettings] is called with the changed value.
+ * @param settings the app's own settings; [onSettings] is called with a change to apply, as
+ *   [AppSettingsStore.update] takes it, so a change made elsewhere is never undone.
  * @param engine the engine configuration; [onEngine] is called with the changed value.
  * @param document the document of the open note, as JSON in the form of `EngineConfig`; null
  *   when no note is open (the format and document rows are then disabled).
@@ -180,7 +181,7 @@ private val HoverOptions = listOf(
 @Composable
 fun SettingsPage(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     engine: EngineConfig,
     onEngine: (EngineConfig) -> Unit,
     document: JsonObject?,
@@ -210,7 +211,7 @@ fun SettingsPage(
                         document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
                         windowSize = windowSize,
                         onDocument = { onDocument(it.json) },
-                        onSavePreset = { doc?.let { onSettings(settings.copy(pageFormat = it.pageFormat())) } },
+                        onSavePreset = { doc?.let { d -> onSettings { it.copy(pageFormat = d.pageFormat()) } } },
                         onRestorePreset = { settings.pageFormat?.let { f -> doc?.let { onDocument(it.withPageFormat(f).json) } } },
                         canRestore = isPageFormat(settings.pageFormat),
                     )
@@ -221,7 +222,7 @@ fun SettingsPage(
                         windowSize = windowSize,
                         onDocument = { onDocument(it.json) },
                         onPicking = { target -> onPickColor(target, doc?.colorOf(target) ?: DocumentConfigEditor(defaultDocumentConfig()).colorOf(target)) },
-                        onSavePreset = { doc?.let { onSettings(settings.copy(documentLook = it.look())) } },
+                        onSavePreset = { doc?.let { d -> onSettings { s -> s.copy(documentLook = d.look()) } } },
                         onRestorePreset = { settings.documentLook?.let { look -> doc?.let { onDocument(it.withLook(look).json) } } },
                         canRestore = isDocumentLook(settings.documentLook),
                     )
@@ -250,7 +251,7 @@ fun SettingsPage(
 @Composable
 private fun GeneralGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     engine: EngineConfig,
     onEngine: (EngineConfig) -> Unit,
     hasDoc: Boolean,
@@ -260,7 +261,7 @@ private fun GeneralGroup(
             title = "Autosave",
             subtitle = "Enable or disable autosave",
             checked = settings.autosave,
-            onCheckedChange = { onSettings(settings.copy(autosave = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(autosave = it) } },
             testTag = "setting-autosave",
         )
         RowLine()
@@ -268,7 +269,7 @@ private fun GeneralGroup(
             SpinRow(
                 value = settings.autosaveIntervalSecs.toDouble(), min = 5.0, max = 9999.0, step = 1.0, digits = 0,
                 label = "Autosave Interval (secs)",
-                onChange = { onSettings(settings.copy(autosaveIntervalSecs = Math.round(it).toInt().coerceIn(5, 9999))) },
+                onChange = { onChangeValue -> onSettings { s -> s.copy(autosaveIntervalSecs = Math.round(onChangeValue).toInt().coerceIn(5, 9999)) } },
                 enabled = settings.autosave,
                 testTag = "setting-autosave-interval",
             )
@@ -286,14 +287,14 @@ private fun GeneralGroup(
             title = "Inertial Touch Scrolling",
             subtitle = "Set whether touch scrolling on the canvas is inertial.",
             checked = settings.inertialScrolling,
-            onCheckedChange = { onSettings(settings.copy(inertialScrolling = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(inertialScrolling = it) } },
             testTag = "setting-inertial",
         )
         RowLine()
         ControlsRow("Regular Cursor", "Set the regular cursor") {
             CursorPicker(
                 value = settings.hoverCursorId,
-                onSelect = { onSettings(settings.copy(hoverCursorId = it)) },
+                onSelect = { onSettings { s -> s.copy(hoverCursorId = it) } },
                 label = "Regular Cursor",
                 testTag = "setting-regular-cursor",
             )
@@ -303,14 +304,14 @@ private fun GeneralGroup(
             title = "Show Drawing Cursor",
             subtitle = "Set whether the drawing cursor is visible",
             checked = settings.showDrawingCursor,
-            onCheckedChange = { onSettings(settings.copy(showDrawingCursor = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(showDrawingCursor = it) } },
             testTag = "setting-show-drawing-cursor",
         )
         RowLine()
         ControlsRow("Drawing Cursor", "Set the drawing cursor", enabled = settings.showDrawingCursor) {
             CursorPicker(
                 value = settings.drawingCursor,
-                onSelect = { onSettings(settings.copy(drawingCursor = it)) },
+                onSelect = { onSettings { s -> s.copy(drawingCursor = it) } },
                 label = "Drawing Cursor",
                 testTag = "setting-drawing-cursor",
                 enabled = settings.showDrawingCursor,
@@ -460,7 +461,7 @@ private fun changeShortcut(engine: EngineConfig, key: String, style: String, mod
 @Composable
 private fun ButtonShortcutsGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     engine: EngineConfig,
     onEngine: (EngineConfig) -> Unit,
     windowSize: IntSize,
@@ -488,7 +489,7 @@ private fun ButtonShortcutsGroup(
                             title = "Moves the Page",
                             subtitle = "Hold the button to move the page. Turn this off to use the action above.",
                             checked = settings.secondButtonMovesPage,
-                            onCheckedChange = { onSettings(settings.copy(secondButtonMovesPage = it)) },
+                            onCheckedChange = { onSettings { s -> s.copy(secondButtonMovesPage = it) } },
                             testTag = "setting-second-button-moves-page",
                         )
                     }
@@ -503,7 +504,7 @@ private fun ButtonShortcutsGroup(
 @Composable
 private fun TouchGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     engine: EngineConfig,
     onEngine: (EngineConfig) -> Unit,
     windowSize: IntSize,
@@ -513,7 +514,7 @@ private fun TouchGroup(
             title = "Draw With Touch Input",
             subtitle = "A finger draws instead of moving the page",
             checked = settings.touchDrawing,
-            onCheckedChange = { onSettings(settings.copy(touchDrawing = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(touchDrawing = it) } },
             testTag = "setting-touch-drawing",
         )
         RowLine()
@@ -521,7 +522,7 @@ private fun TouchGroup(
             title = "Block Pinch to Zoom",
             subtitle = "Two fingers only move the page",
             checked = settings.blockPinchZoom,
-            onCheckedChange = { onSettings(settings.copy(blockPinchZoom = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(blockPinchZoom = it) } },
             testTag = "setting-block-pinch",
         )
         RowLine()
@@ -529,7 +530,7 @@ private fun TouchGroup(
             title = "Respect Borders When Pasting",
             subtitle = "Pasted strokes stay inside the page borders",
             checked = settings.respectBorders,
-            onCheckedChange = { onSettings(settings.copy(respectBorders = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(respectBorders = it) } },
             testTag = "setting-respect-borders",
         )
         RowLine()
@@ -553,7 +554,7 @@ private fun TouchGroup(
             title = "Left-Handed Layout",
             subtitle = "Sidebar and tool bars on the other side",
             checked = settings.leftHanded,
-            onCheckedChange = { onSettings(settings.copy(leftHanded = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(leftHanded = it) } },
             testTag = "setting-left-handed",
         )
     }
@@ -562,7 +563,7 @@ private fun TouchGroup(
 @Composable
 private fun PenGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
     val anchorFirst = rememberRnoteAnchor()
@@ -577,7 +578,7 @@ private fun PenGroup(
             RnoteDropdown(
                 options = actionOptions,
                 selected = actionId(settings.penFirstButton),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(penFirstButton = a)) } },
+                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(penFirstButton = a) } } },
                 anchor = anchorFirst,
                 windowSize = windowSize,
                 label = "First Side Button",
@@ -588,7 +589,7 @@ private fun PenGroup(
             RnoteDropdown(
                 options = modeOptions,
                 selected = penModeId(settings.penFirstButtonMode),
-                onSelect = { id -> penModeById(id)?.let { m -> onSettings(settings.copy(penFirstButtonMode = m)) } },
+                onSelect = { id -> penModeById(id)?.let { m -> onSettings { it.copy(penFirstButtonMode = m) } } },
                 anchor = anchorFirstMode,
                 windowSize = windowSize,
                 label = "First Side Button: mode",
@@ -602,7 +603,7 @@ private fun PenGroup(
             RnoteDropdown(
                 options = actionOptions,
                 selected = actionId(settings.penSecondButton),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(penSecondButton = a)) } },
+                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(penSecondButton = a) } } },
                 anchor = anchorSecond,
                 windowSize = windowSize,
                 label = "Second Side Button",
@@ -614,7 +615,7 @@ private fun PenGroup(
             RnoteDropdown(
                 options = modeOptions,
                 selected = penModeId(settings.penSecondButtonMode),
-                onSelect = { id -> penModeById(id)?.let { m -> onSettings(settings.copy(penSecondButtonMode = m)) } },
+                onSelect = { id -> penModeById(id)?.let { m -> onSettings { it.copy(penSecondButtonMode = m) } } },
                 anchor = anchorSecondMode,
                 windowSize = windowSize,
                 label = "Second Side Button: mode",
@@ -629,7 +630,7 @@ private fun PenGroup(
             title = "Eraser End",
             subtitle = "The eraser end of the pen erases",
             checked = settings.eraserEnd,
-            onCheckedChange = { onSettings(settings.copy(eraserEnd = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(eraserEnd = it) } },
             testTag = "setting-eraser-end",
         )
         RowLine()
@@ -637,7 +638,7 @@ private fun PenGroup(
             title = "Low-Latency Ink",
             subtitle = "Draw ink straight to the screen. Turn this off if ink flickers.",
             checked = settings.lowLatencyInk,
-            onCheckedChange = { onSettings(settings.copy(lowLatencyInk = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(lowLatencyInk = it) } },
             testTag = "setting-low-latency",
         )
         RowLine()
@@ -645,7 +646,7 @@ private fun PenGroup(
             RnoteDropdown(
                 options = HoverOptions,
                 selected = settings.hoverCursor,
-                onSelect = { onSettings(settings.copy(hoverCursor = it)) },
+                onSelect = { onSettings { s -> s.copy(hoverCursor = it) } },
                 anchor = anchorHover,
                 windowSize = windowSize,
                 label = "Pointer While Hovering",
@@ -662,7 +663,7 @@ private fun PenGroup(
 @Composable
 private fun GesturesGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
     val anchorTwo = rememberRnoteAnchor()
@@ -674,7 +675,7 @@ private fun GesturesGroup(
             RnoteDropdown(
                 options = options,
                 selected = actionId(settings.twoFingerTap),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(twoFingerTap = a)) } },
+                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(twoFingerTap = a) } } },
                 anchor = anchorTwo,
                 windowSize = windowSize,
                 label = "Two-Finger Tap",
@@ -688,7 +689,7 @@ private fun GesturesGroup(
             RnoteDropdown(
                 options = options,
                 selected = actionId(settings.threeFingerTap),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(threeFingerTap = a)) } },
+                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(threeFingerTap = a) } } },
                 anchor = anchorThree,
                 windowSize = windowSize,
                 label = "Three-Finger Tap",
@@ -702,7 +703,7 @@ private fun GesturesGroup(
             RnoteDropdown(
                 options = options.filter { it.id != AppAction.FOCUS_MODE.name && it.id != AppAction.OVERVIEW.name && it.id != AppAction.ZOOM_FIT_WIDTH.name && it.id != AppAction.ADD_PAGE.name },
                 selected = actionId(settings.twoFingerLongPress),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings(settings.copy(twoFingerLongPress = a)) } },
+                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(twoFingerLongPress = a) } } },
                 anchor = anchorLong,
                 windowSize = windowSize,
                 label = "Two-Finger Long Press",
@@ -719,7 +720,7 @@ private fun GesturesGroup(
 @Composable
 private fun VolumeKeysGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
     val anchor = rememberRnoteAnchor()
@@ -728,7 +729,7 @@ private fun VolumeKeysGroup(
             RnoteDropdown(
                 options = VolumeOptions,
                 selected = volumeId(settings.volumeKeys),
-                onSelect = { id -> volumeById(id)?.let { v -> onSettings(settings.copy(volumeKeys = v)) } },
+                onSelect = { id -> volumeById(id)?.let { v -> onSettings { it.copy(volumeKeys = v) } } },
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Volume Keys",
@@ -745,7 +746,7 @@ private fun VolumeKeysGroup(
 @Composable
 private fun ScreenGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
     val anchor = rememberRnoteAnchor()
@@ -754,7 +755,7 @@ private fun ScreenGroup(
             title = "Keep the Screen On",
             subtitle = "The screen stays on while a note is open",
             checked = settings.keepScreenOn,
-            onCheckedChange = { onSettings(settings.copy(keepScreenOn = it)) },
+            onCheckedChange = { onSettings { s -> s.copy(keepScreenOn = it) } },
             testTag = "setting-keep-screen-on",
         )
         RowLine()
@@ -762,7 +763,7 @@ private fun ScreenGroup(
             RnoteDropdown(
                 options = OrientationOptions,
                 selected = orientationId(settings.orientation),
-                onSelect = { id -> orientationById(id)?.let { o -> onSettings(settings.copy(orientation = o)) } },
+                onSelect = { id -> orientationById(id)?.let { o -> onSettings { it.copy(orientation = o) } } },
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Orientation Lock",
@@ -779,7 +780,7 @@ private fun ScreenGroup(
 @Composable
 private fun AppearanceGroup(
     settings: AppSettings,
-    onSettings: (AppSettings) -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
     val anchor = rememberRnoteAnchor()
@@ -788,7 +789,7 @@ private fun AppearanceGroup(
             RnoteDropdown(
                 options = ThemeOptions,
                 selected = themeId(settings.theme),
-                onSelect = { id -> themeById(id)?.let { t -> onSettings(settings.copy(theme = t)) } },
+                onSelect = { id -> themeById(id)?.let { t -> onSettings { it.copy(theme = t) } } },
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Color Scheme",

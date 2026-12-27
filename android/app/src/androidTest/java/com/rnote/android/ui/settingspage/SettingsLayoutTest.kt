@@ -37,7 +37,7 @@ class SettingsLayoutTest {
             RnoteTheme {
                 Box(modifier = Modifier.size(width.dp, 800.dp)) {
                     SettingsPage(
-                        settings = settings, onSettings = { settings = it },
+                        settings = settings, onSettings = { change -> settings = change(settings) },
                         engine = engine, onEngine = { engine = it },
                         document = document, onDocument = { document = it },
                         windowSize = IntSize(width * 2, 1600), onCopy = {},

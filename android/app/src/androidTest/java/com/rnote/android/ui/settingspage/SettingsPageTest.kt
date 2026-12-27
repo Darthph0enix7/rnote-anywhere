@@ -63,7 +63,7 @@ class SettingsPageTest {
                 Box(modifier = Modifier.size(width.dp, 800.dp)) {
                     SettingsPage(
                         settings = state.settings,
-                        onSettings = { state.settings = it },
+                        onSettings = { change -> state.settings = change(state.settings) },
                         engine = state.engine,
                         onEngine = { state.engine = it },
                         document = state.document,
@@ -179,6 +179,20 @@ class SettingsPageTest {
         scrollTo("setting-snap")
         click("setting-snap")
         assertTrue(state.engine.snapPositions)
+    }
+
+    @Test
+    fun aChangeMadeElsewhereIsNotUndone() {
+        val state = show()
+        scrollTo("setting-autosave")
+        // Something else in the app changes a setting while the page shows the old value
+        state.settings = state.settings.copy(theme = ThemeMode.DARK, volumeKeys = VolumeKeyAction.UNDO_REDO)
+        compose.waitForIdle()
+        // The page was composed with the settings before that change; its change must apply on top
+        click("setting-autosave")
+        assertEquals(false, state.settings.autosave)
+        assertEquals("a change made elsewhere stays", ThemeMode.DARK, state.settings.theme)
+        assertEquals(VolumeKeyAction.UNDO_REDO, state.settings.volumeKeys)
     }
 
     @Test
