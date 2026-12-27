@@ -505,27 +505,3 @@ internal fun GroupIconButton(
     )
 }
 
-/** A round button with one of the pen icons, for the shortcut mode rows. */
-@Composable
-internal fun RoundIconButton(
-    icon: String,
-    contentDescription: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    testTag: String? = null,
-    enabled: Boolean = true,
-) {
-    RnoteIconButton(
-        icon = icon,
-        contentDescription = contentDescription,
-        onClick = onClick,
-        selected = selected,
-        enabled = enabled,
-        iconSize = 16.dp,
-        visualSize = 40.dp,
-        round = true,
-        modifier = modifier,
-        testTag = testTag,
-    )
-}

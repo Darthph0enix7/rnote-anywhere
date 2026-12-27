@@ -92,12 +92,3 @@ internal fun SettingsSwitchRow(
         modifier = modifier.padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
-
-/** A row of a group with a control that belongs to the row: the `.boxed-row` of controls.css. */
-@Composable
-internal fun RowBox(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) { content() }
-}

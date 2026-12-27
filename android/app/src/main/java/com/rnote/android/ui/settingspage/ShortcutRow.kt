@@ -37,9 +37,6 @@ val PenStyleChoices: List<Triple<String, String, String>> = listOf(
     Triple("tools", "Tools", "pen-tools"),
 )
 
-fun penStyleLabel(style: String): String = PenStyleChoices.firstOrNull { it.first == style }?.second ?: style
-fun penStyleIcon(style: String): String = PenStyleChoices.firstOrNull { it.first == style }?.third ?: "circle"
-
 /**
  * The choices of a pen action or mode dropdown: the label and the kind.
  */

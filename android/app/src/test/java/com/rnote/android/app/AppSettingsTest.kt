@@ -171,9 +171,15 @@ class AppSettingsTest {
 
     @Test
     fun reportHasTheFields() {
-        val text = penReport(PenTestStats("Huawei MatePad", "Android 12", "Stylus", "0.61", "31°, orientation 4°", "Stylus first (0x2)", "120"))
+        val text = penReport(
+            PenTestStats(
+                device = "Huawei MatePad", android = "Android 12", tool = "Stylus", action = "Action move",
+                pressure = "0.61", tilt = "31°, orientation 4°", buttons = "Stylus first (0x2)", perSecond = "120",
+            ),
+        )
         assertTrue(text.contains("Device: Huawei MatePad"))
         assertTrue(text.contains("Tool: Stylus"))
+        assertTrue(text.contains("Action: Action move"))
         assertTrue(text.contains("Pressure: 0.61"))
         assertTrue(text.contains("Tilt: 31°, orientation 4°"))
         assertTrue(text.contains("Buttons: Stylus first (0x2)"))
