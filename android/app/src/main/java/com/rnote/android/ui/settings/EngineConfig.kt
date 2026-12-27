@@ -194,7 +194,7 @@ value class SmoothOptions(val json: JsonObject) {
     val fillColor: RnoteColor? get() = json.colorOrNull("fill_color")
     val pressureCurve: String get() = json.str("pressure_curve", "const")
     val lineCap: String get() = json.str("line_cap", "straight")
-    val lineStyle: String get() = json.str("line_style", "smooth")
+    val lineStyle: String get() = json.str("line_style", "solid")
 
     fun withStrokeWidth(value: Double): SmoothOptions = SmoothOptions(json.withField("stroke_width", value))
     fun withStrokeColor(value: RnoteColor?): SmoothOptions = SmoothOptions(json.withColor("stroke_color", value))
@@ -339,7 +339,7 @@ fun defaultConfigJson(): JsonObject = buildJsonObject {
                 put("fill_color", JsonNull)
                 put("pressure_curve", "const")
                 put("line_cap", "straight")
-                put("line_style", "smooth")
+                put("line_style", "solid")
             }
             putJsonObject("rough_options") {
                 put("stroke_width", 2.4)

@@ -1,5 +1,6 @@
 package com.rnote.android.ui.components
 
+import android.graphics.BlurMaskFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,8 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,9 +49,7 @@ import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.LocalRnoteContentColor
 import com.rnote.android.ui.theme.LocalRnoteMotion
 import com.rnote.android.ui.theme.RnoteDimens
-import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.RnoteType
-import com.rnote.android.ui.theme.rnoteShadow
 
 /**
  * A switch, as the `role="switch"` inputs of controls.css and SettingsBar.svelte.
@@ -78,34 +81,32 @@ fun RnoteSwitch(
         target = if (checked) colors.accent else colors.switchBg,
         durationMs = if (compact) 120 else RnoteMotion.NORMAL_MS,
     )
-    val visual = Box(
-        modifier = Modifier
-            .size(trackW, trackH)
-            .clip(CircleShape)
-            .background(trackColor),
-        contentAlignment = Alignment.CenterStart,
-    ) {
+    @Composable
+    fun Visual() {
         Box(
             modifier = Modifier
-                .padding(start = inset)
-                .size(thumb)
-                .graphicsLayer { translationX = travel.toPx() * progress }
-                .rnoteShadow(
-                    radius = thumb / 2,
-                    layers = listOf(
-                        com.rnote.android.ui.theme.RnoteShadowLayer(
-                            dx = 0.dp,
-                            dy = if (compact) 1.dp else 2.dp,
-                            blur = if (compact) 2.dp else 4.dp,
-                            color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f),
-                        ),
-                    ),
-                )
-                .background(Color.White, CircleShape),
+                .size(trackW, trackH)
+                .clip(CircleShape)
+                .background(trackColor)
+                // The knob on top of its shadow, drawn together so that neither hides the other
+                .drawBehind {
+                    val radius = thumb.toPx() / 2f
+                    val center = Offset(inset.toPx() + radius + travel.toPx() * progress, size.height / 2f)
+                    val blur = (if (compact) 2.dp else 4.dp).toPx()
+                    val shadow = Paint()
+                    shadow.asFrameworkPaint().apply {
+                        isAntiAlias = true
+                        color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f).toArgb()
+                        maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    val drop = (if (compact) 1.dp else 2.dp).toPx()
+                    drawIntoCanvas { it.drawCircle(center + Offset(0f, drop), radius, shadow) }
+                    drawCircle(Color.White, radius, center)
+                },
         )
     }
     if (onCheckedChange == null) {
-        Box(modifier = modifier.alpha(if (enabled) 1f else 0.5f)) { visual }
+        Box(modifier = modifier.alpha(if (enabled) 1f else 0.5f)) { Visual() }
         return
     }
     var rowModifier = modifier
@@ -113,7 +114,7 @@ fun RnoteSwitch(
         .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
         .alpha(if (enabled) 1f else 0.5f)
     if (testTag != null) rowModifier = rowModifier.testTag(testTag)
-    Box(modifier = rowModifier, contentAlignment = Alignment.CenterStart) { visual }
+    Box(modifier = rowModifier, contentAlignment = Alignment.CenterStart) { Visual() }
 }
 
 @Composable
@@ -237,7 +238,9 @@ fun RnoteSegmented(
     Row(
         modifier = modifier
             .height(height)
-            .clip(shape),
+            .clip(shape)
+            // One rounded box around the whole group (`.linked` of controls.css).
+            .border(RnoteDimens.hairline, colors.border, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, option ->
@@ -275,8 +278,23 @@ fun RnoteSegmented(
                         },
                     )
                     .background(background)
+                    .then(
+                        // A hairline between two parts, not a border around each (that would
+                        // double the line and break the rounded corners).
+                        if (index > 0) {
+                            Modifier.drawBehind {
+                                drawLine(
+                                    color = colors.border,
+                                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(0f, size.height),
+                                    strokeWidth = RnoteDimens.hairline.toPx(),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
             var m = cellModifier
-            if (index > 0) m = m.border(width = RnoteDimens.hairline, color = colors.border, shape = RoundedCornerShape(0.dp))
             if (testTagPrefix != null) m = m.testTag("$testTagPrefix-${option.id}")
             Box(
                 modifier = m

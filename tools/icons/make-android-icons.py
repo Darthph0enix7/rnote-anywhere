@@ -192,6 +192,181 @@ def curves_to_path(curves, m):
     return "".join(out)
 
 
+# ---- path normalisation ---------------------------------------------------------
+
+# Android's PathParser keeps the point before a `z` as the current point, while
+# SVG says the current point after a close is the start of the closed subpath.
+# A relative `m` after a `z` then lands somewhere else on Android. Every such
+# `m` is made an absolute `M` here, for every icon.
+
+NUM_RE = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
+COMMAND_LETTERS = "MmZzLlHhVvCcSsQqTtAa"
+
+
+def path_tokens(d):
+    """The commands and number strings of path data, in order.
+
+    Arc flags may be written without a space (as `0 0110.9 5`), so arc
+    parameters are read one by one instead of with one number pattern.
+    """
+    out = []
+    i = 0
+    n = len(d)
+
+    def skip():
+        nonlocal i
+        while i < n and (d[i] in " \t\r\n," or d[i] == " "):
+            i += 1
+
+    def number():
+        nonlocal i
+        skip()
+        m = NUM_RE.match(d, i)
+        if m is None:
+            raise ValueError(f"no number at {i} in {d}")
+        i = m.end()
+        return m.group(0)
+
+    def flag():
+        nonlocal i
+        skip()
+        if i >= n or d[i] not in "01":
+            raise ValueError(f"no arc flag at {i} in {d}")
+        i += 1
+        return d[i - 1]
+
+    while i < n:
+        skip()
+        if i >= n:
+            break
+        c = d[i]
+        if c in COMMAND_LETTERS:
+            out.append(c)
+            i += 1
+            if c in "Aa":
+                while True:
+                    skip()
+                    if i >= n or d[i] in COMMAND_LETTERS:
+                        break
+                    out.append(number()); out.append(number()); out.append(number())
+                    out.append(flag()); out.append(flag())
+                    out.append(number()); out.append(number())
+            continue
+        if c in "+-.0123456789":
+            out.append(number())
+            continue
+        raise ValueError(f"unexpected {c!r} at {i} in {d}")
+    return out
+
+
+def normalize_path(d):
+    """Path data with every relative moveto after a close made absolute.
+
+    Android's PathParser keeps the point before a `z` as the current point,
+    while SVG says the current point after a close is the start of the closed
+    subpath, so a relative `m` after a `z` lands somewhere else on Android.
+    Each such `m` (and the relative linetos that may follow it) becomes an
+    absolute `M`/`L`. Arcs may have flags without spaces (`0 01.534 12`), which
+    Android reads wrongly, so paths with arcs are written out with spaces too.
+    """
+    if not re.search(r"[zZ]\s*m|[aA]", d):
+        return d
+    toks = path_tokens(d)
+    out = []
+    i = 0
+    n = len(toks)
+    cx = cy = 0.0  # current point
+    sx = sy = 0.0  # start of the current subpath
+    cmd = None
+    started = False
+
+    while i < n:
+        t = toks[i]
+        if t.isalpha():
+            cmd = t
+            i += 1
+            if cmd in "Zz":
+                out.append(t)
+                cx, cy = sx, sy
+                if i < n and toks[i] == "m":
+                    nx = sx + float(toks[i + 1])
+                    ny = sy + float(toks[i + 2])
+                    out.extend(["M", num(nx), num(ny)])
+                    i += 3
+                    cx, cy = nx, ny
+                    sx, sy = nx, ny
+                    # further pairs of the moveto are relative linetos
+                    while i + 1 < n and not toks[i].isalpha():
+                        cx += float(toks[i])
+                        cy += float(toks[i + 1])
+                        out.extend(["L", num(cx), num(cy)])
+                        i += 2
+                continue
+            out.append(t)
+            continue
+        if cmd is None:
+            i += 1
+            continue
+
+        start = i
+        c = cmd
+        if c in "Mm":
+            x, y = float(toks[i]), float(toks[i + 1])
+            i += 2
+            if c == "m" and started:
+                x += cx
+                y += cy
+            started = True
+            cx, cy = x, y
+            sx, sy = x, y
+            out.extend(toks[start:i])
+            # further pairs are implicit linetos
+            cmd = "l" if c == "m" else "L"
+        elif c in "Ll":
+            x, y = float(toks[i]), float(toks[i + 1])
+            i += 2
+            cx, cy = (cx + x, cy + y) if c == "l" else (x, y)
+            out.extend(toks[start:i])
+        elif c in "Hh":
+            x = float(toks[i])
+            i += 1
+            cx = cx + x if c == "h" else x
+            out.extend(toks[start:i])
+        elif c in "Vv":
+            y = float(toks[i])
+            i += 1
+            cy = cy + y if c == "v" else y
+            out.extend(toks[start:i])
+        elif c in "Cc":
+            x, y = float(toks[i + 4]), float(toks[i + 5])
+            i += 6
+            cx, cy = (cx + x, cy + y) if c == "c" else (x, y)
+            out.extend(toks[start:i])
+        elif c in "Ss":
+            x, y = float(toks[i + 2]), float(toks[i + 3])
+            i += 4
+            cx, cy = (cx + x, cy + y) if c == "s" else (x, y)
+            out.extend(toks[start:i])
+        elif c in "Qq":
+            x, y = float(toks[i + 2]), float(toks[i + 3])
+            i += 4
+            cx, cy = (cx + x, cy + y) if c == "q" else (x, y)
+            out.extend(toks[start:i])
+        elif c in "Tt":
+            x, y = float(toks[i]), float(toks[i + 1])
+            i += 2
+            cx, cy = (cx + x, cy + y) if c == "t" else (x, y)
+            out.extend(toks[start:i])
+        elif c in "Aa":
+            x, y = float(toks[i + 5]), float(toks[i + 6])
+            i += 7
+            cx, cy = (cx + x, cy + y) if c == "a" else (x, y)
+            out.extend(toks[start:i])
+        else:
+            i += 1
+    return " ".join(out)
+
+
 # ---- Kotlin output -------------------------------------------------------------
 
 def num(v, digits=5):
@@ -238,7 +413,7 @@ class Lines:
 
 def shape_path(tag, attrs):
     if tag == "path":
-        return attrs["d"]
+        return normalize_path(attrs["d"])
     if tag == "circle":
         return circle_path(float(attrs["cx"]), float(attrs["cy"]), float(attrs["r"]))
     if tag == "ellipse":
@@ -349,7 +524,7 @@ def main():
         icon_block(out, name, 24, 24, markup_lines(web[name], name, web_stroke=True))
         names.append(name)
     for name in sorted(pen):
-        icon_block(out, name, 16, 16, [f"fill({kstr(d)})" for d in pen[name]])
+        icon_block(out, name, 16, 16, [f"fill({kstr(normalize_path(d))})" for d in pen[name]])
         names.append(name)
     for name in sorted(desktop):
         box, markup = desktop[name]

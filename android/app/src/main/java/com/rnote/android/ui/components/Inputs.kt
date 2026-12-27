@@ -88,7 +88,7 @@ fun RnoteTextField(
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
-    var boxModifier = modifier
+    var boxModifier = Modifier
         .heightIn(min = RnoteDimens.tap)
         .alpha(if (enabled) 1f else 0.5f)
         .clip(shape)
@@ -117,9 +117,18 @@ fun RnoteTextField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier
+        // The width the caller gives comes first; without one the field fills the row.
+        modifier = modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                // onFocusChanged reports "not focused" once as the field appears, before
+                // it has the focus: only a loss after it had the focus is leaving it.
+                if (it.isFocused) focused = true
+                else if (focused) {
+                    focused = false
+                    onDone?.invoke()
+                }
+            }
             .then(boxModifier),
         enabled = enabled,
         textStyle = textStyle.copy(color = colors.text, textAlign = textAlign),
@@ -174,15 +183,13 @@ fun RnoteNumberEntry(
     val shapeBottom = RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp)
 
     @Composable
-    fun ValueField() {
-        val shape = when {
-            !vertical -> RoundedCornerShape(0.dp)
-            else -> RoundedCornerShape(0.dp)
-        }
+    fun ValueField(fieldModifier: Modifier = Modifier) {
+        val shape = RoundedCornerShape(0.dp)
         Box(
             modifier = valueModifier
                 .heightIn(min = RnoteDimens.tap)
                 .widthIn(min = RnoteDimens.tap)
+                .then(fieldModifier)
                 .clip(shape)
                 .background(if (focused) colors.surface else colors.buttonBg)
                 .border(RnoteDimens.hairline, if (focused) colors.accent else Color.Transparent, shape),
@@ -245,13 +252,13 @@ fun RnoteNumberEntry(
     if (vertical) {
         Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             PlusButton(shapeTop)
-            ValueField()
+            ValueField(Modifier.width(RnoteDimens.tap))
             MinusButton(shapeBottom)
         }
     } else {
         Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
             MinusButton(RoundedCornerShape(topStart = 9.dp, bottomStart = 9.dp))
-            ValueField()
+            ValueField(Modifier.weight(1f))
             PlusButton(RoundedCornerShape(topEnd = 9.dp, bottomEnd = 9.dp))
         }
     }
@@ -325,8 +332,11 @@ fun RnoteDropdown(
         )
         .semantics { if (label != null) contentDescription = label }
         .alpha(if (enabled) 1f else 0.5f)
-        .padding(horizontal = 10.dp, vertical = 8.dp)
+    // The tag is on the whole control (48 dp tall), before the padding.
     if (testTag != null) m = m.testTag(testTag)
+    m = m.padding(horizontal = 10.dp, vertical = 8.dp)
+    // Field and list in one box: the open list is not one more child of a Row around it.
+    Box {
     Row(modifier = m, verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = selectedLabel,
@@ -360,6 +370,7 @@ fun RnoteDropdown(
                 }
             }
         }
+    }
     }
 }
 

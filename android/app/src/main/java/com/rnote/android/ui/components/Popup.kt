@@ -2,6 +2,7 @@ package com.rnote.android.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -37,10 +38,25 @@ class RnoteAnchor {
 @Composable
 fun rememberRnoteAnchor(): RnoteAnchor = remember { RnoteAnchor() }
 
-/** Records the bounds of this control in window coordinates. */
-fun Modifier.rnoteAnchor(anchor: RnoteAnchor): Modifier = this.onGloballyPositioned {
-    anchor.bounds = it.boundsInWindow()
-    anchor.placed = true
+/**
+ * Where the popup content is in the window, in pixels: the popup has a window
+ * of its own (a Compose `Popup`), so `boundsInWindow` of a control inside it
+ * is relative to that window. Anchors inside a popup add this offset so that
+ * a menu opened from inside a popover still sits at the control.
+ */
+val LocalRnotePopupOffset = androidx.compose.runtime.staticCompositionLocalOf { androidx.compose.ui.geometry.Offset.Zero }
+
+/**
+ * Records the bounds of this control in window coordinates. A control inside
+ * a popup (a dropdown of a popover) adds the popup's place in the window.
+ */
+@Composable
+fun Modifier.rnoteAnchor(anchor: RnoteAnchor): Modifier {
+    val offset = LocalRnotePopupOffset.current
+    return this.onGloballyPositioned {
+        anchor.bounds = it.boundsInWindow().translate(offset.x, offset.y)
+        anchor.placed = true
+    }
 }
 
 /** Where a popup sits relative to its anchor. */
@@ -79,12 +95,21 @@ data class PopupMetrics(
 )
 
 private val FlipThreshold = 200.dp
+/** Room around a popup card for its shadow (Shadow2: 40 dp blur). */
+internal val ShadowRoom = 28.dp
 
 /**
  * A popover in its own layer above the window (a Compose `Popup`), anchored to
  * [anchor]. The layout of the window never changes. It closes when a pointer
  * goes down outside it or back is pressed; with motion off it is there at once.
  */
+/**
+ * The popovers and menus that are open, innermost last: the window asks them
+ * to close on Back and Escape before it closes a menu, the sidebar over the
+ * page and focus mode, in that order.
+ */
+val LocalRnotePopups = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.snapshots.SnapshotStateList<() -> Unit>> { androidx.compose.runtime.mutableStateListOf() }
+
 @Composable
 fun RnotePopup(
     anchor: RnoteAnchor,
@@ -102,6 +127,14 @@ fun RnotePopup(
     content: @Composable (PopupMetrics) -> Unit,
 ) {
     if (!anchor.placed) return
+    // Back and Escape close the popup (dismissOnBackPress), before anything of the window.
+    val popups = LocalRnotePopups.current
+    val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismissRequest)
+    androidx.compose.runtime.DisposableEffect(popups) {
+        val run: () -> Unit = { dismiss.value() }
+        popups.add(run)
+        onDispose { popups.remove(run) }
+    }
     val density = LocalDensity.current
     val a = anchor.bounds
     val m = with(density) { margin.roundToPx() }
@@ -109,6 +142,9 @@ fun RnotePopup(
     val flip = with(density) { FlipThreshold.roundToPx() }
     val w = windowSize.width
     val h = windowSize.height
+    // Room around the card for its shadow: the popup window is as large as its content,
+    // and a shadow drawn outside the card would be cut off by it.
+    val room = with(density) { ShadowRoom.roundToPx() }
     val fixedW = width?.let { with(density) { it.roundToPx() } }
     val anchorLeft = a.left.roundToInt()
     val anchorTop = a.top.roundToInt()
@@ -158,6 +194,9 @@ fun RnotePopup(
         }
     }
 
+    // Where the popup window is in the window, set by the position provider: controls
+    // inside the popup (a dropdown of a popover) measure from it.
+    val placedAt = remember(metrics, w, h, m, g) { androidx.compose.runtime.mutableStateOf(IntOffset.Zero) }
     val provider = remember(metrics, w, h, m, g) {
         object : PopupPositionProvider {
             override fun calculatePosition(
@@ -166,19 +205,20 @@ fun RnotePopup(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize,
             ): IntOffset {
-                val x = metrics.left.coerceIn(m, (windowSize.width - popupContentSize.width - m).coerceAtLeast(m))
+                val x = (metrics.left - room).coerceIn(m, (windowSize.width - popupContentSize.width - m).coerceAtLeast(m))
                 val y = when (placement) {
                     PopupPlacement.Below, PopupPlacement.BelowStart, PopupPlacement.BelowEnd ->
                         if (metrics.opensAbove) {
-                            (metrics.top - popupContentSize.height).coerceAtLeast(m)
+                            (metrics.top - popupContentSize.height + room).coerceAtLeast(m)
                         } else {
-                            metrics.top.coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                            (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
                         }
                     PopupPlacement.End, PopupPlacement.Start ->
-                        metrics.top.coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                        (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
                     PopupPlacement.StretchBelow ->
-                        metrics.top.coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                        (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
                 }
+                placedAt.value = IntOffset(x, y)
                 return IntOffset(x, y)
             }
         }
@@ -195,8 +235,18 @@ fun RnotePopup(
     ) {
         var boxModifier = modifier
         if (testTag != null) boxModifier = boxModifier.testTag(testTag)
-        Box(modifier = boxModifier.then(if (width != null) Modifier.width(width) else Modifier)) {
-            content(metrics)
+        // Controls inside the popup (a dropdown of a popover) measure in the popup's
+        // own window; their anchors add the popup's place in the window.
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalRnotePopupOffset provides androidx.compose.ui.geometry.Offset(placedAt.value.x.toFloat(), placedAt.value.y.toFloat()),
+        ) {
+            Box(
+                modifier = boxModifier
+                    .then(if (width != null) Modifier.width(width + ShadowRoom * 2) else Modifier)
+                    .padding(ShadowRoom),
+            ) {
+                content(metrics)
+            }
         }
     }
 }

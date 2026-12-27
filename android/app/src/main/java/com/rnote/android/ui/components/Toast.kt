@@ -43,6 +43,7 @@ import com.rnote.android.ui.theme.RnoteDimens
 import com.rnote.android.ui.theme.RnoteShadows
 import com.rnote.android.ui.theme.RnoteType
 import com.rnote.android.ui.theme.rnoteShadow
+import com.rnote.android.ui.window.keepTouchesAfterHandlers
 import kotlinx.coroutines.delay
 
 /** A message of the toast stack, after `Overlays.svelte`: info or error, with an optional action button. */
@@ -98,6 +99,7 @@ fun RnoteToastStack(
     Column(
         modifier = modifier
             .widthIn(max = RnoteDimens.toastMaxWidth)
+            .keepTouchesAfterHandlers()
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -191,3 +193,5 @@ private fun RnoteTextAction(text: String, color: Color, onClick: () -> Unit) {
 fun ToastBottomSpacer(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = RnoteDimens.toolbarSpace + RnoteDimens.toastBottomGap) {
     Box(modifier.padding(bottom = height))
 }
+
+

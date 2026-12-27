@@ -142,7 +142,8 @@ fun RnoteIconButton(
     var boxModifier = modifier
         .sizeIn(minWidth = RnoteDimens.tap, minHeight = RnoteDimens.tap)
         .clip(shape)
-        .then(rnoteClickable(source, enabled, role, onClick = onClick))
+        // No ripple: the press shows as the pressed colour of the one box, like `.icon-btn:active` on the web.
+        .clickable(interactionSource = source, indication = null, enabled = enabled, role = role, onClick = onClick)
         .semantics { this.contentDescription = contentDescription }
     if (testTag != null) boxModifier = boxModifier.testTag(testTag)
     Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
@@ -231,11 +232,14 @@ fun RnoteButton(
         CompositionLocalProvider(LocalContentColor provides contentColor) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // No gap when there is only an icon, so the icon sits in the middle.
+                horizontalArrangement = if (icon != null && text.isNotEmpty()) Arrangement.spacedBy(8.dp) else Arrangement.Start,
                 modifier = Modifier.padding(horizontal = horizontal, vertical = 4.dp),
             ) {
                 if (icon != null) RnoteIcon(name = icon, size = iconSize, tint = contentColor)
-                Text(text = text, style = textStyle, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (text.isNotEmpty()) {
+                    Text(text = text, style = textStyle, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
