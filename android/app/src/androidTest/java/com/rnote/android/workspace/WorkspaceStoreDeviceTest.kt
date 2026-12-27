@@ -1,6 +1,7 @@
 package com.rnote.android.workspace
 
 import android.content.Context
+import android.os.Bundle
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,12 +71,17 @@ class WorkspaceStoreDeviceTest {
     /** The persisted permission the system folder picker would have granted. */
     private inner class TestStorage(context: Context, var granted: Boolean = true) : AppStorage(context) {
         val released = ArrayList<Uri>()
+        val taken = ArrayList<Uri>()
         private val held = HashSet<Uri>()
 
+        /** A grant the picker gave: granted and not released since. */
         override fun hasPersistedPermission(treeUri: Uri): Boolean = granted && treeUri !in released
+
         override fun takePersistedPermission(treeUri: Uri) {
+            taken.add(treeUri)
             held.add(treeUri)
         }
+
         override fun releasePersistedPermission(treeUri: Uri) {
             released.add(treeUri)
         }
@@ -289,5 +295,75 @@ class WorkspaceStoreDeviceTest {
         storage.released.clear()
         store.reassignFolder(c.id, two)
         assertEquals(emptyList<Uri>(), storage.released.toList())
+    }
+
+    @Test
+    fun copyingANoteOntoItselfInAPickedFolderKeepsItWhole() = runBlocking {
+        // A picked folder opens a file with "wt", which empties it. Copying a note onto its own
+        // place must be recognised before anything is opened, or the only copy is lost.
+        val (store, _) = storeWith(granted = true)
+        val workspace = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Disk"))
+        val created = store.createNote(workspace.id, emptyList(), name = "precious", content = bytes("keep me"))
+        val ref = EntryRef(workspace.id, emptyList(), created.name)
+
+        val report = store.copyNoteAs(ref, EntryRef(workspace.id, emptyList(), created.name), replace = true)
+        assertEquals("precious.rnote", report.name)
+        assertEquals(
+            "keep me",
+            text(store.readNote(NoteRef(workspace.id, emptyList(), "precious.rnote")).bytes),
+        )
+        assertEquals(listOf("precious.rnote"), store.listEntries(workspace.id, emptyList(), EntryFilter.NOTES).map { it.name })
+    }
+
+    @Test
+    fun workspaceAndItsSubfolderAreRecognisedAsNestedWhenBothArePicked() = runBlocking {
+        // One workspace is the provider root (Documents) and another a subfolder (Documents/Notes).
+        // Both are picked folders; the nested one is not a different place for the same folder.
+        val (store, _) = storeWith(granted = true)
+        val root = SafDir(context.contentResolver, TestDocumentsProvider.ROOT_ID, "root", treeUri())
+        root.createDir("Notes")
+        val notesUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, "Notes")
+        val outer = store.addFolderWorkspace(treeUri(), WorkspaceFields(name = "Outer"))
+        val inner = store.addFolderWorkspace(notesUri, WorkspaceFields(name = "Inner"))
+        store.createNote(outer.id, emptyList(), name = "precious", content = bytes("keep me"))
+
+        // The folder Notes can not be moved or copied into itself (it is inside Outer).
+        assertEquals(ErrorCode.INVALID_MOVE, errorCode {
+            store.moveEntry(EntryRef(outer.id, emptyList(), "Notes"), EntryRef(inner.id, emptyList(), "Notes"))
+        })
+        assertEquals(ErrorCode.INVALID_MOVE, errorCode {
+            store.copyEntry(EntryRef(outer.id, emptyList(), "Notes"), EntryRef(inner.id, emptyList(), "Notes"))
+        })
+        assertEquals(listOf("Notes", "precious.rnote"), store.listFolder(outer.id).map { it.name })
+        // A note in Inner copied in Outer onto the same name stays whole (the same place through
+        // two workspaces: they are different folders though, so this copies under a free name).
+        store.createNote(inner.id, emptyList(), name = "inner", content = bytes("inner note"))
+        val copied = store.copyEntry(EntryRef(inner.id, emptyList(), "inner.rnote"), EntryRef(outer.id, emptyList(), "inner.rnote"))
+        assertEquals("inner.rnote", copied.name)
+        assertEquals("inner note", text(store.readNote(NoteRef(outer.id, emptyList(), "inner.rnote")).bytes))
+        assertEquals("inner note", text(store.readNote(NoteRef(inner.id, emptyList(), "inner.rnote")).bytes))
+    }
+
+    @Test
+    fun settingTheFolderAWorkspaceAlreadyHasKeepsItsPermission() = runBlocking {
+        val (store, storage) = storeWith(granted = true)
+        val folderUri = treeUri()
+        val workspace = store.addFolderWorkspace(folderUri, WorkspaceFields(name = "Disk"))
+        // The same folder again: the permission must not be taken again and then released.
+        val again = store.setWorkspaceFolder(workspace.id, folderUri)
+        assertEquals(workspace.id, again.id)
+        assertEquals(WorkspaceKind.FOLDER, again.kind)
+        assertEquals(Permission.GRANTED, again.permission)
+        // The old bug released it: the workspace is still usable and reading the folder works.
+        assertEquals(Permission.GRANTED, store.workspacePermission(workspace.id))
+        assertEquals(emptyList<FolderEntry>(), store.listFolder(workspace.id))
+    }
+
+    @Test
+    fun reassignFolderRefusesAPrivateWorkspace() = runBlocking {
+        val (store, _) = storeWith(granted = true)
+        val privateWs = store.createPrivateWorkspace(WorkspaceFields(name = "School"))
+        assertEquals(ErrorCode.INVALID_MOVE, errorCode { store.reassignFolder(privateWs.id, treeUri()) })
+        assertEquals(WorkspaceKind.PRIVATE, store.getWorkspace(privateWs.id).kind)
     }
 }

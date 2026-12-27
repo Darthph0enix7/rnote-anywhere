@@ -109,6 +109,8 @@ public class TestDocumentsProvider extends ContentProvider {
                 return renameDocument(extras);
             case "android:deleteDocument":
                 return deleteDocument(extras);
+            case "android:isChildDocument":
+                return isChildDocument(extras);
             default:
                 return null;
         }
@@ -144,6 +146,30 @@ public class TestDocumentsProvider extends ContentProvider {
         if (!source.renameTo(target)) throw new IllegalStateException("could not rename");
         Bundle out = new Bundle();
         out.putParcelable("uri", DocumentsContract.buildDocumentUri(AUTHORITY, idOf(target)));
+        return out;
+    }
+
+    /**
+     * DocumentsContract.isChildDocument: caller sends the parent document's uri and the child's in
+     * "childDocumentUri". The ids are paths relative to the root, so one lies inside another when
+     * its path starts with the other's path plus "/".
+     */
+    private Bundle isChildDocument(Bundle extras) {
+        Uri parent = extras.getParcelable("uri");
+        Uri child = extras.getParcelable("childDocumentUri");
+        boolean result = false;
+        if (parent != null && child != null) {
+            File parentFile = fileOf(documentIdOf(parent));
+            File childFile = fileOf(documentIdOf(child));
+            try {
+                String p = parentFile.getCanonicalPath();
+                String c = childFile.getCanonicalPath();
+                result = c.equals(p) || c.startsWith(p + File.separator);
+            } catch (java.io.IOException ignored) {
+            }
+        }
+        Bundle out = new Bundle();
+        out.putBoolean("result", result);
         return out;
     }
 
