@@ -8,6 +8,7 @@ import android.text.InputType
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
@@ -36,6 +37,25 @@ class CanvasView(context: Context) : ViewGroup(context) {
         isFocusableInTouchMode = true
         defaultFocusHighlightEnabled = false
         addView(frontBuffer.view)
+    }
+
+    // Cursor
+
+    private var regularCursor: PointerIcon? = null
+    private var drawingCursor: PointerIcon? = null
+    private var drawing = false
+
+    /** What a mouse shows over the page, and from Android 14 on also a hovering pen. */
+    fun setCursors(regular: PointerIcon, whileDrawing: PointerIcon) {
+        regularCursor = regular
+        drawingCursor = whileDrawing
+        pointerIcon = if (drawing) whileDrawing else regular
+    }
+
+    internal fun showDrawing(on: Boolean) {
+        if (drawing == on) return
+        drawing = on
+        pointerIcon = if (on) drawingCursor else regularCursor
     }
 
     // Size and drawing

@@ -1,3 +1,5 @@
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -30,6 +32,24 @@ android {
     // The fixtures of the engine
     sourceSets.getByName("androidTest").assets.directories.addAll(listOf("../../misc/file-tests", "../../docs/legacy-web/examples"))
 }
+
+/** The pen sounds of upstream as mono files, as in the web app. */
+abstract class MakeSounds @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFile abstract val script: RegularFileProperty
+    @get:InputDirectory abstract val source: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun make() {
+        exec.exec { commandLine("python3", script.get().asFile, source.get().asFile, output.get().asFile.resolve("sounds")) }
+    }
+}
+
+val makeSounds = tasks.register<MakeSounds>("makeSounds") {
+    script = rootProject.file("../tools/engine/make-sounds.py")
+    source = rootProject.file("../crates/rnote-engine/data/sounds")
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(makeSounds, MakeSounds::output) }
 
 dependencies {
     implementation(platform(libs.compose.bom))

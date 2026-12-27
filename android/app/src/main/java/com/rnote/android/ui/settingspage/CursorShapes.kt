@@ -1,9 +1,11 @@
 package com.rnote.android.ui.settingspage
 
+import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.view.PointerIcon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -149,7 +151,31 @@ internal class CursorPart(val path: Path, val color: Int, val alpha: Float)
 internal class CursorShape(
     val minX: Float, val minY: Float, val width: Float, val height: Float,
     val parts: List<CursorPart>,
-)
+) {
+    /** In a square of [size] pixels. */
+    fun draw(canvas: android.graphics.Canvas, size: Float, paint: Paint) {
+        val scale = size / maxOf(width, height)
+        val save = canvas.save()
+        canvas.scale(scale, scale)
+        canvas.translate(-minX, -minY)
+        for (part in parts) {
+            paint.color = part.color
+            paint.alpha = (part.alpha * 255f).toInt().coerceIn(0, 255)
+            canvas.drawPath(part.path, paint)
+        }
+        canvas.restoreToCount(save)
+    }
+}
+
+/** The cursor [id] for the system, 32 dp large with its point in the middle, as in the web app. */
+internal fun cursorIcon(context: android.content.Context, id: String): PointerIcon {
+    if (id == "invisible") return PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
+    val shape = CursorShapes.shape(id) ?: return PointerIcon.getSystemIcon(context, PointerIcon.TYPE_CROSSHAIR)
+    val size = (32 * context.resources.displayMetrics.density).toInt()
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    shape.draw(android.graphics.Canvas(bitmap), size.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG))
+    return PointerIcon.create(bitmap, size / 2f, size / 2f)
+}
 
 /** Draws the shape of cursor [id] in a square of [size]. */
 @Composable
@@ -158,19 +184,7 @@ internal fun CursorShapeImage(id: String, size: Dp, modifier: Modifier = Modifie
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier = modifier.then(Modifier.size(size))) {
         if (shape == null) return@Canvas
-        val scale = size.toPx() / maxOf(shape.width, shape.height)
-        drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            val save = native.save()
-            native.translate(-shape.minX * scale, -shape.minY * scale)
-            native.scale(scale, scale)
-            for (part in shape.parts) {
-                paint.color = part.color
-                paint.alpha = (part.alpha * 255f).toInt().coerceIn(0, 255)
-                native.drawPath(part.path, paint)
-            }
-            native.restoreToCount(save)
-        }
+        drawIntoCanvas { shape.draw(it.nativeCanvas, size.toPx(), paint) }
     }
 }
 

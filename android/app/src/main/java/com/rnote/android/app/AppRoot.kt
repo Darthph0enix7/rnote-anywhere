@@ -58,6 +58,7 @@ import com.rnote.android.ui.overview.TabOverview
 import com.rnote.android.ui.settings.RnoteColor
 import com.rnote.android.ui.settingspage.DocumentConfigEditor
 import com.rnote.android.ui.settingspage.SettingsPage
+import com.rnote.android.ui.settingspage.cursorIcon
 import com.rnote.android.ui.settingspage.title
 import com.rnote.android.ui.settingspage.withColor
 import com.rnote.android.ui.theme.LocalRnoteColors
@@ -142,6 +143,13 @@ private fun MainWindow(model: AppModel, canvas: CanvasView, settings: AppSetting
             val r = it.translate(-pageBounds.left, -pageBounds.top)
             android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.roundToInt(), r.bottom.roundToInt())
         }
+    }
+
+    LaunchedEffect(canvas, settings.regularCursor, settings.drawingCursor, settings.showDrawingCursor) {
+        canvas.setCursors(
+            cursorIcon(context, settings.regularCursor),
+            cursorIcon(context, if (settings.showDrawingCursor) settings.drawingCursor else "invisible"),
+        )
     }
 
     // The menu is closed before its action runs, so the place is kept here

@@ -631,7 +631,8 @@ private fun FileList(
                 .testTag("file-list"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
         ) {
-            if (listReady && state.entries.isEmpty()) {
+            // A folder that could not be read is not empty
+            if (listReady && state.entries.isEmpty() && state.loadError.isEmpty()) {
                 item(key = "empty-msg") {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Text(

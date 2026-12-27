@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -269,7 +273,22 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
 
     var config: String
         get() = engine.engineConfig()
-        set(value) = apply(engine.setEngineConfig(value))
+        set(value) {
+            apply(engine.setEngineConfig(value))
+            readSounds(value)
+        }
+
+    // Kept, because the settings are too slow to read for every event
+    private var sounds: PenSounds? = null
+    private var markerStyle = false
+
+    private fun readSounds(config: String) {
+        val json = runCatching { Json.parseToJsonElement(config).jsonObject }.getOrNull() ?: return
+        val on = (json["pen_sounds"] as? JsonPrimitive)?.booleanOrNull == true
+        sounds = if (on) PenSounds.of(context).also { it.prepare() } else null
+        val brush = (json["pens_config"] as? JsonObject)?.get("brush_config") as? JsonObject
+        markerStyle = (brush?.get("style") as? JsonPrimitive)?.contentOrNull == "marker"
+    }
 
     var documentConfig: String
         get() = engine.documentConfig()
@@ -415,6 +434,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         var bits = 0
         repeat(remove) { bits = bits or engine.keyPressed("Backspace") }
         if (insert.isNotEmpty()) bits = bits or engine.textInput(insert)
+        sounds?.key(if (insert.isEmpty()) "Backspace" else if (insert == "\n") "Enter" else null)
         apply(bits)
         if (Engine.cjkFilesFor(insert).isNotEmpty()) loadMissingFonts()
     }
@@ -488,7 +508,9 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
 
     private fun press(name: String, bits: Int): Boolean {
         engine.setModifiers(bits)
+        val typing = typing
         val result = engine.keyPressed(name)
+        if (typing && result and Flags.HANDLED != 0) sounds?.key(name)
         if (result and Flags.REDRAW.inv() != 0) apply(result)
         return result and Flags.HANDLED != 0
     }
@@ -522,7 +544,9 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
             stroke = new
             drawLive()
             notifyState()
+            if (markerStyle) sounds?.marker() else sounds?.brush()
         }
+        view?.showDrawing(penIsDown)
         return penIsDown
     }
 
@@ -553,7 +577,11 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     override fun penMove(samples: DoubleArray) {
         val bits = engine.penMove(samples)
         contact = contact or bits
-        if (inking) return drawLive()
+        if (inking) {
+            drawLive()
+            if (!markerStyle) sounds?.brush()
+            return
+        }
         renderer.update()
         if (bits and Flags.VIEW != 0) notifyState()
     }
@@ -561,6 +589,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     override fun penUp(sample: DoubleArray) {
         contact = contact or engine.penUp(sample)
         penIsDown = false
+        view?.showDrawing(false)
         if (inking) {
             // From now on the window shows it, until it is part of the tiles
             renderer.live = stroke
@@ -576,6 +605,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     override fun penDiscard() {
         val bits = contact or engine.penDiscard()
         penIsDown = false
+        view?.showDrawing(false)
         if (usesFrontBuffer) view?.frontBuffer?.clear()
         renderer.live = null
         stroke = null
