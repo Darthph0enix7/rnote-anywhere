@@ -77,7 +77,10 @@ class WorkspaceStore private constructor(
 
     /** The workspaces, in the order the user put them, with their permissions. */
     suspend fun listWorkspaces(): List<Workspace> = onIo {
-        guarded("list the workspaces") { records.map { describe(it) } }
+        guarded("list the workspaces") {
+            load()
+            records.map { describe(it) }
+        }
     }
 
     suspend fun getWorkspace(id: String): Workspace = onIo {
