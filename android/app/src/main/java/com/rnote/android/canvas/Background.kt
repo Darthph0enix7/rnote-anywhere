@@ -52,7 +52,7 @@ class PageStyle(private val format: Format, private val background: Background) 
         while (k * step <= to) use(k++ * step)
     }
 
-    /** [scale] is in pixels per document unit. */
+    /** [scale] is in dp per document unit. */
     fun draw(canvas: Canvas, area: Box, scale: Double) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = pageColor

@@ -42,7 +42,6 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.graphics.core)
-    implementation(libs.motion.prediction)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.compose.bom))
