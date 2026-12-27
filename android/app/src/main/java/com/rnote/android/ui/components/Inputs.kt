@@ -331,8 +331,11 @@ fun RnoteDropdown(
         )
         .semantics { if (label != null) contentDescription = label }
         .alpha(if (enabled) 1f else 0.5f)
-        .padding(horizontal = 10.dp, vertical = 8.dp)
+    // The tag is on the whole control (48 dp tall), before the padding.
     if (testTag != null) m = m.testTag(testTag)
+    m = m.padding(horizontal = 10.dp, vertical = 8.dp)
+    // Field and list in one box: the open list is not one more child of a Row around it.
+    Box {
     Row(modifier = m, verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = selectedLabel,
@@ -366,6 +369,7 @@ fun RnoteDropdown(
                 }
             }
         }
+    }
     }
 }
 

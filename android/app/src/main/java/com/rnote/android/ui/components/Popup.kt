@@ -2,6 +2,7 @@ package com.rnote.android.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -94,6 +95,8 @@ data class PopupMetrics(
 )
 
 private val FlipThreshold = 200.dp
+/** Room around a popup card for its shadow (Shadow2: 40 dp blur). */
+internal val ShadowRoom = 28.dp
 
 /**
  * A popover in its own layer above the window (a Compose `Popup`), anchored to
@@ -139,6 +142,9 @@ fun RnotePopup(
     val flip = with(density) { FlipThreshold.roundToPx() }
     val w = windowSize.width
     val h = windowSize.height
+    // Room around the card for its shadow: the popup window is as large as its content,
+    // and a shadow drawn outside the card would be cut off by it.
+    val room = with(density) { ShadowRoom.roundToPx() }
     val fixedW = width?.let { with(density) { it.roundToPx() } }
     val anchorLeft = a.left.roundToInt()
     val anchorTop = a.top.roundToInt()
@@ -188,6 +194,9 @@ fun RnotePopup(
         }
     }
 
+    // Where the popup window is in the window, set by the position provider: controls
+    // inside the popup (a dropdown of a popover) measure from it.
+    val placedAt = remember(metrics, w, h, m, g) { androidx.compose.runtime.mutableStateOf(IntOffset.Zero) }
     val provider = remember(metrics, w, h, m, g) {
         object : PopupPositionProvider {
             override fun calculatePosition(
@@ -196,19 +205,20 @@ fun RnotePopup(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize,
             ): IntOffset {
-                val x = metrics.left.coerceIn(m, (windowSize.width - popupContentSize.width - m).coerceAtLeast(m))
+                val x = (metrics.left - room).coerceIn(m, (windowSize.width - popupContentSize.width - m).coerceAtLeast(m))
                 val y = when (placement) {
                     PopupPlacement.Below, PopupPlacement.BelowStart, PopupPlacement.BelowEnd ->
                         if (metrics.opensAbove) {
-                            (metrics.top - popupContentSize.height).coerceAtLeast(m)
+                            (metrics.top - popupContentSize.height + room).coerceAtLeast(m)
                         } else {
-                            metrics.top.coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                            (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
                         }
                     PopupPlacement.End, PopupPlacement.Start ->
-                        metrics.top.coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                        (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
                     PopupPlacement.StretchBelow ->
-                        metrics.top.coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
+                        (metrics.top - room).coerceAtMost((windowSize.height - popupContentSize.height - m).coerceAtLeast(m))
                 }
+                placedAt.value = IntOffset(x, y)
                 return IntOffset(x, y)
             }
         }
@@ -228,9 +238,13 @@ fun RnotePopup(
         // Controls inside the popup (a dropdown of a popover) measure in the popup's
         // own window; their anchors add the popup's place in the window.
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalRnotePopupOffset provides androidx.compose.ui.geometry.Offset(metrics.left.toFloat(), metrics.top.toFloat()),
+            LocalRnotePopupOffset provides androidx.compose.ui.geometry.Offset(placedAt.value.x.toFloat(), placedAt.value.y.toFloat()),
         ) {
-            Box(modifier = boxModifier.then(if (width != null) Modifier.width(width) else Modifier)) {
+            Box(
+                modifier = boxModifier
+                    .then(if (width != null) Modifier.width(width + ShadowRoom * 2) else Modifier)
+                    .padding(ShadowRoom),
+            ) {
                 content(metrics)
             }
         }

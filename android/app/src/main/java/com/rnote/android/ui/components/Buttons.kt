@@ -142,7 +142,8 @@ fun RnoteIconButton(
     var boxModifier = modifier
         .sizeIn(minWidth = RnoteDimens.tap, minHeight = RnoteDimens.tap)
         .clip(shape)
-        .then(rnoteClickable(source, enabled, role, onClick = onClick))
+        // No ripple: the press shows as the pressed colour of the one box, like `.icon-btn:active` on the web.
+        .clickable(interactionSource = source, indication = null, enabled = enabled, role = role, onClick = onClick)
         .semantics { this.contentDescription = contentDescription }
     if (testTag != null) boxModifier = boxModifier.testTag(testTag)
     Box(modifier = boxModifier, contentAlignment = Alignment.Center) {

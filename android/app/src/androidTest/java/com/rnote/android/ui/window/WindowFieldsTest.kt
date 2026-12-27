@@ -113,9 +113,11 @@ class WindowFieldsTest {
         val menu = menus[0].fetchSemanticsNode()
         val field = rule.onNodeWithTag("font-select").fetchSemanticsNode()
         val d = rule.density.density
-        val menuTopDp = menu.positionOnScreen.y / d
+        // The popup has 28 dp room around its card for the shadow.
+        val room = 28f
+        val menuTopDp = menu.positionOnScreen.y / d + room
         val fieldBottomDp = (field.positionOnScreen.y + field.size.height) / d
-        val menuLeftDp = menu.positionOnScreen.x / d
+        val menuLeftDp = menu.positionOnScreen.x / d + room
         val fieldLeftDp = field.positionOnScreen.x / d
         // The list opens just below the field, with the same left edge.
         assertTrue("menu top $menuTopDp is under field bottom $fieldBottomDp", menuTopDp >= fieldBottomDp - 1f && menuTopDp - fieldBottomDp < 20f)
@@ -135,8 +137,10 @@ class WindowFieldsTest {
         val menu = rule.onAllNodesWithTag("distribution-select-menu", useUnmergedTree = true)[0].fetchSemanticsNode()
         val field = rule.onNodeWithTag("distribution-select").fetchSemanticsNode()
         val d = rule.density.density
-        val menuTopDp = menu.positionOnScreen.y / d
-        val menuBottomDp = (menu.positionOnScreen.y + menu.size.height) / d
+        // The popup has 28 dp room around its card for the shadow.
+        val room = 28f
+        val menuTopDp = menu.positionOnScreen.y / d + room
+        val menuBottomDp = (menu.positionOnScreen.y + menu.size.height) / d - room
         val fieldTopDp = field.positionOnScreen.y / d
         val fieldBottomDp = (field.positionOnScreen.y + field.size.height) / d
         val below = menuTopDp >= fieldBottomDp - 1f && menuTopDp - fieldBottomDp < 20f

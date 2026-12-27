@@ -239,4 +239,30 @@ class WindowTabTest {
         rule.onNodeWithTag("tab-1").assertIsDisplayed()
         rule.onNodeWithTag("tab-2").assertIsDisplayed()
     }
+
+    @Test
+    fun theAddButtonIsInViewWithFewTabs() {
+        val calls = WindowCalls()
+        rule.showWindow(windowState(tabs = tabs(1, 2, 3)), calls, CanvasSpy(), motion = false)
+        val bar = rule.onNodeWithTag("tabbar").getUnclippedBoundsInRoot()
+        val add = rule.onNodeWithTag("tab-add").getUnclippedBoundsInRoot()
+        assertTrue("the new tab button is inside the bar: ${add.right} <= ${bar.right}", add.right.value <= bar.right.value + 0.5f && add.left.value >= bar.left.value)
+        val first = rule.onNodeWithTag("tab-1").getUnclippedBoundsInRoot()
+        val second = rule.onNodeWithTag("tab-2").getUnclippedBoundsInRoot()
+        val third = rule.onNodeWithTag("tab-3").getUnclippedBoundsInRoot()
+        // The tabs share the room: each is about a third of the bar and none overlaps.
+        assertTrue("tabs fit in the bar: ${third.right} <= ${add.left}", third.right.value <= add.left.value + 0.5f)
+        assertTrue(first.left < second.left && second.left < third.left)
+    }
+
+    @Test
+    fun theBarIsFortyEightDpHigh() {
+        val calls = WindowCalls()
+        rule.showWindow(windowState(tabs = tabs(1, 2)), calls, CanvasSpy(), motion = false)
+        val bar = rule.onNodeWithTag("tabbar").getUnclippedBoundsInRoot()
+        val tab = rule.onNodeWithTag("tab-1").getUnclippedBoundsInRoot()
+        val heightDp = bar.bottom.value - bar.top.value
+        // 48 dp bar (the web's 40 dp row plus room for 48 dp touch targets).
+        assertTrue("bar height $heightDp", kotlin.math.abs(heightDp - 48f) < 0.5f)
+    }
 }

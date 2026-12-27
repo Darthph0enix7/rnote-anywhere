@@ -164,7 +164,7 @@ fun RnoteMenuItemRow(
     Row(modifier = m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(modifier = Modifier.width(18.dp), contentAlignment = Alignment.Center) {
             when {
-                leadingIcon != null -> RnoteIcon(name = leadingIcon, size = 16.dp, tint = colors.text)
+                leadingIcon != null -> RnoteIcon(name = leadingIcon, size = 16.dp, tint = if (danger) colors.danger else colors.text)
                 checked == true -> RnoteIcon(name = "check", size = 16.dp, tint = colors.text)
             }
         }

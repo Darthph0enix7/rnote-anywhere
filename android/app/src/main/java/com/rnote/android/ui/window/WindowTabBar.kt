@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -63,6 +64,10 @@ private val DragStart = 6.dp
 private const val TouchHoldMs = 380L
 /** The gap between two tabs of the row: `.tabbar { gap: 2px }`. */
 private val TabGap = 2.dp
+/** `.tab { height: 34px }` */
+private val TabHeight = 34.dp
+/** `.tab-add { min-width: 32px }` */
+private val AddButtonWidth = 36.dp
 /** The close and menu buttons of a tab: 28 dp each (`.tab-close`, `.tab-more`). */
 private val ButtonsWidth = 56.dp
 private val TabButtonSlack = 4.dp
@@ -171,8 +176,10 @@ internal fun WindowTabBar(
             .background(colors.headerBg)
             .testTag("tabbar"),
     ) {
+        // The tabs share the room left by the "+" button, so it stays in view with few tabs.
         val live = maxOf(tabs.size, 1)
-        val target = maxOf(104.dp, maxWidth / live)
+        val room = maxWidth - AddButtonWidth - 12.dp - TabGap * (live + 1).toFloat()
+        val target = maxOf(104.dp, room / live)
         val tabWidth by animateDpAsState(target, motion.tween(RnoteMotion.TAB_MS, RnoteMotion.TabEase), label = "tabWidth")
         Row(
             modifier = Modifier
@@ -208,14 +215,21 @@ internal fun WindowTabBar(
                         .height(RnoteDimens.tabBarHeight)
                         .width(tabWidth * s.appear.value)
                         .graphicsLayer { translationX = translation }
+                        // `.tab`: 34 dp high in the bar, centred (the touch area is the bar's height).
+                        .drawBehind {
+                            val h = TabHeight.toPx()
+                            drawRoundRect(
+                                color = when {
+                                    source -> colors.surface
+                                    active -> colors.selected
+                                    else -> androidx.compose.ui.graphics.Color.Transparent
+                                },
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, (size.height - h) / 2f),
+                                size = androidx.compose.ui.geometry.Size(size.width, h),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(9.dp.toPx()),
+                            )
+                        }
                         .clip(shape)
-                        .background(
-                            when {
-                                source -> colors.surface
-                                active -> colors.selected
-                                else -> androidx.compose.ui.graphics.Color.Transparent
-                            },
-                        )
                         .onGloballyPositioned {
                             drag.nodes[tab.id] = it
                         }
@@ -322,11 +336,20 @@ internal fun WindowTabBar(
                 contentDescription = "New tab",
                 onClick = onNewTab,
                 iconSize = 16.dp,
-                visualSize = 36.dp,
+                visualSize = 32.dp,
                 tint = colors.textDim,
                 testTag = "tab-add",
+                modifier = Modifier.width(AddButtonWidth),
             )
         }
+        // `.tabbar { border-bottom: 1px solid var(--border-soft) }`
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(RnoteDimens.hairline)
+                .background(colors.borderSoft),
+        )
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -92,6 +93,9 @@ fun RnoteSwitch(
                     .padding(start = inset)
                     .size(thumb)
                     .graphicsLayer { translationX = travel.toPx() * progress }
+                    .background(Color.White, CircleShape)
+                    // The shadow is drawn behind the white knob; it must come after the
+                    // background, or the knob is not drawn at all.
                     .rnoteShadow(
                         radius = thumb / 2,
                         layers = listOf(
@@ -102,8 +106,7 @@ fun RnoteSwitch(
                                 color = Color.Black.copy(alpha = if (compact) 0.25f else 0.20f),
                             ),
                         ),
-                    )
-                    .background(Color.White, CircleShape),
+                    ),
             )
         }
     }
@@ -240,7 +243,9 @@ fun RnoteSegmented(
     Row(
         modifier = modifier
             .height(height)
-            .clip(shape),
+            .clip(shape)
+            // One rounded box around the whole group (`.linked` of controls.css).
+            .border(RnoteDimens.hairline, colors.border, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, option ->
@@ -278,8 +283,23 @@ fun RnoteSegmented(
                         },
                     )
                     .background(background)
+                    .then(
+                        // A hairline between two parts, not a border around each (that would
+                        // double the line and break the rounded corners).
+                        if (index > 0) {
+                            Modifier.drawBehind {
+                                drawLine(
+                                    color = colors.border,
+                                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(0f, size.height),
+                                    strokeWidth = RnoteDimens.hairline.toPx(),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
             var m = cellModifier
-            if (index > 0) m = m.border(width = RnoteDimens.hairline, color = colors.border, shape = RoundedCornerShape(0.dp))
             if (testTagPrefix != null) m = m.testTag("$testTagPrefix-${option.id}")
             Box(
                 modifier = m
