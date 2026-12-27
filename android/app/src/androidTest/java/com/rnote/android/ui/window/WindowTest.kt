@@ -477,4 +477,67 @@ class WindowTest {
         val top = bar.top.value * density
         assertTrue("the settings bar bounds ($rect) are the visible bar ($top..$bottom)", kotlin.math.abs(rect.bottom - bottom) < 4f && kotlin.math.abs(rect.top - top) < 4f)
     }
+
+    @Test
+    fun besideSidebar_slidesWithThePage_andTheCanvasIsResizedOnce() {
+        val calls = WindowCalls()
+        val spy = CanvasSpy()
+        rule.showWindow(windowState(sidebar = false), calls, spy, motion = true)
+        rule.waitForIdle()
+        val closedSize = spy.lastSize
+        // Opening.
+        calls.state = calls.state!!.copy(sidebar = true)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        val openSize = spy.lastSize
+        assertEquals("opening sizes: ${spy.sizes}", listOf(closedSize, openSize), spy.sizes.toList())
+        // Closing.
+        spy.sizes.clear()
+        calls.state = calls.state!!.copy(sidebar = false)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        // Resized once on closing too: from the open size to the closed one.
+        assertEquals("closing sizes: ${spy.sizes}", listOf(closedSize), spy.sizes.toList())
+        // The sidebar keeps its full width while it slides: the canvas slot is the only thing that changes.
+        rule.onNodeWithTag("sidebar").assertDoesNotExist()
+    }
+
+    @Test
+    fun besideSidebar_reversingMidwayHidesItAgain() {
+        val calls = WindowCalls()
+        val spy = CanvasSpy()
+        rule.showWindow(windowState(sidebar = false), calls, spy, motion = true)
+        val closedSize = spy.lastSize
+        calls.state = calls.state!!.copy(sidebar = true)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(100)
+        // Reverse before it arrives.
+        calls.state = calls.state!!.copy(sidebar = false)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        assertEquals("after reversing the canvas is back at its closed size", closedSize, spy.lastSize)
+        rule.onNodeWithTag("sidebar").assertDoesNotExist()
+        // Then open again: still works.
+        calls.state = calls.state!!.copy(sidebar = true)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.waitForIdle()
+        rule.onNodeWithTag("sidebar").assertIsDisplayed()
+        assertTrue("canvas narrowed at the end: ${spy.sizes}", spy.lastSize != closedSize)
+    }
+
+    @Test
+    fun besideSidebar_contentIsThereFromTheFirstFrame() {
+        val calls = WindowCalls()
+        rule.showWindow(windowState(sidebar = false), calls, CanvasSpy(), motion = true)
+        rule.waitForIdle()
+        calls.state = calls.state!!.copy(sidebar = true)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("sidebar").assertIsDisplayed()
+        rule.onNodeWithText("Workspace page").assertIsDisplayed()
+    }
 }

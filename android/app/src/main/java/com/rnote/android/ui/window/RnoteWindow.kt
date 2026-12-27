@@ -128,8 +128,15 @@ fun RnoteWindow(
         val overWidth = minOf(fullSideWidth, width * 0.92f)
 
         // Beside the page the sidebar and the page move together; over the page only the sidebar moves.
-        val besideTarget = if (sidebarShown && !narrow) fullSideWidth else 0.dp
-        val beside by animateDpAsState(besideTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarBeside")
+        // The sidebar keeps its full width and slides: the layout (and so the drawing area)
+        // changes once per animation, when the sidebar is fully in or fully out (MOTION.md).
+        val besideTarget = if (sidebarShown && !narrow) 1f else 0f
+        val beside by animateFloatAsState(besideTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarBeside")
+        val besideShown = !narrow && (sidebarShown || beside > 0.001f)
+        val laidOut = beside >= 0.999f
+        val sidePx = with(density) { fullSideWidth.toPx() }
+        val pageShift = if (laidOut) beside * sidePx - sidePx else beside * sidePx
+        val sideShift = (beside - 1f) * sidePx
         val overTarget = if (sidebarOver) 1f else 0f
         val over by animateFloatAsState(overTarget, motion.tween(RnoteMotion.SIDEBAR_MS, RnoteMotion.SidebarEasing), label = "sidebarOver")
         // While the shade fades out, the sidebar is gone already: the shade must
@@ -153,12 +160,46 @@ fun RnoteWindow(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (!state.leftHanded && beside > 0.dp) {
-                    sidebar(Modifier.width(beside))
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(colors.borderSoft))
+            // The sidebar beside the page: its place in the layout is there once the
+            // animation is done; until then it and the page slide together with a shift.
+            if (besideShown && !state.leftHanded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .width(fullSideWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = sideShift },
+                ) {
+                    Row(Modifier.fillMaxSize()) {
+                        sidebar(Modifier.weight(1f))
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(colors.borderSoft))
+                    }
                 }
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            }
+            if (besideShown && state.leftHanded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .width(fullSideWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = -sideShift },
+                ) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(colors.borderSoft))
+                        sidebar(Modifier.weight(1f))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = if (laidOut && !state.leftHanded && !sidebarOver) fullSideWidth else 0.dp,
+                        end = if (laidOut && state.leftHanded && !sidebarOver) fullSideWidth else 0.dp,
+                    )
+                    .graphicsLayer { translationX = if (state.leftHanded) -pageShift else pageShift },
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     WindowHeader(
                         state = state,
                         callbacks = callbacks,
@@ -272,10 +313,6 @@ fun RnoteWindow(
                             }
                         }
                     }
-                }
-                if (state.leftHanded && beside > 0.dp) {
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(colors.borderSoft))
-                    sidebar(Modifier.width(beside))
                 }
             }
 

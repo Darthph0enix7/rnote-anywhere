@@ -18,7 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +63,11 @@ internal fun WindowSidebar(
     val colors = LocalRnoteColors.current
     val motion = LocalRnoteMotion.current
     val fade = remember { Animatable(1f) }
+    // The page is there from the first frame; only a change of the page fades in.
+    var shownPage by remember { mutableStateOf(page) }
     LaunchedEffect(page) {
+        if (page == shownPage) return@LaunchedEffect
+        shownPage = page
         if (motion.enabled) {
             fade.snapTo(0f)
             fade.animateTo(1f, motion.tween(RnoteMotion.FAST_MS, RnoteMotion.Ease))

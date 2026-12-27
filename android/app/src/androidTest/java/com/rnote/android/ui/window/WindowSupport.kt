@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,13 @@ class CanvasSpy {
     var pointerEvents by mutableStateOf(0)
     var sizes by mutableStateOf(ArrayList<String>())
     var lastSize by mutableStateOf("")
+    fun record(size: androidx.compose.ui.unit.IntSize) {
+        val t = "${size.width}x${size.height}"
+        if (t != lastSize) {
+            lastSize = t
+            sizes.add(t)
+        }
+    }
 }
 
 /** Collects what the window asked the app to do. */
@@ -135,6 +143,7 @@ fun ComposeContentTestRule.showWindow(
                             m
                                 .background(Color(0xFFE0E0E3))
                                 .testTag("canvas")
+                                .onGloballyPositioned { spy.record(it.size) }
                                 .pointerInput(Unit) {
                                     awaitPointerEventScope {
                                         while (true) {
