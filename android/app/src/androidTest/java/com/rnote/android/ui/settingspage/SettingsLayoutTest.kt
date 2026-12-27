@@ -51,9 +51,8 @@ class SettingsLayoutTest {
     private val clickableTags = listOf(
         "setting-autosave", "setting-epaper", "setting-inertial", "setting-snap", "setting-pen-sounds", "setting-left-handed",
         "setting-touch-drawing", "setting-block-pinch", "setting-respect-borders", "setting-show-drawing-cursor",
-        "setting-pen-first-action", "setting-pen-first-mode", "setting-pen-second-action", "setting-pen-second-mode",
         "setting-eraser-end", "setting-low-latency", "setting-hover-pointer", "setting-two-finger-tap", "setting-three-finger-tap",
-        "setting-two-finger-long-press", "setting-volume-keys", "setting-keep-screen-on", "setting-orientation", "setting-theme",
+        "setting-volume-keys", "setting-keep-screen-on", "setting-orientation", "setting-theme",
         "setting-autosave-interval-minus", "setting-autosave-interval-plus", "format-select", "format-apply", "format-revert",
         "format-save-preset", "format-restore-preset", "doc-save-preset", "doc-restore-preset", "layout-select", "pattern-select",
         "show-borders", "show-origin", "border-color", "bg-color", "pattern-color", "pattern-size-w", "pattern-height",
@@ -103,18 +102,18 @@ class SettingsLayoutTest {
     @Test
     fun narrowRowsWrapBelowTheText() {
         show(320)
-        val control = compose.onNodeWithTag("setting-pen-first-action", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
-        val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("First Side Button"), useUnmergedTree = true).fetchSemanticsNodes()
+        val control = compose.onNodeWithTag("setting-two-finger-tap", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
+        val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("Two-Finger Tap"), useUnmergedTree = true).fetchSemanticsNodes()
             .map { it.boundsInWindow }.filter { it.top < control.bottom && it.width > 50f }.minByOrNull { it.top }
-        assertTrue("text of First Side Button not found", texts != null)
+        assertTrue("text of Two-Finger Tap not found", texts != null)
         assertTrue("the control (top ${control.top}) is not below the text (bottom ${texts!!.bottom})", control.top >= texts.bottom - 1f)
     }
 
     @Test
     fun wideRowsPutControlsBesideTheText() {
         show(1280)
-        val control = compose.onNodeWithTag("setting-pen-first-action", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
-        val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("First Side Button"), useUnmergedTree = true).fetchSemanticsNodes()
+        val control = compose.onNodeWithTag("setting-two-finger-tap", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
+        val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("Two-Finger Tap"), useUnmergedTree = true).fetchSemanticsNodes()
             .map { it.boundsInWindow }.filter { it.width > 50f }.minByOrNull { it.top }
         assertTrue(texts != null)
         assertTrue("the control is not beside the text", control.left >= texts!!.right)

@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.rnote.android.app.AppAction
 import com.rnote.android.app.AppSettings
 import com.rnote.android.app.CursorChoices
-import com.rnote.android.app.PenButtonAction
 import com.rnote.android.app.ScreenOrientation
 import com.rnote.android.app.ThemeMode
 import com.rnote.android.app.VolumeKeyAction
@@ -87,11 +86,6 @@ fun actionLabel(action: AppAction): String = when (action) {
 }
 
 /** What the pen side buttons can choose: a pen action, or nothing. */
-fun penActions(): List<AppAction> = listOf(
-    AppAction.NONE, AppAction.PEN_ERASER_PEN, AppAction.PEN_BRUSH, AppAction.PEN_SHAPER,
-    AppAction.PEN_TYPEWRITER, AppAction.PEN_SELECTOR, AppAction.PEN_TOOLS,
-)
-
 /** What the taps with two and three fingers can do: the settings-page list of AppAction. */
 fun tapActions(): List<AppAction> = listOf(
     AppAction.NONE, AppAction.UNDO, AppAction.REDO, AppAction.PEN_ERASER,
@@ -103,8 +97,6 @@ fun tapActions(): List<AppAction> = listOf(
 /** Stored names of the choices, as the enum serializers write them: `none`, `undo_redo`, `pen_eraser`... */
 fun actionId(a: AppAction): String = enumId(a)
 fun actionById(id: String): AppAction? = enumById(AppAction.entries, id)
-fun penModeId(m: PenButtonAction): String = enumId(m)
-fun penModeById(id: String): PenButtonAction? = enumById(PenButtonAction.entries, id)
 fun volumeId(v: VolumeKeyAction): String = enumId(v)
 fun volumeById(id: String): VolumeKeyAction? = enumById(VolumeKeyAction.entries, id)
 fun orientationId(o: ScreenOrientation): String = enumId(o)
@@ -135,13 +127,6 @@ private object OrientationId {
     val LANDSCAPE = "landscape"
 }
 
-fun penButtonActionLabel(a: PenButtonAction): String = when (a) {
-    PenButtonAction.NONE -> "Disabled"
-    PenButtonAction.TEMPORARY -> "Temporary"
-    PenButtonAction.PERMANENT -> "Permanent"
-    PenButtonAction.TOGGLE -> "Toggle"
-}
-
 private val ThemeOptions = listOf(
     RnoteOption(ThemeId.SYSTEM, "Follow the System"),
     RnoteOption(ThemeId.LIGHT, "Light"),
@@ -158,12 +143,6 @@ private val OrientationOptions = listOf(
     RnoteOption(OrientationId.SYSTEM, "Follow the Device"),
     RnoteOption(OrientationId.PORTRAIT, "Portrait"),
     RnoteOption(OrientationId.LANDSCAPE, "Landscape"),
-)
-
-private val HoverOptions = listOf(
-    RnoteOption("none", "Nothing"),
-    RnoteOption("dot", "A dot"),
-    RnoteOption("cursor", "A cursor"),
 )
 
 /**
@@ -293,8 +272,8 @@ private fun GeneralGroup(
         RowLine()
         ControlsRow("Regular Cursor", "Set the regular cursor") {
             CursorPicker(
-                value = settings.hoverCursorId,
-                onSelect = { onSettings { s -> s.copy(hoverCursorId = it) } },
+                value = settings.regularCursor,
+                onSelect = { onSettings { s -> s.copy(regularCursor = it) } },
                 label = "Regular Cursor",
                 testTag = "setting-regular-cursor",
             )
@@ -566,66 +545,7 @@ private fun PenGroup(
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
-    val anchorFirst = rememberRnoteAnchor()
-    val anchorSecond = rememberRnoteAnchor()
-    val anchorFirstMode = rememberRnoteAnchor()
-    val anchorSecondMode = rememberRnoteAnchor()
-    val anchorHover = rememberRnoteAnchor()
-    val actionOptions = penActions().map { RnoteOption(actionId(it), actionLabel(it)) }
-    val modeOptions = PenButtonAction.entries.map { RnoteOption(penModeId(it), penButtonActionLabel(it)) }
     SettingsGroup("Pen", "settings-pen") {
-        ControlRow("First Side Button", "Set the action for the first side button of the pen") {
-            RnoteDropdown(
-                options = actionOptions,
-                selected = actionId(settings.penFirstButton),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(penFirstButton = a) } } },
-                anchor = anchorFirst,
-                windowSize = windowSize,
-                label = "First Side Button",
-                modifier = Modifier.width(150.dp).rnoteAnchor(anchorFirst),
-                testTag = "setting-pen-first-action",
-                menuTestTag = "setting-pen-first-action-menu",
-            )
-            RnoteDropdown(
-                options = modeOptions,
-                selected = penModeId(settings.penFirstButtonMode),
-                onSelect = { id -> penModeById(id)?.let { m -> onSettings { it.copy(penFirstButtonMode = m) } } },
-                anchor = anchorFirstMode,
-                windowSize = windowSize,
-                label = "First Side Button: mode",
-                modifier = Modifier.width(120.dp).rnoteAnchor(anchorFirstMode),
-                testTag = "setting-pen-first-mode",
-                menuTestTag = "setting-pen-first-mode-menu",
-            )
-        }
-        RowLine()
-        ControlRow("Second Side Button", "Set the action for the second side button of the pen", enabled = !settings.secondButtonMovesPage) {
-            RnoteDropdown(
-                options = actionOptions,
-                selected = actionId(settings.penSecondButton),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(penSecondButton = a) } } },
-                anchor = anchorSecond,
-                windowSize = windowSize,
-                label = "Second Side Button",
-                enabled = !settings.secondButtonMovesPage,
-                modifier = Modifier.width(150.dp).rnoteAnchor(anchorSecond),
-                testTag = "setting-pen-second-action",
-                menuTestTag = "setting-pen-second-action-menu",
-            )
-            RnoteDropdown(
-                options = modeOptions,
-                selected = penModeId(settings.penSecondButtonMode),
-                onSelect = { id -> penModeById(id)?.let { m -> onSettings { it.copy(penSecondButtonMode = m) } } },
-                anchor = anchorSecondMode,
-                windowSize = windowSize,
-                label = "Second Side Button: mode",
-                enabled = !settings.secondButtonMovesPage,
-                modifier = Modifier.width(120.dp).rnoteAnchor(anchorSecondMode),
-                testTag = "setting-pen-second-mode",
-                menuTestTag = "setting-pen-second-mode-menu",
-            )
-        }
-        RowLine()
         SettingsSwitchRow(
             title = "Eraser End",
             subtitle = "The eraser end of the pen erases",
@@ -641,20 +561,6 @@ private fun PenGroup(
             onCheckedChange = { onSettings { s -> s.copy(lowLatencyInk = it) } },
             testTag = "setting-low-latency",
         )
-        RowLine()
-        ControlRow("Pointer While Hovering", "What the pen shows while it hovers above the page") {
-            RnoteDropdown(
-                options = HoverOptions,
-                selected = settings.hoverCursor,
-                onSelect = { onSettings { s -> s.copy(hoverCursor = it) } },
-                anchor = anchorHover,
-                windowSize = windowSize,
-                label = "Pointer While Hovering",
-                modifier = Modifier.width(130.dp).rnoteAnchor(anchorHover),
-                testTag = "setting-hover-pointer",
-                menuTestTag = "setting-hover-pointer-menu",
-            )
-        }
     }
 }
 
@@ -668,7 +574,6 @@ private fun GesturesGroup(
 ) {
     val anchorTwo = rememberRnoteAnchor()
     val anchorThree = rememberRnoteAnchor()
-    val anchorLong = rememberRnoteAnchor()
     val options = tapActions().map { RnoteOption(actionId(it), actionLabel(it)) }
     SettingsGroup("Gestures", "settings-gestures") {
         ControlRow("Two-Finger Tap", "Set the action for a short tap with two fingers") {
@@ -696,20 +601,6 @@ private fun GesturesGroup(
                 modifier = Modifier.width(170.dp).rnoteAnchor(anchorThree),
                 testTag = "setting-three-finger-tap",
                 menuTestTag = "setting-three-finger-tap-menu",
-            )
-        }
-        RowLine()
-        ControlRow("Two-Finger Long Press", "Set the action for resting two fingers on the page") {
-            RnoteDropdown(
-                options = options.filter { it.id != AppAction.FOCUS_MODE.name && it.id != AppAction.OVERVIEW.name && it.id != AppAction.ZOOM_FIT_WIDTH.name && it.id != AppAction.ADD_PAGE.name },
-                selected = actionId(settings.twoFingerLongPress),
-                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(twoFingerLongPress = a) } } },
-                anchor = anchorLong,
-                windowSize = windowSize,
-                label = "Two-Finger Long Press",
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchorLong),
-                testTag = "setting-two-finger-long-press",
-                menuTestTag = "setting-two-finger-long-press-menu",
             )
         }
     }

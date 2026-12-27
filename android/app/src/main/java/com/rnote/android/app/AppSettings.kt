@@ -52,22 +52,6 @@ enum class ThemeMode {
     @SerialName("dark") DARK,
 }
 
-/** What a pen side button does. The names are the modes of the engine's pen shortcuts. */
-@Serializable
-enum class PenButtonAction {
-    /** No shortcut: the button does nothing. */
-    @SerialName("none") NONE,
-
-    /** The pen is used only while the button is held. */
-    @SerialName("temporary") TEMPORARY,
-
-    /** The pen stays until another pen is chosen. */
-    @SerialName("permanent") PERMANENT,
-
-    /** The button switches the pen on and off. */
-    @SerialName("toggle") TOGGLE,
-}
-
 @Serializable
 enum class ScreenOrientation {
     @SerialName("system") SYSTEM,
@@ -179,26 +163,19 @@ data class AppSettings(
     @SerialName("respect_borders") val respectBorders: Boolean = false,
     /** The page glides on after a finger pushed it (`inertialScrolling` in web). */
     @SerialName("inertial_scrolling") val inertialScrolling: Boolean = true,
-    /** The engine shortcut `touch_two_finger_long_press`; the engine default is the eraser pen toggled. */
-    @SerialName("two_finger_long_press") val twoFingerLongPress: AppAction = AppAction.PEN_ERASER,
     @SerialName("two_finger_tap") val twoFingerTap: AppAction = AppAction.UNDO,
     @SerialName("three_finger_tap") val threeFingerTap: AppAction = AppAction.REDO,
 
-    // Pen: the engine shortcuts `stylus_primary_button` and `stylus_secondary_button`
-    @SerialName("pen_first_button") val penFirstButton: AppAction = AppAction.PEN_ERASER_PEN,
-    @SerialName("pen_first_button_mode") val penFirstButtonMode: PenButtonAction = PenButtonAction.TEMPORARY,
-    @SerialName("pen_second_button") val penSecondButton: AppAction = AppAction.PEN_SELECTOR,
-    @SerialName("pen_second_button_mode") val penSecondButtonMode: PenButtonAction = PenButtonAction.TEMPORARY,
+    // Pen: the engine shortcuts `stylus_primary_button` and `stylus_secondary_button` hold the
+    // actions of the side buttons (see `pens.shortcuts`); they are not stored again here.
     /** The second side button moves the page instead of its action (`secondButtonMovesPage` in web). */
     @SerialName("second_button_moves_page") val secondButtonMovesPage: Boolean = true,
     /** The eraser end of the pen erases. */
     @SerialName("eraser_end") val eraserEnd: Boolean = true,
     /** Live ink goes straight to the screen. Turned off on tablets where it flickers. */
     @SerialName("low_latency_ink") val lowLatencyInk: Boolean = true,
-    /** What the pen shows while it hovers strongly on the page: `none`, `dot` or `cursor` (a cursor picker). */
-    @SerialName("hover_cursor") val hoverCursor: String = "none",
-    /** The cursor used while hovering (a cursor id: the regular cursor of the web app). */
-    @SerialName("hover_cursor_id") val hoverCursorId: String = "dot-medium",
+    /** The cursor the pointer shows (`regularCursor` of the web app, default `dot-medium`). */
+    @SerialName("regular_cursor") val regularCursor: String = "dot-medium",
     /** The cursor of the drawing cursor of the web app, and whether it is shown. */
     @SerialName("show_drawing_cursor") val showDrawingCursor: Boolean = true,
     @SerialName("drawing_cursor") val drawingCursor: String = "dot-small",
@@ -533,12 +510,9 @@ internal fun AppSettings.normalized(): AppSettings = copy(
     autosaveIntervalSecs = autosaveIntervalSecs.coerceIn(5, 9999),
     palette = if (palette.size == PaletteDefaults.size) palette else PaletteDefaults.map { StoredColor(it.name, it.color) },
     customColors = customColors.take(8),
-    hoverCursor = hoverCursor.takeIf { it in HOVER_CURSORS } ?: "none",
-    hoverCursorId = hoverCursorId.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-medium",
+    regularCursor = regularCursor.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-medium",
     drawingCursor = drawingCursor.takeIf { it in CursorChoices.map { c -> c.first } } ?: "dot-small",
 )
-
-val HOVER_CURSORS = setOf("none", "dot", "cursor")
 
 /** The 18 cursor choices of desktop Rnote: `CURSOR_CHOICES` of the web app. */
 val CursorChoices: List<Pair<String, String>> = listOf(

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -26,7 +28,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rnote.android.app.AppAction
 import com.rnote.android.app.AppSettings
-import com.rnote.android.app.PenButtonAction
 import com.rnote.android.app.ThemeMode
 import com.rnote.android.app.VolumeKeyAction
 import com.rnote.android.ui.settings.EngineConfig
@@ -117,8 +118,7 @@ class SettingsPageTest {
             "shortcut-stylus_secondary_button", "shortcut-mouse_secondary_button", "shortcut-touch_two_finger_long_press",
             "shortcut-keyboard_ctrl_space", "shortcut-drawing_pad_button_0", "shortcut-drawing_pad_button_3",
             "setting-second-button-moves-page", "setting-touch-drawing", "setting-block-pinch", "setting-snap",
-            "setting-pen-sounds", "setting-left-handed", "setting-pen-first-action", "setting-pen-first-mode",
-            "setting-pen-second-action", "setting-eraser-end", "setting-low-latency", "setting-hover-pointer",
+            "setting-pen-sounds", "setting-left-handed", "setting-eraser-end", "setting-low-latency", "setting-hover-pointer",
             "setting-two-finger-tap", "setting-three-finger-tap", "setting-volume-keys", "setting-keep-screen-on",
             "setting-orientation", "setting-theme", "pen-test", "pen-test-copy", "format-save-preset", "doc-save-preset",
         )
@@ -204,10 +204,25 @@ class SettingsPageTest {
         assertEquals(ThemeMode.DARK, state.settings.theme)
         pick("setting-two-finger-tap", "setting-two-finger-tap-menu-add_page")
         assertEquals(AppAction.ADD_PAGE, state.settings.twoFingerTap)
-        pick("setting-pen-first-action", "setting-pen-first-action-menu-pen_brush")
-        assertEquals(AppAction.PEN_BRUSH, state.settings.penFirstButton)
-        pick("setting-pen-first-mode", "setting-pen-first-mode-menu-permanent")
-        assertEquals(PenButtonAction.PERMANENT, state.settings.penFirstButtonMode)
+    }
+
+    @Test
+    fun theActionOfAPenButtonAndTheLongPressLiveInTheEngineConfigOnly() {
+        val state = show()
+        // No second place for the same thing: the Pen and Gestures groups have no action rows
+        for (gone in listOf(
+            "setting-pen-first-action", "setting-pen-first-mode", "setting-pen-second-action", "setting-pen-second-mode",
+            "setting-two-finger-long-press", "setting-two-finger-long-press-menu", "setting-hover-pointer",
+        )) {
+            compose.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
+        }
+        // The engine shortcut rows are the place: stepping them changes the engine config
+        scrollTo("shortcut-stylus_primary_button")
+        pick("shortcut-style-shortcut-stylus_primary_button-button", "shortcut-style-shortcut-stylus_primary_button-menu-option-brush")
+        assertTrue(state.engine.pens.shortcuts["stylus_primary_button"]!!.toString().contains("brush"))
+        // Moves the Page stays
+        click("setting-second-button-moves-page")
+        assertEquals(false, state.settings.secondButtonMovesPage)
     }
 
     @Test

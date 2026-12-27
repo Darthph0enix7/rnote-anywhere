@@ -79,7 +79,6 @@ class SettingsLogicTest {
         assertTrue(actionLabel(com.rnote.android.app.AppAction.NONE) == "Nothing")
         assertTrue(actionLabel(com.rnote.android.app.AppAction.FOCUS_MODE) == "Focus mode")
         assertTrue(actionLabel(com.rnote.android.app.AppAction.ZOOM_FIT_WIDTH) == "Zoom to page width")
-        assertEquals(7, penActions().size)
         assertEquals(14, tapActions().size)
     }
 

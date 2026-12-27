@@ -39,11 +39,9 @@ class AppSettingsTest {
         assertTrue(settings.autosave)
         assertEquals(120, settings.autosaveIntervalSecs)
         assertEquals(ThemeMode.SYSTEM, settings.theme)
-        assertEquals(PenButtonAction.TEMPORARY, settings.penFirstButtonMode)
         assertTrue(settings.secondButtonMovesPage)
         assertEquals(AppAction.UNDO, settings.twoFingerTap)
         assertEquals(AppAction.REDO, settings.threeFingerTap)
-        assertEquals(AppAction.PEN_ERASER, settings.twoFingerLongPress)
         assertEquals(VolumeKeyAction.NONE, settings.volumeKeys)
         assertEquals(9, settings.palette.size)
         assertEquals(EngineConfig.default(), settings.engineConfig)
@@ -55,7 +53,7 @@ class AppSettingsTest {
         val store = store()
         store.load()
         store.update { it.copy(autosave = false, leftHanded = true, theme = ThemeMode.DARK, volumeKeys = VolumeKeyAction.UNDO_REDO) }
-        store.update { it.copy(autosaveIntervalSecs = 30, penFirstButton = AppAction.PEN_BRUSH, customColors = listOf(RnoteColor(1f, 0f, 0f, 0.5f))) }
+        store.update { it.copy(autosaveIntervalSecs = 30, eraserEnd = false, customColors = listOf(RnoteColor(1f, 0f, 0f, 0.5f))) }
         advanceUntilIdle()
         assertTrue(File(directory, AppSettingsStore.FILE_NAME).exists())
 
@@ -65,7 +63,7 @@ class AppSettingsTest {
         assertEquals(ThemeMode.DARK, again.theme)
         assertEquals(VolumeKeyAction.UNDO_REDO, again.volumeKeys)
         assertEquals(30, again.autosaveIntervalSecs)
-        assertEquals(AppAction.PEN_BRUSH, again.penFirstButton)
+        assertFalse(again.eraserEnd)
         assertEquals(listOf(RnoteColor(1f, 0f, 0f, 0.5f)), again.customColors)
     }
 
@@ -101,12 +99,12 @@ class AppSettingsTest {
     @Test
     fun clampingAndPaletteSize() = runTest {
         val file = File(directory, AppSettingsStore.FILE_NAME)
-        file.writeText("""{"autosave_interval_secs":2,"palette":[],"custom_colors":[{},{},{},{},{},{},{},{},{},{}],"hover_cursor":"bogus"}""")
+        file.writeText("""{"autosave_interval_secs":2,"palette":[],"custom_colors":[{},{},{},{},{},{},{},{},{},{}],"regular_cursor":"bogus"}""")
         val loaded = store().load()
         assertEquals(5, loaded.autosaveIntervalSecs)
         assertEquals(9, loaded.palette.size)
         assertEquals(8, loaded.customColors.size)
-        assertEquals("none", loaded.hoverCursor)
+        assertEquals("dot-medium", loaded.regularCursor)
     }
 
     @Test
@@ -131,14 +129,16 @@ class AppSettingsTest {
 
     @Test
     fun engineCanvasPrefsAreTheDefaultsOfTheEngine() {
-        val settings = AppSettings()
-        // Defaults of the two side buttons of a pen: eraser temporary, selector temporary
-        assertEquals(AppAction.PEN_ERASER_PEN, settings.penFirstButton)
-        assertEquals(PenButtonAction.TEMPORARY, settings.penFirstButtonMode)
-        assertEquals(AppAction.PEN_SELECTOR, settings.penSecondButton)
+        // The side buttons of a pen are the engine shortcuts only, not stored a second time
         assertTrue(AppAction.PEN_ERASER_PEN.penStyle == "eraser")
         assertEquals(null, AppAction.PEN_ERASER.penStyle)
         assertEquals("brush", AppAction.PEN_BRUSH.penStyle)
+        val stored = Json { encodeDefaults = true }.encodeToString(AppSettings.serializer(), AppSettings())
+        val fields = Json.parseToJsonElement(stored).jsonObject
+        assertFalse("pen_first_button", fields.containsKey("pen_first_button"))
+        assertFalse("pen_second_button", fields.containsKey("pen_second_button"))
+        assertFalse("two_finger_long_press", fields.containsKey("two_finger_long_press"))
+        assertFalse("pen_first_button_mode", fields.containsKey("pen_first_button_mode"))
     }
 
     @Test
@@ -160,13 +160,25 @@ class AppSettingsTest {
             ScreenOrientation.entries.map { Json.encodeToString(ScreenOrientation.serializer(), it).trim('"') },
         )
         assertEquals(
-            listOf("none", "temporary", "permanent", "toggle"),
-            PenButtonAction.entries.map { Json.encodeToString(PenButtonAction.serializer(), it).trim('"') },
-        )
-        assertEquals(
             listOf("none", "undo_redo", "pen_previous_next"),
             VolumeKeyAction.entries.map { Json.encodeToString(VolumeKeyAction.serializer(), it).trim('"') },
         )
+    }
+
+    @Test
+    fun regularCursorIsStoredAsInWebAndThereIsNoHoverSetting() {
+        val settings = AppSettings()
+        assertEquals("dot-medium", settings.regularCursor)
+        assertTrue(settings.showDrawingCursor)
+        assertEquals("dot-small", settings.drawingCursor)
+        val fields = Json.parseToJsonElement(Json { encodeDefaults = true }.encodeToString(AppSettings.serializer(), settings)).jsonObject
+        assertEquals("dot-medium", fields["regular_cursor"]?.jsonPrimitive?.content)
+        assertFalse("hover_cursor", fields.containsKey("hover_cursor"))
+        assertFalse("hover_cursor_id", fields.containsKey("hover_cursor_id"))
+        // A file of the old version with the hover fields keeps the regular cursor from hover_cursor_id
+        val old = Json.parseToJsonElement("""{"regular_cursor":"beam-large"}""").jsonObject
+        assertEquals("beam-large", decodeLenient(old.toString())!!.regularCursor)
+        assertEquals("beam-large", decodeLenient("""{"hover_cursor_id":"beam-large","regular_cursor":"beam-large"}""")!!.regularCursor)
     }
 
     @Test
