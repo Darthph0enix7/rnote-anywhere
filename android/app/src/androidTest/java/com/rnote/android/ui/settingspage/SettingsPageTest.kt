@@ -500,6 +500,30 @@ class SettingsPageTest {
     }
 
     @Test
+    fun patternWidthAndHeightUseTheirUnit() {
+        val state = show()
+        scrollTo("document-group")
+        pick("pattern-select", "pattern-select-menu-grid")
+        assertEquals("grid", DocumentConfigEditor(state.document!!).pattern)
+        // Choosing Mm for Pattern Width works: 20 typed, then the plus button goes to 21 mm at 96 dpi
+        pick("pattern-size-w-unit-dropdown", "pattern-size-w-unit-dropdown-menu-mm")
+        compose.onNodeWithTag("pattern-size-w", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        field("pattern-size-w").performTextReplacement("20")
+        compose.waitForIdle()
+        click("pattern-size-w-plus")
+        assertEquals(21.0 / 25.4 * 96.0, DocumentConfigEditor(state.document!!).patternSize[0], 0.5)
+        // Cm for Pattern Height: 1.5 cm = 15 mm at 96 dpi
+        pick("pattern-height-unit-dropdown", "pattern-height-unit-dropdown-menu-cm")
+        compose.onNodeWithTag("pattern-height", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        field("pattern-height").performTextReplacement("1.5")
+        compose.waitForIdle()
+        click("pattern-height-plus")
+        assertEquals(1.6 * 10.0 / 25.4 * 96.0, DocumentConfigEditor(state.document!!).patternSize[1], 0.5)
+    }
+
+    @Test
     fun documentGroupActsAtOnce() {
         val state = show()
         scrollTo("document-group")

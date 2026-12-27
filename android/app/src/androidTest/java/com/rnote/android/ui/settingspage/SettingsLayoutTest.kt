@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.rnote.android.app.AppSettings
 import com.rnote.android.ui.settings.EngineConfig
 import com.rnote.android.ui.theme.RnoteTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -117,6 +118,29 @@ class SettingsLayoutTest {
             .map { it.boundsInWindow }.filter { it.width > 50f }.minByOrNull { it.top }
         assertTrue(texts != null)
         assertTrue("the control is not beside the text", control.left >= texts!!.right)
+    }
+
+    private fun boundsOfText(text: String): androidx.compose.ui.geometry.Rect {
+        val nodes = compose.onAllNodes(androidx.compose.ui.test.hasText(text), useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue("no text \"$text\"", nodes.isNotEmpty())
+        return nodes.first { it.boundsInWindow.width > 20f }.boundsInWindow
+    }
+
+    /** A row with a switch has the same measures as the other rows: the same left edge and the same text gap. */
+    @Test
+    fun switchRowsUseTheSameMeasuresAsOtherRows() {
+        show(1280)
+        compose.onNodeWithTag("setting-autosave", useUnmergedTree = true).performScrollTo()
+        val switchTitle = boundsOfText("Autosave")
+        val switchSubtitle = boundsOfText("Enable or disable autosave")
+        compose.onNodeWithTag("setting-autosave-interval", useUnmergedTree = true).performScrollTo()
+        val rowTitle = boundsOfText("Autosave Interval (secs)")
+        val rowSubtitle = boundsOfText("Set the autosave interval in seconds")
+        assertEquals("the switch row starts at the same left edge", rowTitle.left, switchTitle.left, 1f)
+        assertEquals("the title to subtitle gap is the same", rowSubtitle.top - rowTitle.bottom, switchSubtitle.top - switchTitle.bottom, 1.5f)
+        // 14 dp at density 2 from the card edge
+        val cardLeft = compose.onNodeWithTag("settings-general-panel", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.left
+        assertEquals(cardLeft + 28f, switchTitle.left, 1.5f)
     }
 
     /** The shortcut rows' two dropdowns fit on a 320 dp row without being cut. */
