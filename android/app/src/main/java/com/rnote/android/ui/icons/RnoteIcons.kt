@@ -74,6 +74,22 @@ internal fun rnoteVector(name: String, width: Float, height: Float, block: Rnote
         viewportHeight = height,
     ).apply { RnoteVectorScope(this).block() }.build()
 
+/** Icons the web header writes inline (`Header.svelte`, `Sidebar.svelte`), 16 px grid, filled. */
+internal fun buildRnoteUiIcon(name: String): ImageVector? = when (name) {
+    "ui-overview" -> rnoteVector("ui-overview", 16f, 16f) {
+        fill("M2,1 H6 A1,1 0 0 1 7,2 V6 A1,1 0 0 1 6,7 H2 A1,1 0 0 1 1,6 V2 A1,1 0 0 1 2,1 Z")
+        fill("M10,1 H14 A1,1 0 0 1 15,2 V6 A1,1 0 0 1 14,7 H10 A1,1 0 0 1 9,6 V2 A1,1 0 0 1 10,1 Z")
+        fill("M2,9 H6 A1,1 0 0 1 7,10 V14 A1,1 0 0 1 6,15 H2 A1,1 0 0 1 1,14 V10 A1,1 0 0 1 2,9 Z")
+        fill("M10,9 H14 A1,1 0 0 1 15,10 V14 A1,1 0 0 1 14,15 H10 A1,1 0 0 1 9,14 V10 A1,1 0 0 1 10,9 Z")
+    }
+    "ui-menu" -> rnoteVector("ui-menu", 16f, 16f) {
+        fill("M1,2 H15 V4 H1 Z")
+        fill("M1,7 H15 V9 H1 Z")
+        fill("M1,12 H15 V14 H1 Z")
+    }
+    else -> null
+}
+
 /** All icons the web app has, found by the same names (`web/src/ui/icons.ts`, `penicons.ts`, `desktopicons.ts`). */
 object RnoteIcons {
     private val cache = ConcurrentHashMap<String, ImageVector>()
@@ -81,11 +97,13 @@ object RnoteIcons {
     /** Every icon name, for tests and tools. */
     val names: Set<String> get() = RNOTE_ICON_NAMES
 
-    fun has(name: String): Boolean = name in RNOTE_ICON_NAMES
+    fun has(name: String): Boolean = name in RNOTE_ICON_NAMES || buildRnoteUiIcon(name) != null
 
     /** Like `iconPath` of the web app: an unknown name draws a circle. */
     fun vector(name: String): ImageVector =
-        cache.getOrPut(name) { buildRnoteIcon(name) ?: buildRnoteIcon("circle")!! }
+        cache.getOrPut(name) {
+            buildRnoteIcon(name) ?: buildRnoteUiIcon(name) ?: buildRnoteIcon("circle")!!
+        }
 }
 
 /** An icon, like `Icon.svelte`: 20 dp by default, the colour of text unless a tint is given. */
