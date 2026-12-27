@@ -95,11 +95,10 @@ class WorkspaceStore private constructor(
         loaded = true
         // The list file is missing (a first run, or it was deleted) while the private workspace
         // folders are still there: adopt them, exactly as for a damaged list, so the notes are
-        // reachable and the next save does not leave them unlisted.
-        if (read.isEmpty() && !missingList(meta)) adoptPrivateFolders()
+        // reachable and the next save does not leave them unlisted. Nothing to adopt means a first
+        // run and costs nothing but a folder listing.
+        if (read.isEmpty()) adoptPrivateFolders()
     }
-
-    private fun missingList(meta: WorkspaceMeta): Boolean = !meta.exists
 
     /**
      * A damaged or missing list lost which workspaces there were, but the notes are still in the

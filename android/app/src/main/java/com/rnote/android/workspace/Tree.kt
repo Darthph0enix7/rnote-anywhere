@@ -487,6 +487,9 @@ internal object Tree {
         val removed = System.currentTimeMillis()
         val record = originRecord(fromSegments, removed)
         val recordFile = recordName(target)
+        // A record left behind without its entry (the entry was removed by hand or by an older
+        // version) must not block trashing another entry of that name: the record is replaced.
+        if (trash.rawNames().contains(recordFile)) trash.removeQuietly(recordFile)
         trash.createFile(recordFile) { out -> out.write(record) }
         try {
             moveTo(fromDir, name, trash, target, replace = false)

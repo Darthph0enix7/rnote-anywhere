@@ -315,3 +315,135 @@ class StorageSafetyTest {
         assertFalse(File(temp.root, "picked-big/big.pdf").exists())
     }
 }
+
+/** Store-level safety: the saved list, permissions, search and the trash. */
+class StoreSafetyTest {
+    @get:org.junit.Rule
+    val temp = org.junit.rules.TemporaryFolder()
+
+    private fun bytes(text: String) = text.toByteArray(Charsets.UTF_8)
+    private fun text(bytes: ByteArray) = bytes.toString(Charsets.UTF_8)
+
+    /** A storage with no Android services: permissions are a set the test controls. */
+    private class FakeStorage : AppStorage(null) {
+        val held = HashSet<String>()
+        var failTake = false
+        override fun filesDir(): File = File(System.getProperty("java.io.tmpdir"), "rnote-test")
+        override fun stats(): DiskSpace = DiskSpace(totalBytes = 1000, availableBytes = 400)
+        override fun hasPersistedPermission(treeUri: android.net.Uri): Boolean = treeUri.toString() in held
+        override fun takePersistedPermission(treeUri: android.net.Uri) {
+            if (failTake) fail(ErrorCode.PERMISSION_DENIED, "denied")
+            held.add(treeUri.toString())
+        }
+        override fun releasePersistedPermission(treeUri: android.net.Uri) {
+            held.remove(treeUri.toString())
+        }
+    }
+
+    private fun runBlocking(work: suspend () -> Unit) {
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { work() } }
+    }
+
+    private suspend fun WorkspaceStore.privateWs(name: String = "School"): Workspace =
+        createPrivateWorkspace(WorkspaceFields(name = name))
+
+    private suspend fun errorCode(work: suspend () -> Unit): ErrorCode = try {
+        work()
+        org.junit.Assert.fail("expected an error")
+        error("unreachable")
+    } catch (error: WorkspaceException) {
+        error.code
+    }
+
+    @org.junit.Test
+    fun aFailedListWriteLeavesMemoryAndFileAgreeing() = runBlocking {
+        val root = File(temp.root, "w1")
+        val store = WorkspaceStore.openWith(FakeStorage(), root)
+        val w = store.privateWs("School")
+        // The list file's path becomes a directory: writing the list fails.
+        val meta = File(root, "workspaces.json")
+        meta.delete()
+        meta.mkdirs()
+        org.junit.Assert.assertEquals(ErrorCode.UNKNOWN, errorCode { store.updateWorkspace(w.id, WorkspaceFields(name = "Renamed")) })
+        // The change is not in the store's memory either: the name is still the saved one.
+        org.junit.Assert.assertEquals("School", store.getWorkspace(w.id).name)
+    }
+
+    @org.junit.Test
+    fun afterAFailedListReadTheListIsNotLoadedAsEmpty() = runBlocking {
+        val root = File(temp.root, "w2")
+        val storage = FakeStorage()
+        val first = WorkspaceStore.openWith(storage, root)
+        val w = first.privateWs("School")
+        first.createNote(w.id, emptyList(), name = "lecture", content = bytes("lecture"))
+        // The list file becomes a directory: reading it fails, the store does not open as empty.
+        val meta = File(root, "workspaces.json")
+        meta.delete()
+        meta.mkdirs()
+        org.junit.Assert.assertEquals(ErrorCode.UNKNOWN, errorCode { WorkspaceStore.openWith(FakeStorage(), root) })
+        org.junit.Assert.assertTrue(meta.isDirectory)
+    }
+
+    @org.junit.Test
+    fun aMissingListAdoptsThePrivateFolders() = runBlocking {
+        val root = File(temp.root, "w3")
+        val store = WorkspaceStore.openWith(FakeStorage(), root)
+        val w = store.privateWs("School")
+        store.createNote(w.id, emptyList(), name = "lecture", content = bytes("lecture"))
+        File(root, "workspaces.json").delete()
+        val again = WorkspaceStore.openWith(FakeStorage(), root)
+        val listed = again.listWorkspaces()
+        org.junit.Assert.assertEquals(1, listed.size)
+        org.junit.Assert.assertEquals(w.id, listed[0].id)
+        org.junit.Assert.assertTrue(listed[0].kind == WorkspaceKind.PRIVATE)
+        org.junit.Assert.assertEquals("lecture", text(again.readNote(NoteRef(w.id, emptyList(), "lecture.rnote")).bytes))
+    }
+
+    @org.junit.Test
+    fun aLeftoverOriginRecordDoesNotBlockTrashingANote() = runBlocking {
+        val root = File(temp.root, "w5")
+        val store = WorkspaceStore.openWith(FakeStorage(), root)
+        val w = store.privateWs("School")
+        store.createNote(w.id, emptyList(), name = "note", content = bytes("x"))
+        // A record left behind without its note.
+        val trash = File(root, "rnote-workspaces/${w.id}/.trash").apply { mkdirs() }
+        File(trash, "note.rnote.origin.json").writeText("{\"from\":[],\"removed\":0}")
+        val item = store.trashEntry(w.id, emptyList(), "note.rnote")
+        org.junit.Assert.assertEquals("note.rnote", item.name)
+        org.junit.Assert.assertEquals(listOf("note.rnote"), store.listTrash(w.id).map { it.name })
+    }
+
+    @org.junit.Test
+    fun emptyTrashRemovesTheNoteBeforeItsRecord() = runBlocking {
+        val root = File(temp.root, "w6")
+        val store = WorkspaceStore.openWith(FakeStorage(), root)
+        val w = store.privateWs("School")
+        store.createNote(w.id, emptyList(), name = "a", content = bytes("a"))
+        store.createNote(w.id, emptyList(), name = "b", content = bytes("b"))
+        store.trashEntry(w.id, emptyList(), "a.rnote")
+        store.trashEntry(w.id, emptyList(), "b.rnote")
+        val trash = File(root, "rnote-workspaces/${w.id}/.trash")
+        org.junit.Assert.assertEquals(4, trash.list()!!.size)
+        // Deleting one entry removes its record too; emptying removes what is left.
+        store.deleteFromTrash(w.id, "b.rnote")
+        org.junit.Assert.assertEquals(listOf("a.rnote"), store.listTrash(w.id).map { it.name })
+        org.junit.Assert.assertTrue(trash.list()!!.contains("a.rnote.origin.json"))
+        org.junit.Assert.assertFalse(trash.list()!!.contains("b.rnote.origin.json"))
+        store.emptyTrash(w.id)
+        org.junit.Assert.assertEquals(emptyList<String>(), trash.list()!!.toList())
+    }
+
+    @org.junit.Test
+    fun isUnchangedCommentMatchesTheHashRule() {
+        // A same-size change in the same second with the same time is NOT caught when the folder
+        // reports the same size and time: the folder's word decides. This test documents it.
+        val root = File(temp.root, "w8")
+        val base = PrivateDir(File(root, "d").apply { mkdirs() })
+        Tree.writeNote(base, "note.rnote", bytes("mine"), replace = false, expect = null)
+        val (_, stamp) = Tree.readNote(base, "note.rnote")
+        // Same size and same time: unchanged, even though the bytes differ.
+        File(root, "d/note.rnote").writeText("ours")
+        File(root, "d/note.rnote").setLastModified(stamp.modified)
+        org.junit.Assert.assertTrue(Tree.isUnchanged(base, "note.rnote", stamp))
+    }
+}
