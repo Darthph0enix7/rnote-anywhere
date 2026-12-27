@@ -6,6 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.os.StatFs
+import android.os.storage.StorageManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.io.FileOutputStream
 
@@ -304,7 +308,7 @@ internal open class AppStorage(val context: Context?) {
         get() = context?.contentResolver ?: throw IllegalStateException("no context")
 
     /** Where the file work runs; never the main thread. */
-    open val io: kotlinx.coroutines.CoroutineDispatcher get() = kotlinx.coroutines.Dispatchers.IO
+    open val io: CoroutineDispatcher get() = Dispatchers.IO
 
     /** True when the app holds the persisted read and write permission for a picked tree. */
     open fun hasPersistedPermission(treeUri: Uri): Boolean = resolver.persistedUriPermissions.any {
@@ -336,8 +340,8 @@ internal open class AppStorage(val context: Context?) {
 
     open fun stats(): DiskSpace {
         val app = context ?: throw IllegalStateException("no context")
-        val volume = app.getSystemService(android.os.storage.StorageManager::class.java)?.getStorageVolume(app.filesDir)
-        val stat = android.os.StatFs(volume?.directory?.path ?: app.filesDir.absolutePath)
+        val volume = app.getSystemService(StorageManager::class.java)?.getStorageVolume(app.filesDir)
+        val stat = StatFs(volume?.directory?.path ?: app.filesDir.absolutePath)
         return DiskSpace(stat.totalBytes, stat.availableBytes)
     }
 }

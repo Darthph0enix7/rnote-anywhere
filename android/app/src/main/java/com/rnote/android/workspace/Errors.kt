@@ -2,6 +2,7 @@ package com.rnote.android.workspace
 
 import kotlinx.coroutines.CancellationException
 import java.io.FileNotFoundException
+import java.io.IOException
 
 /** The kinds of problem the workspace storage reports. The codes are the ones of the web store. */
 enum class ErrorCode {
@@ -46,15 +47,18 @@ internal fun fail(code: ErrorCode, message: String, entryName: String? = null): 
 
 internal fun wsError(code: ErrorCode, message: String, entryName: String? = null): Nothing = fail(code, message, entryName)
 
-
 /** The code for a failure of a file operation. */
 internal fun codeOf(error: Throwable): ErrorCode = when {
     error is Fail -> error.code
     error is WorkspaceException -> error.code
     error is FileNotFoundException -> ErrorCode.FILE_NOT_FOUND
-    error is java.io.IOException && error.message != null && ("no space" in error.message!!.lowercase() || "enospc" in error.message!!.lowercase()) ->
-        ErrorCode.NO_SPACE
+    error is IOException && error.message != null && isNoSpace(error.message!!) -> ErrorCode.NO_SPACE
     else -> ErrorCode.UNKNOWN
+}
+
+private fun isNoSpace(message: String): Boolean {
+    val lower = message.lowercase()
+    return "no space" in lower || "enospc" in lower
 }
 
 /** Runs an operation and turns any failure into a [WorkspaceException]. */
