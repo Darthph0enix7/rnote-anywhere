@@ -210,6 +210,27 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         return RecoveryData(engine.recoverySnapshot(), images.toMap())
     }
 
+    // Clipboard
+
+    /** The selected text, or null. */
+    fun copyText(): String? = engine.copyText()
+
+    /** The selected strokes in the format of desktop Rnote, or null. */
+    fun copyStrokes(): String? = engine.copyStrokes()
+
+    /** Remove what is selected. To be used after copying it. */
+    fun cutSelection() {
+        apply(engine.cutSelection())
+        view?.restartInput()
+    }
+
+    /** Paste strokes and select them. The position is in dp of the drawing area. */
+    fun pasteStrokes(strokes: String, x: Double = width / 4, y: Double = height / 4) {
+        val (left, top, zoom) = engine.view()
+        apply(engine.pasteStrokes(strokes, (left + x) / zoom, (top + y) / zoom, false))
+        loadMissingFonts()
+    }
+
     // For import and export
 
     /** Where something new goes, in document coordinates. By default near the left upper corner of the view. */
