@@ -224,7 +224,7 @@ class SettingsPageTest {
         val tilt = textOf("pen-test-tilt")
         assertTrue("tilt in degrees: $tilt", tilt.contains("29°, orientation 11°"))
         val rate = textOf("pen-test-rate")
-        assertTrue("samples were counted: $rate", rate.any { it.isDigit() } && !rate.contains("-"))
+        assertTrue("samples were counted: '$rate'", (rate.trim().toIntOrNull() ?: 0) > 0)
         val statLines = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("pen-test-rate"), useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue(statLines.isNotEmpty())
         instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_UP, cx - 56, cy + 50, 0f), true)
@@ -523,10 +523,10 @@ class SettingsPageTest {
         return MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, pointers.size, props, coords, 0, 0, 1f, 1f, 0, 0, 0x5002, 0)
     }
 
-    private fun textOf(tag: String): String {
-        val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
-        return node.fetchSemanticsNode().config.toString()
-    }
+    private fun textOf(tag: String): String =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config
+            .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+            .joinToString(" ") { it.text }
 
     @Test
     fun penTestFindsThePenWhenAPalmTouchesFirst() {

@@ -44,7 +44,6 @@ import com.rnote.android.ui.components.RnoteMenuCard
 import com.rnote.android.ui.components.RnoteOption
 import com.rnote.android.ui.components.RnotePopup
 import com.rnote.android.ui.components.PopupPlacement
-import com.rnote.android.ui.components.RnoteSwitchRow
 import com.rnote.android.ui.components.rememberRnoteAnchor
 import com.rnote.android.ui.components.rnoteAnchor
 import com.rnote.android.ui.settings.EngineConfig
@@ -86,7 +85,6 @@ fun actionLabel(action: AppAction): String = when (action) {
     AppAction.ADD_PAGE -> "Add page"
 }
 
-/** What the pen side buttons can choose: a pen action, or nothing. */
 /** What the taps with two and three fingers can do: the settings-page list of AppAction. */
 fun tapActions(): List<AppAction> = listOf(
     AppAction.NONE, AppAction.UNDO, AppAction.REDO, AppAction.PEN_ERASER,
