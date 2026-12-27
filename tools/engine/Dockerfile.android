@@ -1,0 +1,3 @@
+# The engine toolchain plus the Android target of the emulator. The NDK is mounted, not included.
+FROM rnote-engine-toolchain:local
+RUN rustup target add x86_64-linux-android

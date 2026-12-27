@@ -1,7 +1,7 @@
 # Web v2 engine. A separate workspace on purpose: the upstream workspace in the
 # repo root stays untouched. Versions match upstream so that results do too.
 [workspace]
-members = ["crates/ink-compose", "crates/ink-engine", "crates/ink-export", "crates/ink-pdf", "crates/ink-text", "crates/ink-transfer", "crates/ink-web", "crates/ink-web-transfer"]
+members = ["crates/ink-android", "crates/ink-compose", "crates/ink-engine", "crates/ink-export", "crates/ink-pdf", "crates/ink-text", "crates/ink-transfer", "crates/ink-web", "crates/ink-web-transfer"]
 resolver = "2"
 
 [workspace.package]
@@ -79,3 +79,9 @@ codegen-units = 1
 lto = "fat"
 opt-level = 3
 panic = "abort"
+
+# Panics are caught at the border to Java, see ink-android
+[profile.android]
+inherits = "release"
+panic = "unwind"
+strip = "symbols"
