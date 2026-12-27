@@ -29,6 +29,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.semantics.Role
+import com.rnote.android.ui.components.PopupPlacement
+import com.rnote.android.ui.components.RnoteMenuCard
+import com.rnote.android.ui.components.RnoteMenuItemRow
+import com.rnote.android.ui.components.RnotePopup
+import com.rnote.android.ui.components.rememberRnoteAnchor
+import com.rnote.android.ui.components.rnoteAnchor
+import com.rnote.android.ui.icons.RnoteIcon
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -117,16 +131,18 @@ internal fun DialogRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
+                // The tokens already carry their alpha (--text 80%, --text-dim 55%): a disabled
+                // row halves it, a darkening multiplies, it never becomes solid.
                 Text(
                     text = title,
                     style = RnoteType.rowTitle,
-                    color = colors.text.copy(alpha = if (enabled) 1f else 0.5f),
+                    color = colors.text.copy(alpha = colors.text.alpha * if (enabled) 1f else 0.5f),
                 )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
                         style = RnoteType.rowSubtitle,
-                        color = colors.textDim.copy(alpha = if (enabled) 1f else 0.5f),
+                        color = colors.textDim.copy(alpha = colors.textDim.alpha * if (enabled) 1f else 0.5f),
                     )
                 }
             }
@@ -339,6 +355,84 @@ internal fun DialogCardBox(modifier: Modifier = Modifier, content: @Composable C
     )
 }
 
+/**
+ * A dropdown of a dialog row, after a select of the export and import dialogs: the closed
+ * field is only as wide as its options need (the longest label plus the chevron, at least
+ * 96 dp, at most 240 dp), so the text at the left of the row gets the rest. The list opens
+ * in a popover at the field with [RnotePopup], like the menus; the chosen item is marked
+ * with a check.
+ */
+@Composable
+internal fun DialogSelect(
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    enabled: Boolean,
+    contentDescription: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    minWidth: androidx.compose.ui.unit.Dp = 96.dp,
+    maxWidth: androidx.compose.ui.unit.Dp = 240.dp,
+) {
+    val colors = LocalRnoteColors.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val shape = RoundedCornerShape(8.dp)
+    val anchor = rememberRnoteAnchor()
+    val windowSize = LocalWindowInfo.current.containerSize
+    var expanded by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.first == selected }?.second ?: selected
+    // As wide as the widest option: a select of the browser sizes itself to its options.
+    val widest = options.maxOfOrNull { measurer.measure(it.second, RnoteType.input).size.width } ?: 0
+    val fieldWidth = with(density) { (widest.toDp() + 16.dp + 6.dp + 20.dp).coerceIn(minWidth, maxWidth) }
+    Row(
+        modifier = modifier
+            .height(RnoteDimens.tap)
+            .width(fieldWidth)
+            .clip(shape)
+            .rnoteAnchor(anchor)
+            .background(colors.surface)
+            .border(1.dp, if (expanded) colors.accent else colors.border, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                role = Role.DropdownList,
+                onClick = { expanded = true },
+            )
+            .semantics { this.contentDescription = contentDescription + ": " + label }
+            .testTag(testTag)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(text = label, style = RnoteType.input, color = colors.text, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+        RnoteIcon(name = "chevronDown", size = 16.dp, tint = colors.text)
+    }
+    if (expanded) {
+        RnotePopup(
+            anchor = anchor,
+            windowSize = windowSize,
+            placement = PopupPlacement.BelowStart,
+            onDismissRequest = { expanded = false },
+            width = fieldWidth,
+        ) { metrics ->
+            RnoteMenuCard(testTag = testTag + "-menu", maxHeight = metrics.maxHeight) {
+                options.forEach { (id, itemLabel) ->
+                    RnoteMenuItemRow(
+                        label = itemLabel,
+                        onClick = {
+                            expanded = false
+                            onSelect(id)
+                        },
+                        checked = id == selected,
+                        testTag = testTag + "-" + id,
+                    )
+                }
+            }
+        }
+    }
+}
 internal val DialogTextStyle = RnoteType.dialogSub.copy(fontSize = 13.76.sp, lineHeight = 19.sp)
 
 /** The percentage a progress fill shows, rounded like the web's width. */

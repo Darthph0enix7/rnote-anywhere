@@ -473,8 +473,8 @@ private fun ExportOptionsColumn(
                 subtitle = if (kind == ExportKind.Document) "The export format" else "The export image format",
                 enabled = !running,
                 control = {
-                    FormatChoice(
-                        options = if (kind == ExportKind.Document) listOf("svg", "pdf", "xopp") else listOf("svg", "png", "jpeg"),
+                    DialogSelect(
+                        options = (if (kind == ExportKind.Document) listOf("svg", "pdf", "xopp") else listOf("svg", "png", "jpeg")).map { it to displayFormat(it) },
                         selected = options.format,
                         onSelect = { onChange(options.copy(format = it)) },
                         enabled = !running,
@@ -489,8 +489,8 @@ private fun ExportOptionsColumn(
                     subtitle = "The page order when documents with layouts that expand in horizontal and vertical directions are cut into pages",
                     enabled = !running,
                     control = {
-                        FormatChoice(
-                            options = listOf("row_major", "column_major"),
+                        DialogSelect(
+                            options = listOf("row_major" to displayFormat("row_major"), "column_major" to displayFormat("column_major")),
                             selected = options.pageOrder.id,
                             onSelect = { id -> onChange(options.copy(pageOrder = PageOrder.entries.first { it.id == id })) },
                             enabled = !running,
@@ -590,76 +590,7 @@ internal fun appliedNumbers(options: ExportOptions, scaleText: String, qualityTe
     )
 }
 
-/**
- * A dropdown for one option row: the closed field with a chevron, and the list opening in a
- * dialog of its own, as the web's select does. The chosen item is marked by a check.
- */
-@Composable
-private fun FormatChoice(
-    options: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    enabled: Boolean,
-    contentDescription: String,
-    testTag: String,
-    labels: Map<String, String> = emptyMap(),
-) {
-    val colors = LocalRnoteColors.current
-    val shape = RoundedCornerShape(8.dp)
-    var expanded by remember { mutableStateOf(false) }
-    val label = labels[selected] ?: displayFormat(selected)
-    Row(
-        modifier = Modifier
-            .height(RnoteDimens.tap)
-            .widthIn(min = 132.dp, max = 200.dp)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, if (expanded) colors.accent else colors.border, shape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-                role = Role.DropdownList,
-                onClick = { expanded = true },
-            )
-            .semantics { this.contentDescription = "$contentDescription: $label" }
-            .testTag(testTag)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(text = label, style = RnoteType.input, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        RnoteIcon(name = "chevronDown", size = 16.dp, tint = colors.text)
-    }
-    if (expanded) {
-        Dialog(onDismissRequest = { expanded = false }) {
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 240.dp)
-                    .clip(RoundedCornerShape(RnoteDimens.radiusPopover))
-                    .background(colors.popoverBg)
-                    .border(1.dp, colors.borderSoft, RoundedCornerShape(RnoteDimens.radiusPopover))
-                    .padding(6.dp)
-                    .testTag("$testTag-menu"),
-            ) {
-                options.forEach { id ->
-                    val itemLabel = labels[id] ?: displayFormat(id)
-                    RnoteMenuItemRow(
-                        label = itemLabel,
-                        onClick = {
-                            expanded = false
-                            onSelect(id)
-                        },
-                        checked = id == selected,
-                        testTag = "$testTag-$id",
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun displayFormat(id: String): String = when (id) {
+internal fun displayFormat(id: String): String = when (id) {
     "svg" -> "Svg"
     "pdf" -> "Pdf"
     "png" -> "Png"
@@ -777,6 +708,8 @@ fun PreviewPane(
                             }
                         },
                     ),
+                    // The page number sits in the middle of its field, as .pv-entry does.
+                    decorationBox = { inner -> Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { inner() } },
                 )
                 Text(
                     text = count.toString(),

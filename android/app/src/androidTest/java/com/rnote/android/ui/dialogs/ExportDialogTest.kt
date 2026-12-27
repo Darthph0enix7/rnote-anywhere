@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -179,4 +180,40 @@ class ExportDialogTest {
         rule.onNodeWithTag("export-done").assertIsDisplayed()
         rule.onNodeWithTag("export-done").assertTextContains("Saved.")
     }
+    @Test
+    fun dropdownOpensAtTheFieldAndIsWideAsItsOptions() {
+        show(kind = ExportKind.Pages)
+        val field = rule.onNodeWithTag("export-order").fetchSemanticsNode().boundsInWindow
+        val density = rule.density.density
+        // "Horizontal First" needs about 100 dp plus the chevron: not the old fixed 200 dp.
+        assertTrue("width of Page Order: ${field.width / density} dp", field.width / density < 190f)
+        assertTrue("width of Page Order: ${field.width / density} dp", field.width / density > 96f)
+        rule.onNodeWithTag("export-order").performClick()
+        rule.waitForIdle()
+        val menuNode = rule.onNodeWithTag("export-order-menu").assertIsDisplayed().fetchSemanticsNode()
+        // A popover in a window of its own, not a dialog over the screen: the menu is not in
+        // the root the field is in.
+        val menuRoot = menuNode.root ?: error("menu has no root")
+        val fieldRoot = rule.onNodeWithTag("export-order").fetchSemanticsNode().root
+        assertTrue("menu is its own window (roots ${menuRoot} / ${fieldRoot})", menuNode.root !== fieldRoot)
+        assertTrue("two windows open", rule.onAllNodes(isRoot()).fetchSemanticsNodes().size >= 2)
+        // Sized to the field and placed under it.
+        val menu = menuNode.boundsInWindow
+        assertEquals("menu as wide as the field", field.width, menu.width, 1f)
+        // The popup window sits at the field: in the popup's own window the card is at its top.
+        assertTrue("menu top in its window ${menu.top}", menu.top < 2f)
+        rule.onNodeWithTag("export-order-column_major").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("export-order-menu").assertDoesNotExist()
+    }
+
+    @Test
+    fun formatDropdownFitsItsOptions() {
+        show(kind = ExportKind.Document)
+        val row = rule.onNodeWithTag("export-format").fetchSemanticsNode().boundsInWindow
+        // The field is content sized ("Xopp" is short), the text of the row got the room beside it.
+        val density = rule.density.density
+        assertTrue("format field width ${row.width / density} dp", row.width / density < 140f)
+    }
+
 }

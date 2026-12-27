@@ -38,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +78,7 @@ import com.rnote.android.ui.theme.LocalRnoteMotion
 import com.rnote.android.ui.theme.RnoteDimens
 import com.rnote.android.ui.theme.RnoteType
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Choosing a colour, after the GNOME colour dialog that desktop Rnote opens from the colour
@@ -583,6 +586,11 @@ private fun ColorBar(
     onValueChange: (Float) -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // The web's `.cd-slider`: 30 dp tall for fingers, an 18 dp bar inset by 12 dp at both
+    // ends, and a 24 dp white round knob centred on the value, with the ring and the soft
+    // shadow of `.cd-slider-knob` (0 0 0 1px rgb(0 0 0 / 35%), 0 1px 3px rgb(0 0 0 / 30%)).
+    val pad = 12.dp
+    val knob = 24.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -590,10 +598,10 @@ private fun ColorBar(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val pad = 12.dp.toPx()
+                    val padPx = pad.toPx()
                     fun set(pos: Offset) {
-                        val inner = (size.width - 2 * pad).coerceAtLeast(1f)
-                        onValueChange(((pos.x - pad) / inner).coerceIn(0f, 1f))
+                        val inner = (size.width - 2 * padPx).coerceAtLeast(1f)
+                        onValueChange(((pos.x - padPx) / inner).coerceIn(0f, 1f))
                     }
                     set(down.position)
                     down.consume()
@@ -612,47 +620,57 @@ private fun ColorBar(
                 }
             }
             .testTag(testTag),
-        contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
+                .padding(horizontal = pad)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .height(18.dp),
+                .height(18.dp)
+                .align(Alignment.CenterStart),
         ) { content() }
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(value)
-                    .height(1.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(1.dp, Color(0f, 0f, 0f, 0.35f), CircleShape),
-                )
-            }
-        }
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val parentW = constraints.maxWidth
+                    val padPx = pad.roundToPx()
+                    val x = (padPx + ((parentW - 2 * padPx) * value.coerceIn(0f, 1f)).roundToInt() - placeable.width / 2)
+                    val y = (constraints.maxHeight - placeable.height) / 2
+                    layout(placeable.width, placeable.height) { placeable.place(x, y) }
+                }
+                .size(knob)
+                .drawBehind {
+                    val r = size.minDimension / 2f
+                    val c = center
+                    // 0 1px 3px rgb(0 0 0 / 30%): a soft disc just below the knob
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0f, 0f, 0f, 0.30f), Color(0f, 0f, 0f, 0.09f), Color.Transparent),
+                            center = Offset(c.x, c.y + 1.dp.toPx()),
+                            radius = r + 3.dp.toPx(),
+                        ),
+                        radius = r + 3.dp.toPx(),
+                        center = Offset(c.x, c.y + 1.dp.toPx()),
+                    )
+                    drawCircle(Color.White, r, c)
+                    // 0 0 0 1px rgb(0 0 0 / 35%)
+                    drawCircle(Color(0f, 0f, 0f, 0.35f), r, c, style = Stroke(1.dp.toPx()))
+                },
+        )
     }
 }
 
 @Composable
 private fun HueBar(value: Float, onValueChange: (Float) -> Unit) {
     val shape = RoundedCornerShape(50)
+    val theme = LocalRnoteColors.current
     ColorBar(value, "Hue", "color-dialog-hue", onValueChange) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(18.dp)
                 .clip(shape)
+                .border(1.dp, theme.swatchBorder, shape)
                 .background(
                     Brush.horizontalGradient(
                         listOf(

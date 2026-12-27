@@ -301,15 +301,14 @@ fun ImportPdfDialog(
                 subtitle = "How Pdf pages are spaced",
                 enabled = !importing,
                 control = {
-                    ChoiceField(
-                        options = listOf("continuous", "one_per_document_page"),
-                        labels = mapOf("continuous" to "Continuous", "one_per_document_page" to "One per Document Page"),
+                    DialogSelect(
+                        options = listOf("continuous" to "Continuous", "one_per_document_page" to "One per Document Page"),
                         selected = spacingId(prefs.spacing),
                         onSelect = { id ->
                             prefs = prefs.copy(spacing = if (id == "one_per_document_page") PdfSpacing.ONE_PER_PAGE else PdfSpacing.CONTINUOUS)
                         },
                         enabled = !importing,
-                        label = "Page Spacing",
+                        contentDescription = "Page Spacing",
                         testTag = "pdf-spacing",
                     )
                 },
@@ -439,74 +438,4 @@ private fun BusyNumberField(
         contentDescription = label,
         testTag = testTag,
     )
-}
-
-@Composable
-private fun ChoiceField(
-    options: List<String>,
-    labels: Map<String, String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    enabled: Boolean,
-    label: String,
-    testTag: String,
-) {
-    val colors = LocalRnoteColors.current
-    val shape = RoundedCornerShape(8.dp)
-    var expanded by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .height(RnoteDimens.tap)
-            .widthIn(min = 132.dp, max = 200.dp)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, if (expanded) colors.accent else colors.border, shape)
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                enabled = enabled,
-                onClick = { expanded = true },
-            )
-            .semantics { contentDescription = "$label: ${labels[selected] ?: selected}" }
-            .testTag(testTag)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = labels[selected] ?: selected,
-            style = RnoteType.input,
-            color = colors.text,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        androidx.compose.material3.Icon(
-            imageVector = com.rnote.android.ui.icons.RnoteIcons.vector("chevronDown"),
-            contentDescription = null,
-            tint = colors.text,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-    if (expanded) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { expanded = false }) {
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(RnoteDimens.radiusPopover))
-                    .background(colors.popoverBg)
-                    .border(1.dp, colors.borderSoft, RoundedCornerShape(RnoteDimens.radiusPopover))
-                    .padding(6.dp),
-            ) {
-                options.forEach { id ->
-                    com.rnote.android.ui.components.RnoteMenuItemRow(
-                        label = labels[id] ?: id,
-                        onClick = {
-                            expanded = false
-                            onSelect(id)
-                        },
-                        checked = id == selected,
-                        testTag = "$testTag-$id",
-                    )
-                }
-            }
-        }
-    }
 }
