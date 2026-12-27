@@ -25,8 +25,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    // The fonts the web app has as well
+    sourceSets.getByName("main").assets.directories.add("../../engine/crates/ink-text/fonts")
     // The fixtures of the engine
-    sourceSets.getByName("androidTest").assets.srcDir("../../misc/file-tests")
+    sourceSets.getByName("androidTest").assets.directories.addAll(listOf("../../misc/file-tests", "../../docs/legacy-web/examples"))
 }
 
 dependencies {
@@ -40,9 +42,9 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.graphics.core)
-    implementation(libs.motion.prediction)
 
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)
     androidTestImplementation(libs.test.runner)
