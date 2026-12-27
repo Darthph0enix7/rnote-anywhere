@@ -27,12 +27,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -127,7 +133,50 @@ fun RnoteWindow(
         if (state.contextMenuAt != null) callbacks.onContextMenuClosed()
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(colors.appBg).testTag("window")) {
+    val popups = remember { mutableStateListOf<() -> Unit>() }
+    // The sidebar is over the page (narrow window): set inside the layout.
+    var sidebarOverNow by remember { mutableStateOf(false) }
+
+    /** Back or Escape: an open popup or menu, the sidebar over the page, focus mode. */
+    fun handleBack(): Boolean {
+        if (popups.isNotEmpty()) {
+            popups.last()()
+            return true
+        }
+        if (menu != null || state.contextMenuAt != null) {
+            closeMenu()
+            return true
+        }
+        if (sidebarOverNow) {
+            onSidebarClose()
+            return true
+        }
+        if (state.focusMode) {
+            callbacks.onFocusMode()
+            return true
+        }
+        return false
+    }
+    // Back is only taken when there is something to close; otherwise it is left to the app.
+    val backEnabled = popups.isNotEmpty() || menu != null || state.contextMenuAt != null || sidebarOverNow || state.focusMode
+    androidx.activity.compose.BackHandler(enabled = backEnabled) { handleBack() }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.rnote.android.ui.components.LocalRnotePopups provides popups,
+    ) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.appBg)
+            .testTag("window")
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
+                    handleBack()
+                } else {
+                    false
+                }
+            },
+    ) {
         val width = maxWidth
         val windowPx = IntSize(constraints.maxWidth, constraints.maxHeight)
         val narrow = width <= RnoteDimens.narrowMaxWidth
@@ -154,6 +203,7 @@ fun RnoteWindow(
         // While the shade fades out, the sidebar is gone already: the shade must
         // not block input then (MOTION.md).
         val shadeBlocks = sidebarOver
+        sidebarOverNow = sidebarOver
 
         val sidebar: @Composable (Modifier) -> Unit = { m ->
             WindowSidebar(
@@ -452,5 +502,6 @@ fun RnoteWindow(
             overlay()
             }
         }
+    }
     }
 }

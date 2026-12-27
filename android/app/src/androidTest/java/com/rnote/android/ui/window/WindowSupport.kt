@@ -79,7 +79,7 @@ class WindowCalls {
         onSnapPositions = { list += "snap:$it" },
         onClearDocument = { list += "clear" },
         onDismissToast = { list += "dismiss:$it" },
-        onBarsBounds = { bounds = it; list += "bounds:${it.colorBar != null}:${it.toolbar != null}:${it.settingsBar != null}" },
+        onBarsBounds = { bounds = it },
     )
 }
 

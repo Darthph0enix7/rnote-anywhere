@@ -100,6 +100,13 @@ private val FlipThreshold = 200.dp
  * [anchor]. The layout of the window never changes. It closes when a pointer
  * goes down outside it or back is pressed; with motion off it is there at once.
  */
+/**
+ * The popovers and menus that are open, innermost last: the window asks them
+ * to close on Back and Escape before it closes a menu, the sidebar over the
+ * page and focus mode, in that order.
+ */
+val LocalRnotePopups = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.snapshots.SnapshotStateList<() -> Unit>> { androidx.compose.runtime.mutableStateListOf() }
+
 @Composable
 fun RnotePopup(
     anchor: RnoteAnchor,
@@ -117,6 +124,14 @@ fun RnotePopup(
     content: @Composable (PopupMetrics) -> Unit,
 ) {
     if (!anchor.placed) return
+    // Back and Escape close the popup (dismissOnBackPress), before anything of the window.
+    val popups = LocalRnotePopups.current
+    val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismissRequest)
+    androidx.compose.runtime.DisposableEffect(popups) {
+        val run: () -> Unit = { dismiss.value() }
+        popups.add(run)
+        onDispose { popups.remove(run) }
+    }
     val density = LocalDensity.current
     val a = anchor.bounds
     val m = with(density) { margin.roundToPx() }
