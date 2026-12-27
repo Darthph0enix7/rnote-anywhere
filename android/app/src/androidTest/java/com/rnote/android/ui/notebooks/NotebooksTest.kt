@@ -103,6 +103,25 @@ class NotebooksTest {
     }
 
     @Test
+    fun shortNameKeepsItsEndRightAfterTheStart() {
+        val fake = basicFake()
+        show(fake)
+        waitFor("file-list")
+        rule.waitUntil(3000) { rule.onAllNodesWithTag("entry-row-note.rnote").fetchSemanticsNodes().isNotEmpty() }
+        val under = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("entry-row-note.rnote"))
+        val head = rule.onNode(androidx.compose.ui.test.hasText("note") and under, useUnmergedTree = true)
+        val tail = rule.onNode(androidx.compose.ui.test.hasText(".rnote") and under, useUnmergedTree = true)
+        val headBounds = head.fetchSemanticsNode().boundsInWindow
+        val tailBounds = tail.fetchSemanticsNode().boundsInWindow
+        // The end follows the start directly; it is not pushed to the right edge.
+        assertTrue(
+            "head=" + headBounds + " tail=" + tailBounds,
+            tailBounds.left - headBounds.right < 2f,
+        )
+        assertTrue("head=" + headBounds + " tail=" + tailBounds, tailBounds.left >= headBounds.right - 1f)
+    }
+
+    @Test
     fun folderMenuCreatesFolderAndNote() {
         val fake = FakeNotebooks()
         show(fake)

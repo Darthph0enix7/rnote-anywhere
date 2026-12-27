@@ -449,14 +449,16 @@ private fun IconPopover(
                                     .weight(1f)
                                     .height(40.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                                    .background(if (on) colors.selected else Color.Transparent)
                                     .then(if (on) Modifier.border(1.5.dp, colors.accent, RoundedCornerShape(6.dp)) else Modifier)
                                     .then(rnoteClickable(androidx.compose.foundation.interaction.MutableInteractionSource(), true, Role.Button, onClick = { onPick(key) }))
                                     .semantics { contentDescription = NOTEBOOK_ICON_NAMES[key] ?: key }
                                     .testTag("workspace-icon-$key"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                RnoteIcon(name = desktopIconName(key), size = 18.dp, tint = Color.White)
+                                // The icon buttons take the text colour (web: var(--text)), so the
+                                // icons are dark in the light theme and light in the dark one.
+                                RnoteIcon(name = desktopIconName(key), size = 18.dp, tint = colors.text)
                             }
                         }
                         // The last row has fewer than 6 icons: keep the columns aligned.
@@ -466,7 +468,7 @@ private fun IconPopover(
             }
             Text(
                 text = NOTEBOOK_ICON_NAMES[icon] ?: icon,
-                color = Color.White.copy(alpha = 0.62f),
+                color = colors.textDim,
                 style = TextStyle(fontSize = 12.8.sp),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().testTag("workspace-icon-name"),

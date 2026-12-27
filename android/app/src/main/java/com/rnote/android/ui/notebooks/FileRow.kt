@@ -196,7 +196,9 @@ fun MiddleTruncatedName(
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    // fill = false: the head takes only as much room as its text needs, so the
+                    // tail follows it directly (only a name that is too long is shortened).
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 BasicText(
                     text = parts.tail,
