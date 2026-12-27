@@ -54,8 +54,9 @@ class WorkspaceStore private constructor(
         changes.tryEmit(change)
     }
 
-    // Inline, so an early return inside an operation is written return@onIo.
-    private suspend inline fun <T> onIo(crossinline work: () -> T): T = withContext(Dispatchers.IO) { work() }
+    // Inline, so an early return inside an operation is written return@onIo. The dispatcher is
+    // the storage's, so a test can run the file work on a thread of its own.
+    private suspend inline fun <T> onIo(crossinline work: () -> T): T = withContext(storage.io) { work() }
 
     private fun load() {
         if (loaded) return
@@ -778,9 +779,9 @@ class WorkspaceStore private constructor(
             store
         }
 
-        /** A store on a chosen root folder, for tests. */
-        internal fun forRoot(storage: AppStorage, root: File): WorkspaceStore {
-            val store = WorkspaceStore(storage, root)
+        /** A store with supplied services and storage folder, for tests. */
+        internal fun openWith(storage: AppStorage, base: File): WorkspaceStore {
+            val store = WorkspaceStore(storage, base)
             store.load()
             return store
         }

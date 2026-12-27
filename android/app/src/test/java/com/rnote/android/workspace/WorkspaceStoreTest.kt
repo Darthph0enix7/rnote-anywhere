@@ -24,7 +24,7 @@ class WorkspaceStoreTest {
 
     private fun newStore(root: File) {
         // The base stands for the app's files directory: private folders go under its rnote-workspaces.
-        storeInstance = WorkspaceStore.forRoot(FakeStorage(), root.absoluteFile)
+        storeInstance = WorkspaceStore.openWith(FakeStorage(), root.absoluteFile)
     }
 
     /** Content access is a throwaway so these tests need no Android runtime; disk space is fixed. */
@@ -520,8 +520,8 @@ class WorkspaceStoreTest {
         newStore(File(temp.root, "w1"))
         createPrivate()
         val info = store.storageInfo()
-        assertTrue(info.quota != null && info.quota!! > 0)
-        assertTrue(info.available != null && info.available!! > 0)
+        assertTrue(info.quota != null && info.quota > 0)
+        assertTrue(info.available != null && info.available > 0)
         assertTrue(info.usage >= 0)
         assertTrue(info.persistent)
     }

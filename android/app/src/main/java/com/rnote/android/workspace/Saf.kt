@@ -247,9 +247,6 @@ internal class SafDir(
     }
 }
 
-/** The folder of a picked tree: its tree Uri and document id. */
-data class PickedFolder(val treeUri: Uri, val documentId: String, val name: String)
-
 /** Everything about picked folders that is not one folder's operations: permissions and naming. */
 internal class SafProvider(private val storage: AppStorage) {
     private val resolver: ContentResolver get() = storage.resolver
@@ -280,12 +277,41 @@ internal class SafProvider(private val storage: AppStorage) {
         return SafDir(resolver, id, folderName?.takeIf { it.isNotBlank() } ?: nameOf(id), treeUri)
     }
 
-    fun hasPermission(treeUri: Uri): Boolean = resolver.persistedUriPermissions.any {
-        it.uri == treeUri && it.isReadPermission && it.isWritePermission
-    }
+    fun hasPermission(treeUri: Uri): Boolean = storage.hasPersistedPermission(treeUri)
 
     /** Takes the persistable read and write permission of a tree Uri. */
     fun takePermission(treeUri: Uri) {
+        storage.takePersistedPermission(treeUri)
+    }
+
+    fun releasePermission(treeUri: Uri) {
+        storage.releasePersistedPermission(treeUri)
+    }
+
+    /** The folder's display name: the last part of the document id, or `Folder`. */
+    fun nameOf(documentId: String): String {
+        val tail = documentId.substringAfterLast('/').substringAfterLast(':')
+        return tail.ifEmpty { "Folder" }
+    }
+}
+
+/**
+ * The Android services the workspace storage uses: content access, permissions and disk space.
+ * Open so a device test can supply the permission state the system picker would have granted.
+ */
+internal open class AppStorage(val context: Context?) {
+    val resolver: ContentResolver
+        get() = context?.contentResolver ?: throw IllegalStateException("no context")
+
+    /** Where the file work runs; never the main thread. */
+    open val io: kotlinx.coroutines.CoroutineDispatcher get() = kotlinx.coroutines.Dispatchers.IO
+
+    /** True when the app holds the persisted read and write permission for a picked tree. */
+    open fun hasPersistedPermission(treeUri: Uri): Boolean = resolver.persistedUriPermissions.any {
+        it.uri == treeUri && it.isReadPermission && it.isWritePermission
+    }
+
+    open fun takePersistedPermission(treeUri: Uri) {
         try {
             resolver.takePersistableUriPermission(
                 treeUri,
@@ -296,7 +322,7 @@ internal class SafProvider(private val storage: AppStorage) {
         }
     }
 
-    fun releasePermission(treeUri: Uri) {
+    open fun releasePersistedPermission(treeUri: Uri) {
         try {
             resolver.releasePersistableUriPermission(
                 treeUri,
@@ -305,18 +331,6 @@ internal class SafProvider(private val storage: AppStorage) {
         } catch (_: SecurityException) {
         }
     }
-
-    /** The folder's display name: the last part of the document id, or `Folder`. */
-    fun nameOf(documentId: String): String {
-        val tail = documentId.substringAfterLast('/').substringAfterLast(':')
-        return tail.ifEmpty { "Folder" }
-    }
-}
-
-/** The Android services the workspace storage uses: content access, permissions and disk space. */
-internal open class AppStorage(val context: Context?) {
-    val resolver: ContentResolver
-        get() = context?.contentResolver ?: throw IllegalStateException("no context")
 
     open fun filesDir(): File = context?.filesDir ?: throw IllegalStateException("no context")
 

@@ -22,9 +22,6 @@ internal object Tree {
         return dir.list().firstOrNull { it.name.lowercase() == lower }?.toEntry()
     }
 
-    /** The subfolder called `name`; fails with [ErrorCode.FOLDER_NOT_FOUND] when it is not there. */
-    fun openSubdir(dir: FsDir, name: String): FsDir = dir.subdir(name)
-
     /** A folder's children as a set of lower-case names, ignoring hidden entries. */
     fun nameSet(dir: FsDir): Set<String> = dir.list().filter { !Names.isInternal(it.name) }.map { it.name.lowercase() }.toSet()
 
