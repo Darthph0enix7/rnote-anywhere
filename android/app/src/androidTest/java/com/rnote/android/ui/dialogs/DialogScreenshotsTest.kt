@@ -112,6 +112,7 @@ class DialogScreenshotsTest {
                         onKeep = {},
                         onDiscard = {},
                         onThird = {},
+                        onDismiss = {},
                     )
                 }
             }

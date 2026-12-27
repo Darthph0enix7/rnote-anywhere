@@ -45,7 +45,10 @@ fun ConfirmDialog(
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
     onThird: (() -> Unit)? = null,
-    onDismiss: () -> Unit = onKeep,
+    // No default: closing a question (X, Back, tap outside) is never one of the choices. For
+    // the conflict question `onKeep` is "The other version", so a default would throw the
+    // user's changes away; every caller says what closing does.
+    onDismiss: () -> Unit,
 ) {
     val colors = LocalRnoteColors.current
     val conflict = question.id == "conflict-dialog"
