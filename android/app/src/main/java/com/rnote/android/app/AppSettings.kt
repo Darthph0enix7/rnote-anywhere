@@ -10,6 +10,7 @@ import com.rnote.android.ui.settings.PaletteDefaults
 import com.rnote.android.ui.settings.RnoteColor
 import com.rnote.android.ui.settings.defaultConfigJson
 import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -224,10 +225,10 @@ data class AppSettings(
 
     val paletteNamed: List<NamedColor> get() = palette.map { NamedColor(it.name, it.color) }
 
-    val docExportPrefs: DocExportPrefs get() = docExport.asTransfer(DocExportPrefs.serializer())
-    val pagesExportPrefs: PagesExportPrefs get() = pagesExport.asTransfer(PagesExportPrefs.serializer())
-    val selectionExportPrefs: SelectionExportPrefs get() = selectionExport.asTransfer(SelectionExportPrefs.serializer())
-    val pdfImportPrefs: PdfImportPrefs get() = pdfImport.asTransfer(PdfImportPrefs.serializer())
+    val docExportPrefs: DocExportPrefs get() = docExport.asTransferOr(DocExportPrefs.serializer(), DocExportPrefs())
+    val pagesExportPrefs: PagesExportPrefs get() = pagesExport.asTransferOr(PagesExportPrefs.serializer(), PagesExportPrefs())
+    val selectionExportPrefs: SelectionExportPrefs get() = selectionExport.asTransferOr(SelectionExportPrefs.serializer(), SelectionExportPrefs())
+    val pdfImportPrefs: PdfImportPrefs get() = pdfImport.asTransferOr(PdfImportPrefs.serializer(), PdfImportPrefs())
 }
 
 @Serializable
@@ -277,9 +278,16 @@ fun penReport(stats: PenTestStats): String = listOf(
 // They are kept as JSON objects here, with the same text the engine reads.
 
 private val transferJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+private val lenientTransferJson = Json { encodeDefaults = true; ignoreUnknownKeys = true; coerceInputValues = true }
 
-private fun <T> JsonObject.asTransfer(serializer: KSerializer<T>): T = transferJson.decodeFromJsonElement(serializer, this)
 private fun <T> T.asJsonObject(serializer: KSerializer<T>): JsonObject = transferJson.encodeToJsonElement(serializer, this) as JsonObject
+
+/**
+ * Reads stored import or export settings. A field whose value can not be read falls back to its
+ * default alone, so a name from a newer version never loses the other fields.
+ */
+private fun <T> JsonObject.asTransferOr(serializer: KSerializer<T>, empty: T): T =
+    runCatching { lenientTransferJson.decodeFromJsonElement(serializer, this) }.getOrDefault(empty).let { it }
 
 // ---- Store -------------------------------------------------------------------------
 
@@ -304,11 +312,47 @@ internal fun decodeUnknownFields(text: String): JsonObject {
     return JsonObject(all.filterKeys { it !in knownNames })
 }
 
+private val lenientJson = Json {
+    encodeDefaults = true
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+}
+
+/**
+ * Reads [AppSettings] from JSON text with the defaults of [AppSettings]. A known field whose
+ * value can not be read (a name from a newer version, a value of the wrong type) falls back to
+ * its default alone; the other fields keep their values. Null when the text is not a JSON object.
+ */
+internal fun decodeLenient(text: String): AppSettings? {
+    val all = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return null
+    val defaults = settingsJson.encodeToJsonElement(AppSettings.serializer(), AppSettings()) as JsonObject
+    fun withDefaults(fields: Map<String, kotlinx.serialization.json.JsonElement>) =
+        JsonObject(LinkedHashMap<String, kotlinx.serialization.json.JsonElement>().apply {
+            putAll(defaults)
+            putAll(fields)
+        })
+    val known = all.filterKeys { it in knownNames }
+    runCatching { lenientJson.decodeFromJsonElement(AppSettings.serializer(), withDefaults(known)) }.getOrNull()?.let { return it }
+    // One field of the wrong type: read each field on its own and keep the ones that can be read
+    val good = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
+    for ((name, value) in known) {
+        if (runCatching { lenientJson.decodeFromJsonElement(AppSettings.serializer(), withDefaults(mapOf(name to value))) }.isSuccess) {
+            good[name] = value
+        }
+    }
+    return runCatching { lenientJson.decodeFromJsonElement(AppSettings.serializer(), withDefaults(good)) }.getOrNull()
+}
+
 /**
  * Reads and writes [AppSettings] as JSON in [folder], never on the main thread unless that is
  * the dispatcher given. The file is replaced atomically: either the old or the new one is there.
- * A file that can not be read gives the defaults, and the file is kept as `settings.json.damaged`.
- * Unknown fields of the file survive a round trip. Writes follow in order.
+ * A file that can not be read, or is damaged, gives the defaults and is kept as
+ * `settings.json.damaged` before anything is written over it. Unknown fields of the file survive
+ * a round trip.
+ *
+ * Every write stores the state as it is at that moment, under the lock, so an older change never
+ * lands after a newer one. Nothing is written before the file was read, and changes made before
+ * the read are applied on top of the stored settings.
  */
 class AppSettingsStore(
     private val folder: File,
@@ -316,72 +360,154 @@ class AppSettingsStore(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) {
     private val file = File(folder, FILE_NAME)
-    private val lock = Mutex()
+    /** Guards the state, the pending changes and the flags; never held across a suspension. */
+    private val guard = Any()
+    /** Keeps the reads, the writes and the flushes in order. */
+    private val io = Mutex()
     private val _state = MutableStateFlow(AppSettings())
+    /** Whether the file was read (or found missing): nothing is written before that. */
+    private var loaded = false
+    /** The changes made before the file was read, applied on top of the stored settings. */
+    private var pending: List<(AppSettings) -> AppSettings> = emptyList()
+    /** The text of the file as it is on disk, or null when there is nothing to compare with. */
     private var saved: String? = null
     /** The fields of the file this version does not know. */
     private var unknown = JsonObject(emptyMap())
+    /** A file that exists but could not be read must be kept aside before it is replaced. */
+    private var keepAside = false
+    /** The state changed after the last write. */
+    private var dirty = false
 
     val state: StateFlow<AppSettings> = _state.asStateFlow()
 
-    /** The settings as they were stored. */
+    /** The settings as they were stored, with the changes made before the read applied. */
     suspend fun load(): AppSettings {
-        val value = memory ?: lock.withLock { withContext(dispatcher) { read() } }
-        _state.value = value
-        return value
+        memory?.let { _state.value = it; return it }
+        return io.withLock {
+            ensureLoaded()
+            _state.value
+        }
     }
 
-    /** Change the settings, and write them in the background. */
+    /**
+     * Change the settings, and write them in the background. The state changes at once, in the
+     * order [update] is called, so two changes never build on the same old value and an older
+     * value never lands after a newer one. Before the file was read the change waits and is
+     * applied on top of the stored settings.
+     */
     fun update(change: (AppSettings) -> AppSettings) {
-        val next = change(_state.value)
-        if (next == _state.value) return
-        _state.value = next
-        scope.launch { write(next) }
+        val writeNeeded = synchronized(guard) {
+            if (!loaded) {
+                pending = pending + change
+                _state.value = change(_state.value)
+                false
+            } else {
+                val next = change(_state.value)
+                if (next == _state.value) return
+                _state.value = next
+                dirty = true
+                true
+            }
+        }
+        if (writeNeeded) scope.launch { writeNow() }
     }
 
     /** Write the settings now. Returns whether they are on disk. */
-    suspend fun flush(): Boolean = write(_state.value)
-
-    private suspend fun write(value: AppSettings): Boolean {
+    suspend fun flush(): Boolean {
         if (memory != null) return true
-        return lock.withLock {
-        withContext(NonCancellable + dispatcher) {
-            try {
-                val text = value.encodeToString(unknown)
-                if (text != saved) {
-                    replace(text)
-                    saved = text
-                }
-                true
-            } catch (e: Exception) {
-                false
-            }
-        }
+        return io.withLock {
+            ensureLoaded()
+            withContext(NonCancellable + dispatcher) { writeLocked() }
         }
     }
 
-    private fun read(): AppSettings {
-        val text = runCatching { if (file.exists()) file.readText() else null }.getOrNull() ?: return AppSettings()
-        val parsed = runCatching { settingsJson.decodeFromString(AppSettings.serializer(), text) }.getOrNull()
+    /** Reads the file when that did not happen yet. Must be called under [io]. */
+    private suspend fun ensureLoaded() {
+        if (synchronized(guard) { loaded }) return
+        withContext(dispatcher) {
+            val stored = read()
+            synchronized(guard) {
+                if (loaded) return@withContext
+                loaded = true
+                var value = stored ?: AppSettings()
+                val hadPending = pending.isNotEmpty()
+                for (change in pending) value = change(value)
+                pending = emptyList()
+                _state.value = value
+                if (hadPending) dirty = true
+            }
+            if (synchronized(guard) { dirty }) writeLocked()
+        }
+    }
+
+    /** Writes the current state. */
+    private suspend fun writeNow() {
+        io.withLock {
+            ensureLoaded()
+            withContext(NonCancellable + dispatcher) { writeLocked() }
+        }
+    }
+
+    /** Writes the state as it is now. Must be called under [io]. */
+    private fun writeLocked(): Boolean {
+        val text: String
+        synchronized(guard) {
+            if (!dirty && saved == null) return true
+            text = _state.value.encodeToString(unknown)
+        }
+        return try {
+            if (text != saved) {
+                if (keepAside && !keepFileAside()) return false
+                keepAside = false
+                replace(text)
+                saved = text
+            }
+            synchronized(guard) { dirty = false }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Renames the file that can not be read or is damaged to `.damaged`. Returns whether it is gone. */
+    private fun keepFileAside(): Boolean {
+        if (!file.exists()) return true
+        val aside = File(folder, "$FILE_NAME.damaged")
+        if (aside.exists()) aside.delete()
+        return file.renameTo(aside)
+    }
+
+    private fun read(): AppSettings? {
+        if (!file.exists()) return null
+        val text = runCatching { file.readText() }.getOrNull()
+        if (text == null) {
+            // The file exists but can not be read: keep it aside before anything replaces it
+            keepAside = true
+            return null
+        }
+        val parsed = decodeLenient(text)
         if (parsed == null) {
             // Keep the damaged file for finding out what went wrong, and start from the defaults
-            runCatching { file.renameTo(File(folder, "$FILE_NAME.damaged")) }
-            return AppSettings()
+            keepAside = !keepFileAside()
+            return null
         }
         saved = text
         unknown = decodeUnknownFields(text)
         return parsed.normalized()
     }
 
-    /** Write through a new file, so a crash leaves the old one whole. */
+    /** Write through a new file, synced, so a crash or a power loss leaves the old one whole. */
     private fun replace(text: String) {
         if (!folder.isDirectory && !folder.mkdirs()) error("The settings folder can not be created.")
         val new = File(folder, "$FILE_NAME.new")
-        new.writeText(text)
+        FileOutputStream(new).use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.flush()
+            out.fd.sync()
+        }
         if (!new.renameTo(file)) {
-            // Some storage does not replace on rename
-            file.writeText(text)
             new.delete()
+            error("The settings file can not be replaced.")
         }
     }
 
