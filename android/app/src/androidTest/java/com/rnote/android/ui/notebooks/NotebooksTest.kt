@@ -176,6 +176,41 @@ class NotebooksTest {
     }
 
     @Test
+    fun dragWorkspaceBookInScrolledStripUsesTheDraggedBook() {
+        val many = (1..12).map { i ->
+            FakeNotebooks.ws("w$i", "Book $i", "#3584e4", "folder")
+        }.toMutableList()
+        val fake = FakeNotebooks(many)
+        show(fake)
+        waitFor("file-list")
+        // w1 stays selected; the strip is scrolled so that w12 is on screen.
+        rule.onNode(
+            androidx.compose.ui.test.hasScrollAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("workspace-list")),
+        ).performScrollToNode(androidx.compose.ui.test.hasTestTag("workspace-w12"))
+        rule.waitForIdle()
+        val twelve = rule.onNodeWithTag("workspace-w12").fetchSemanticsNode().boundsInWindow
+        val eight = rule.onNodeWithTag("workspace-w8").fetchSemanticsNode().boundsInWindow
+        val rowPx = twelve.height
+        // Move the centre of w12 to the top edge area of w8: the drop line goes before w8.
+        val dy = eight.center.y - twelve.center.y - rowPx / 2f
+        rule.onNodeWithTag("workspace-w12").performTouchInput {
+            down(center)
+            advanceEventTime(600)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, dy))
+            advanceEventTime(100)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 1f))
+            advanceEventTime(100)
+            up()
+        }
+        rule.waitForIdle()
+        rule.waitUntil(3000) { fake.workspaces.any { it.id == "w12" } && fake.log.any { it.startsWith("reorderWorkspace") } }
+        // The dragged book (w12) moved to where w8 was (index 7), not the selected w1 and not by
+        // its unscrolled position.
+        assertEquals("w12", fake.workspaces[7].id)
+        assertEquals("w1", fake.workspaces.first().id)
+    }
+
+    @Test
     fun longPressRowOpensMenuAndDoesNotOpenNote() {
         val fake = basicFake()
         show(fake)
@@ -411,13 +446,13 @@ class NotebooksTest {
         )
         show(fake)
         waitFor("file-list")
-        // Long press on Lab, drag it up to the top.
+        // Long press on Lab, drag it up to the top (three rows up).
         rule.onNodeWithTag("workspace-w3").performTouchInput {
             down(center)
             advanceEventTime(600)
             moveBy(androidx.compose.ui.geometry.Offset(0f, -130f))
             advanceEventTime(100)
-            moveBy(androidx.compose.ui.geometry.Offset(0f, -60f))
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -110f))
             advanceEventTime(100)
             up()
         }

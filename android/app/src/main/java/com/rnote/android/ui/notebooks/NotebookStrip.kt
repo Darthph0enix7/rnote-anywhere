@@ -92,6 +92,8 @@ fun NotebookStrip(
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dropAt by remember { mutableStateOf<Int?>(null) }
     var draggingOffset by remember { mutableStateOf(Offset.Zero) }
+    // Where in its row the dragged book was picked up: the place in the strip starts there.
+    var dragStartY by remember { mutableStateOf(0f) }
     val rowPx = with(density) { BookRowHeight.toPx() }
     val updatedReorder by rememberUpdatedState(onReorder)
     val updatedWorkspaces by rememberUpdatedState(workspaces)
@@ -127,19 +129,25 @@ fun NotebookStrip(
                                 .alpha(if (dragging) 0.4f else 1f)
                                 .pointerInput(w.id, workspaces.size) {
                                     detectDragGesturesAfterLongPress(
-                                        onDragStart = {
+                                        onDragStart = { start ->
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             draggingId = w.id
                                             dropAt = null
                                             draggingOffset = Offset.Zero
+                                            dragStartY = start.y
                                         },
                                         onDrag = { change, drag ->
                                             change.consume()
                                             draggingOffset += drag
-                                            if (draggingId == null) return@detectDragGesturesAfterLongPress
-                                            val from = updatedWorkspaces.indexOfFirst { it.id == draggingId }
+                                            val id = draggingId ?: return@detectDragGesturesAfterLongPress
                                             val list = updatedWorkspaces
-                                            val y = index * rowPx + rowPx / 2f + draggingOffset.y
+                                            // Where the dragged book started in the strip: its own
+                                            // place in the list (not the selected workspace's) and the
+                                            // point inside the row it was picked up at. The offset is
+                                            // in the list's content, so a scrolled strip needs no shift.
+                                            val from = list.indexOfFirst { it.id == id }
+                                            if (from < 0) return@detectDragGesturesAfterLongPress
+                                            val y = from * rowPx + dragStartY + draggingOffset.y
                                             val target = ((y / rowPx)).roundToInt().coerceIn(0, list.size)
                                             dropAt = target
                                         },
