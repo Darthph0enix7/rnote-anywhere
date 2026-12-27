@@ -48,6 +48,7 @@ import com.rnote.android.ui.components.RnoteSwitchRow
 import com.rnote.android.ui.components.rememberRnoteAnchor
 import com.rnote.android.ui.components.rnoteAnchor
 import com.rnote.android.ui.settings.EngineConfig
+import com.rnote.android.ui.settings.RnoteColor
 import com.rnote.android.ui.settings.obj
 import com.rnote.android.ui.settings.withField
 import com.rnote.android.ui.settings.PensConfig
@@ -186,6 +187,7 @@ fun SettingsPage(
     onDocument: (JsonObject) -> Unit,
     windowSize: IntSize,
     onCopy: (String) -> Unit,
+    onPickColor: (target: ColorTarget, color: RnoteColor) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRnoteColors.current
@@ -195,12 +197,12 @@ fun SettingsPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 24.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 800.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(26.dp),
+                verticalArrangement = Arrangement.spacedBy(32.dp),
             ) {
                 GeneralGroup(settings, onSettings, engine, onEngine, doc != null)
                 Box(modifier = Modifier.alpha(if (doc != null) 1f else 0.5f)) {
@@ -218,7 +220,7 @@ fun SettingsPage(
                         document = doc ?: DocumentConfigEditor(defaultDocumentConfig()),
                         windowSize = windowSize,
                         onDocument = { onDocument(it.json) },
-                        onPicking = {},
+                        onPicking = { target -> onPickColor(target, doc?.colorOf(target) ?: DocumentConfigEditor(defaultDocumentConfig()).colorOf(target)) },
                         onSavePreset = { doc?.let { onSettings(settings.copy(documentLook = it.look())) } },
                         onRestorePreset = { settings.documentLook?.let { look -> doc?.let { onDocument(it.withLook(look).json) } } },
                         canRestore = isDocumentLook(settings.documentLook),
@@ -414,16 +416,19 @@ private fun CursorPicker(
 // ---- Button Shortcuts ---------------------------------------------------------------
 
 private val ShortcutRows = listOf(
-    Triple("stylus_primary_button", "Stylus Primary Button Action", "stylus-button-primary"),
-    Triple("stylus_secondary_button", "Stylus Secondary Button Action", "stylus-button-secondary"),
-    Triple("mouse_secondary_button", "Mouse Secondary Button Action", "mouse-button-secondary"),
-    Triple("touch_two_finger_long_press", "Touch Two-Finger Long-Press Action", "touch-two-finger-long-press"),
-    Triple("keyboard_ctrl_space", "Keyboard Ctrl-Space Action", "keyboard-ctrl-space-shortcut"),
-    Triple("drawing_pad_button_0", "Drawing Pad Button 1 Action", "drawing-pad-button-1"),
-    Triple("drawing_pad_button_1", "Drawing Pad Button 2 Action", "drawing-pad-button-2"),
-    Triple("drawing_pad_button_2", "Drawing Pad Button 3 Action", "drawing-pad-button-3"),
-    Triple("drawing_pad_button_3", "Drawing Pad Button 4 Action", "drawing-pad-button-4"),
+    ShortcutRowInfo("stylus_primary_button", "Stylus Primary Button Action", "Set the action for the primary stylus button", "stylus-button-primary"),
+    ShortcutRowInfo("stylus_secondary_button", "Stylus Secondary Button Action", "Set the action for the secondary stylus button", "stylus-button-secondary"),
+    ShortcutRowInfo("mouse_secondary_button", "Mouse Secondary Button Action", "Set the action for the secondary mouse button", "mouse-button-secondary"),
+    ShortcutRowInfo("touch_two_finger_long_press", "Touch Two-Finger Long-Press Action", "Set the action for the touch two-finger long-press gesture", "touch-two-finger-long-press"),
+    ShortcutRowInfo("keyboard_ctrl_space", "Keyboard Ctrl-Space Action", "Set the action for the keyboard Ctrl plus Space shortcut", "keyboard-ctrl-space-shortcut"),
+    ShortcutRowInfo("drawing_pad_button_0", "Drawing Pad Button 1 Action", "Set the action for button 1 on a drawing pad", "drawing-pad-button-1"),
+    ShortcutRowInfo("drawing_pad_button_1", "Drawing Pad Button 2 Action", "Set the action for button 2 on a drawing pad", "drawing-pad-button-2"),
+    ShortcutRowInfo("drawing_pad_button_2", "Drawing Pad Button 3 Action", "Set the action for button 3 on a drawing pad", "drawing-pad-button-3"),
+    ShortcutRowInfo("drawing_pad_button_3", "Drawing Pad Button 4 Action", "Set the action for button 4 on a drawing pad", "drawing-pad-button-4"),
 )
+
+/** One row of Button Shortcuts: the engine shortcut key, the texts of the web app and the desktop icon of the button. */
+private data class ShortcutRowInfo(val key: String, val title: String, val subtitle: String, val icon: String)
 
 /** The engine shortcut key of a stored action row. */
 private fun shortcutOf(engine: EngineConfig, key: String): Pair<String, String> {
@@ -461,14 +466,15 @@ private fun ButtonShortcutsGroup(
     windowSize: IntSize,
 ) {
     SettingsGroup("Button Shortcuts", "settings-shortcuts") {
-        ShortcutRows.forEachIndexed { index, (key, title, icon) ->
+        ShortcutRows.forEachIndexed { index, row ->
             if (index > 0) RowLine()
+            val key = row.key
             val (style, mode) = shortcutOf(engine, key)
             val disabled = key == "stylus_secondary_button" && settings.secondButtonMovesPage
             ShortcutRow(
-                title = title,
-                subtitle = "Set the action for the ${title.removeSuffix(" Action").lowercase()}",
-                icon = icon,
+                title = row.title,
+                subtitle = row.subtitle,
+                icon = row.icon,
                 style = style,
                 mode = mode,
                 windowSize = windowSize,

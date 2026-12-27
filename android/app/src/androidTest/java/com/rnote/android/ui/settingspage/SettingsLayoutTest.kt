@@ -100,6 +100,26 @@ class SettingsLayoutTest {
         }
     }
 
+    @Test
+    fun narrowRowsWrapBelowTheText() {
+        show(320)
+        val control = compose.onNodeWithTag("setting-pen-first-action", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
+        val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("First Side Button"), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.boundsInWindow }.filter { it.top < control.bottom && it.width > 50f }.minByOrNull { it.top }
+        assertTrue("text of First Side Button not found", texts != null)
+        assertTrue("the control (top ${control.top}) is not below the text (bottom ${texts!!.bottom})", control.top >= texts.bottom - 1f)
+    }
+
+    @Test
+    fun wideRowsPutControlsBesideTheText() {
+        show(1280)
+        val control = compose.onNodeWithTag("setting-pen-first-action", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
+        val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("First Side Button"), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.boundsInWindow }.filter { it.width > 50f }.minByOrNull { it.top }
+        assertTrue(texts != null)
+        assertTrue("the control is not beside the text", control.left >= texts!!.right)
+    }
+
     /** The shortcut rows' two dropdowns fit on a 320 dp row without being cut. */
     @Test
     fun shortcutControlsFitAt320() {

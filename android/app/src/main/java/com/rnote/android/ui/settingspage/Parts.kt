@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -425,7 +426,11 @@ internal fun SettingsPill(
     }
 }
 
-/** A row of the settings page with a small control: [title], [subtitle] on the left, [control] on the right, wrapping when it does not fit. */
+/**
+ * A row of the settings page with a small control: [title], [subtitle] on the left, [control]
+ * on the right. When the text would be narrower than 110 dp the control moves below it, like the
+ * wrapping rows of the web settings page.
+ */
 @Composable
 internal fun ControlRow(
     title: String,
@@ -435,17 +440,37 @@ internal fun ControlRow(
     enabled: Boolean = true,
     control: @Composable () -> Unit,
 ) {
-    Row(
+    Layout(
+        content = {
+            SettingsTexts(title, subtitle, enabled)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { control() }
+        },
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = RnoteDimens.rowHeight)
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SettingsTexts(title, subtitle, enabled, Modifier.weight(1f))
-        control()
+    ) { measurables, constraints ->
+        val gap = 12.dp.roundToPx()
+        val minText = 110.dp.roundToPx()
+        val width = constraints.maxWidth
+        val control = measurables[1].measure(constraints.copy(minWidth = 0))
+        val beside = width - control.width - gap
+        if (beside >= minText) {
+            val texts = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = beside))
+            val h = maxOf(texts.height, control.height)
+            layout(width, h) {
+                texts.placeRelative(0, (h - texts.height) / 2)
+                control.placeRelative(width - control.width, (h - control.height) / 2)
+            }
+        } else {
+            val texts = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = width))
+            val h = texts.height + gap + control.height
+            layout(width, h) {
+                texts.placeRelative(0, 0)
+                control.placeRelative(width - control.width, texts.height + gap)
+            }
+        }
     }
 }
 

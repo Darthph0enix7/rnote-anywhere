@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -64,50 +65,76 @@ internal fun ShortcutRow(
     val anchorStyle = rememberRnoteAnchor()
     val anchorMode = rememberRnoteAnchor()
     Column(modifier = modifier.fillMaxWidth().testTag(testTag)) {
-        Row(
+        Layout(
+            content = {
+                Row(
+                    modifier = Modifier.size(40.dp).alpha(if (enabled) 1f else 0.5f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    RnoteIcon(name = icon, size = 32.dp, tint = colors.text)
+                }
+                SettingsTexts(title, subtitle, enabled)
+                Row(
+                    modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Only the icon of the chosen pen is shown, like the icon-only dropdown of the web
+                    PenDropdown(
+                        choices = PenStyleChoices,
+                        selected = style,
+                        onSelect = onStyle,
+                        anchor = anchorStyle,
+                        windowSize = windowSize,
+                        label = "$title: pen",
+                        enabled = enabled,
+                        modifier = Modifier.rnoteAnchor(anchorStyle),
+                        testTag = "shortcut-style-$testTag",
+                    )
+                    FilledDropdown(
+                        options = ModeOptions,
+                        selected = mode,
+                        onSelect = onMode,
+                        anchor = anchorMode,
+                        windowSize = windowSize,
+                        label = "$title: mode",
+                        enabled = enabled,
+                        modifier = Modifier.rnoteAnchor(anchorMode),
+                        testTag = "shortcut-mode-$testTag",
+                    )
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = RnoteDimens.rowHeight)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.size(40.dp).alpha(if (enabled) 1f else 0.5f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                RnoteIcon(name = icon, size = 32.dp, tint = colors.text)
-            }
-            SettingsTexts(title, subtitle, enabled, Modifier.weight(1f))
-            Row(
-                modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Only the icon of the chosen pen is shown, like the icon-only dropdown of the web
-                PenDropdown(
-                    choices = PenStyleChoices.map { Triple(it.first, it.second, it.third) },
-                    selected = style,
-                    onSelect = onStyle,
-                    anchor = anchorStyle,
-                    windowSize = windowSize,
-                    label = "$title: pen",
-                    enabled = enabled,
-                    modifier = Modifier.rnoteAnchor(anchorStyle),
-                    testTag = "shortcut-style-$testTag",
-                )
-                FilledDropdown(
-                    options = ModeOptions,
-                    selected = mode,
-                    onSelect = onMode,
-                    anchor = anchorMode,
-                    windowSize = windowSize,
-                    label = "$title: mode",
-                    enabled = enabled,
-                    modifier = Modifier.rnoteAnchor(anchorMode),
-                    testTag = "shortcut-mode-$testTag",
-                )
+        ) { measurables, constraints ->
+            val gap = 10.dp.roundToPx()
+            val minText = 140.dp.roundToPx()
+            val width = constraints.maxWidth
+            val picture = measurables[0].measure(constraints.copy(minWidth = 0))
+            val controls = measurables[2].measure(constraints.copy(minWidth = 0))
+            val beside = width - picture.width - gap - controls.width - gap
+            if (beside >= minText) {
+                val texts = measurables[1].measure(constraints.copy(minWidth = 0, maxWidth = beside))
+                val h = maxOf(picture.height, texts.height, controls.height)
+                layout(width, h) {
+                    picture.placeRelative(0, (h - picture.height) / 2)
+                    texts.placeRelative(picture.width + gap, (h - texts.height) / 2)
+                    controls.placeRelative(width - controls.width, (h - controls.height) / 2)
+                }
+            } else {
+                // The controls go below the text, right aligned, like the wrapped rows of the web
+                val textsWidth = width - picture.width - gap
+                val texts = measurables[1].measure(constraints.copy(minWidth = 0, maxWidth = textsWidth))
+                val top = maxOf(picture.height, texts.height)
+                val h = top + gap + controls.height
+                layout(width, h) {
+                    picture.placeRelative(0, (top - picture.height) / 2)
+                    texts.placeRelative(picture.width + gap, (top - texts.height) / 2)
+                    controls.placeRelative(width - controls.width, top + gap)
+                }
             }
         }
         if (extra != null) extra()
