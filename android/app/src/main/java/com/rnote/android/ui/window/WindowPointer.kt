@@ -10,33 +10,27 @@ import androidx.compose.ui.unit.IntSize
 /**
  * Keeps the touches that land on an element away from what lies below it (the
  * page). A Compose element without pointer input lets touches through; the
- * bars float over the page, so they use this.
+ * bars, the shade and the toasts float over the page, so they use this.
  *
- * The touch is consumed in the Initial pass: the pointer input of the page
- * (a sibling below in the window) only sees the event after that pass, and
- * the buttons inside the bar still get it in the Main pass and react to a
- * consumed change like to a tap. An element that must still see a touch
- * itself (the shade, the toasts) consumes it in the Final pass, after its own
- * handlers ran.
+ * The touch is consumed in the Final pass: the buttons inside the element
+ * still handle it first (a consumed down would not click), and the page
+ * below, which gets the touch only after that pass, never sees it.
  */
-internal fun Modifier.keepTouches(): Modifier = this then KeepTouchesElement(early = true)
+internal fun Modifier.keepTouches(): Modifier = this then KeepTouchesElement
 
-/** Like [keepTouches], but the element itself still sees the touch (the shade). */
-internal fun Modifier.keepTouchesAfterHandlers(): Modifier = this then KeepTouchesElement(early = false)
+/** Same as [keepTouches]; the name says that the element itself still sees the touch first. */
+internal fun Modifier.keepTouchesAfterHandlers(): Modifier = this then KeepTouchesElement
 
-private data class KeepTouchesElement(val early: Boolean) : ModifierNodeElement<KeepTouchesNode>() {
-    override fun create() = KeepTouchesNode(early)
-    override fun update(node: KeepTouchesNode) {
-        node.early = early
-    }
+private object KeepTouchesElement : ModifierNodeElement<KeepTouchesNode>() {
+    override fun create() = KeepTouchesNode()
+    override fun update(node: KeepTouchesNode) {}
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = 0
 }
 
-private class KeepTouchesNode(early: Boolean) : androidx.compose.ui.Modifier.Node(), PointerInputModifierNode {
-    var early: Boolean = early
-
+private class KeepTouchesNode : androidx.compose.ui.Modifier.Node(), PointerInputModifierNode {
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        val blocking = if (early) PointerEventPass.Initial else PointerEventPass.Final
-        if (pass == blocking) pointerEvent.changes.forEach { it.consume() }
+        if (pass == PointerEventPass.Final) pointerEvent.changes.forEach { it.consume() }
     }
 
     override fun onCancelPointerInput() {}

@@ -136,7 +136,9 @@ internal fun WindowColorBar(
             )
             if (compact) {
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    // The swatches scroll sideways and take what room is left, so that
+                    // the custom colour button stays on the bar (ColorBar.svelte, max-width).
+                    modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
