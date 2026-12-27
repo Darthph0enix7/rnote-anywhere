@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.layout.Layout
@@ -20,12 +21,22 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.rnote.android.ui.components.RnoteDropdown
 import com.rnote.android.ui.components.RnoteOption
-import com.rnote.android.ui.components.RnoteSwitchRow
+import com.rnote.android.ui.components.RnoteSwitch
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.sp
 import com.rnote.android.ui.components.rememberRnoteAnchor
 import com.rnote.android.ui.components.rnoteAnchor
 import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteDimens
+import com.rnote.android.ui.theme.RnoteType
 
 /** The six pens as the shortcut rows choose them (PEN_STYLES of defaults.ts), with the tool bar icons. */
 val PenStyleChoices: List<Triple<String, String, String>> = listOf(
@@ -134,7 +145,8 @@ internal fun ShortcutRow(
                 }
             }
         }
-        if (extra != null) extra()
+        // Extra content (Moves the Page) sits inside the 14 dp side padding of the row, as in web
+        if (extra != null) Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) { extra() }
     }
 }
 
@@ -145,7 +157,10 @@ internal val ModeOptions = listOf(
     RnoteOption("disabled", "Disabled"),
 )
 
-/** The switch inside a shortcut row, for the second pen button that moves the page (`.ss-choice`). */
+/**
+ * The switch inside a shortcut row, for the second pen button that moves the page
+ * (`.ss-choice` of SettingsPanel.svelte): a 1 px line above, then the choice with its texts.
+ */
 @Composable
 internal fun ShortcutChoice(
     title: String,
@@ -156,21 +171,26 @@ internal fun ShortcutChoice(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRnoteColors.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 8.dp)
-            .background(colors.cardLine)
-            .padding(top = 1.dp),
-    ) {
-        RnoteSwitchRow(
-            title = title,
-            subtitle = subtitle,
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            compact = false,
-            testTag = testTag,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Column(modifier = modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(RnoteDimens.hairline).background(colors.borderSoft))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = RnoteDimens.rowHeight)
+                .toggleable(value = checked, enabled = true, role = Role.Switch, interactionSource = source, indication = null, onValueChange = onCheckedChange)
+                .background(if (pressed) colors.hover else Color.Transparent)
+                .padding(vertical = 8.dp)
+                .testTag(testTag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = RnoteType.rowTitle.copy(fontSize = 14.4.sp), color = colors.text)
+                Text(subtitle, style = RnoteType.rowSubtitle.copy(fontSize = 12.48.sp), color = colors.textDim)
+            }
+            RnoteSwitch(checked = checked, onCheckedChange = null, compact = false)
+        }
     }
 }

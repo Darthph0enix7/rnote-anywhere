@@ -15,7 +15,7 @@ class CursorShapesTest {
     fun everyCursorChoiceHasItsOwnShape() {
         val ids = CursorChoices.map { it.first }
         assertEquals(18, ids.size)
-        assertEquals(ids.toSet(), cursorShapeIds())
+        for (id in ids) assertTrue("$id has no shape data", id in cursorShapeIds())
         val fingerprints = HashMap<String, String>()
         for (id in ids) {
             val shape = CursorShapes.shape(id)

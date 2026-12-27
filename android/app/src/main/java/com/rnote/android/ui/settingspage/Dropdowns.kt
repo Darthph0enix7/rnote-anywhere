@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +43,26 @@ import com.rnote.android.ui.icons.RnoteIcon
 import com.rnote.android.ui.theme.LocalRnoteColors
 import com.rnote.android.ui.theme.RnoteDimens
 import com.rnote.android.ui.theme.RnoteType
+
+/**
+ * The width a dropdown needs so that none of its choices is cut with an ellipsis: the widest
+ * label in the style of the dropdown, plus the chevron and the padding of the button.
+ */
+@Composable
+internal fun rememberDropdownWidth(
+    options: List<RnoteOption>,
+    style: TextStyle,
+    iconWidth: Dp = 16.dp,
+    padding: Dp = 20.dp,
+    spare: Dp = 6.dp,
+): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(options, style, density, iconWidth, padding, spare) {
+        val widest = options.maxOfOrNull { measurer.measure(it.label, style, maxLines = 1).size.width } ?: 0
+        with(density) { widest.toDp() + iconWidth + padding + spare }
+    }
+}
 
 /**
  * The dropdown of the shortcut rows that shows only the icon of the chosen pen (`iconOnly` of
@@ -125,10 +149,13 @@ internal fun FilledDropdown(
     var expanded by remember { mutableStateOf(false) }
     val current = options.firstOrNull { it.id == selected } ?: options.firstOrNull()
     val shape = RoundedCornerShape(RnoteDimens.radiusControl)
+    // Wide enough for its longest choice ("Temporary"), the chevron and the padding
+    val textStyle = RnoteType.choiceName.copy(fontSize = 14.sp)
+    val needed = rememberDropdownWidth(options, textStyle, iconWidth = 8.dp, padding = 20.dp)
     Row(
         modifier = modifier
             .heightIn(min = RnoteDimens.tap)
-            .widthIn(min = 110.dp)
+            .widthIn(min = maxOf(110.dp, needed))
             .clip(shape)
             .then(rnoteClickable(remember { MutableInteractionSource() }, enabled, Role.DropdownList, onClick = { expanded = !expanded }))
             .background(colors.cardBg)
@@ -138,11 +165,11 @@ internal fun FilledDropdown(
             .testTag("$testTag-button")
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = current?.label ?: "",
-            style = RnoteType.choiceName.copy(fontSize = 14.sp),
+            style = textStyle,
             color = colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

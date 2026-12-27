@@ -175,7 +175,7 @@ class SettingsPageTest {
         val state = show()
         scrollTo("setting-theme")
         click("setting-theme")
-        compose.onNodeWithTag("setting-theme-menu", useUnmergedTree = true).assertExists()
+        assertTrue(compose.onAllNodesWithTag("setting-theme-menu", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         screenShot("settings-light-dropdown-open")
         click("setting-theme-menu-dark")
         assertEquals(ThemeMode.DARK, state.settings.theme)
@@ -214,7 +214,6 @@ class SettingsPageTest {
             SystemClock.sleep(8)
             instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_MOVE, cx - 200 + i * 12, cy + 50 + (i % 3) * 3, 0.9f), true)
         }
-        instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_UP, cx - 56, cy + 50, 0f), true)
         compose.waitForIdle()
         SystemClock.sleep(60)
         compose.onNodeWithTag("pen-test-stats", useUnmergedTree = true).performScrollTo()
@@ -223,11 +222,60 @@ class SettingsPageTest {
         val pressure = textOf("pen-test-pressure")
         assertTrue("the pressure should be the last, strong one: $pressure", pressure.contains("0.90"))
         val tilt = textOf("pen-test-tilt")
-        assertTrue("tilt in degrees: $tilt", tilt.contains("29°"))
+        assertTrue("tilt in degrees: $tilt", tilt.contains("29°, orientation 11°"))
         val rate = textOf("pen-test-rate")
-        assertTrue("samples were counted: $rate", rate.contains("1") || rate.contains("2") || rate.contains("3") || rate.contains("4") || rate.contains("5") || rate.contains("6") || rate.contains("7") || rate.contains("8") || rate.contains("9"))
+        assertTrue("samples were counted: $rate", rate.any { it.isDigit() } && !rate.contains("-"))
+        val statLines = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("pen-test-rate"), useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue(statLines.isNotEmpty())
+        instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_UP, cx - 56, cy + 50, 0f), true)
         click("pen-test-copy")
         assertNotNull(state.copied)
+    }
+
+    /** No label of the dropdown with [tag] is cut with an ellipsis. */
+    private fun assertNotCut(tag: String, text: String) {
+        val nodes = compose.onAllNodes(androidx.compose.ui.test.hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue("\"$text\" is not shown in $tag", nodes.isNotEmpty())
+        var checkedLayout = false
+        for (n in nodes) {
+            if (!n.config.contains(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)) continue
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            val action = n.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action ?: continue
+            action(results)
+            if (results.isNotEmpty()) {
+                checkedLayout = true
+                assertTrue("\"$text\" is cut in $tag", !results[0].hasVisualOverflow)
+            }
+        }
+        assertTrue("no text layout for $text in $tag", checkedLayout)
+    }
+
+    @Test
+    fun dropdownLabelsAreNotCutAtTabletSize() {
+        show(width = 1280)
+        // "Switch pen and eraser" is the longest choice of the gesture dropdowns
+        pick("setting-two-finger-tap", "setting-two-finger-tap-menu-pen_eraser")
+        assertNotCut("setting-two-finger-tap", "Switch pen and eraser")
+        pick("setting-volume-keys", "setting-volume-keys-menu-pen_previous_next")
+        assertNotCut("setting-volume-keys", "Previous and Next Pen")
+        scrollTo("setting-orientation")
+        assertNotCut("setting-orientation", "Follow the Device")
+        scrollTo("setting-theme")
+        assertNotCut("setting-theme", "Follow the System")
+        scrollTo("shortcut-stylus_primary_button")
+        assertNotCut("shortcut-mode-shortcut-stylus_primary_button-button", "Temporary")
+    }
+
+    @Test
+    fun dropdownLabelsAreNotCutAt320() {
+        show(width = 320)
+        pick("setting-two-finger-tap", "setting-two-finger-tap-menu-pen_eraser")
+        assertNotCut("setting-two-finger-tap", "Switch pen and eraser")
+        // "Temporary" in the shortcut mode dropdown
+        scrollTo("shortcut-stylus_primary_button")
+        assertNotCut("shortcut-mode-shortcut-stylus_primary_button-button", "Temporary")
+        pick("setting-volume-keys", "setting-volume-keys-menu-pen_previous_next")
+        assertNotCut("setting-volume-keys", "Previous and Next Pen")
     }
 
     @Test
@@ -373,9 +421,12 @@ class SettingsPageTest {
         compose.waitForIdle()
         // Apply without Done: the document takes the typed dpi
         click("format-apply")
-        assertEquals(200.0, DocumentConfigEditor(state.document!!).dpi, 0.0)
-        assertEquals(794.0, DocumentConfigEditor(state.document!!).width, 1.0)
-        assertEquals(1123.0, DocumentConfigEditor(state.document!!).height, 1.0)
+        // The page keeps its physical size: 210 x 297 mm (A4) at 200 dpi, as the web does
+        val doc = DocumentConfigEditor(state.document!!)
+        assertEquals(200.0, doc.dpi, 0.0)
+        assertEquals(1653.5, doc.width, 1.5)
+        assertEquals(2338.6, doc.height, 1.5)
+        assertEquals("a4", detectFormatPreset(doc.width, doc.height, doc.dpi))
     }
 
     @Test
@@ -498,16 +549,17 @@ class SettingsPageTest {
             val moved = Triple(1, MotionEvent.TOOL_TYPE_STYLUS, floatArrayOf(cx - 100 + i * 10, cy, 0.7f))
             instrumentation.uiAutomation.injectInputEvent(multiEvent(MotionEvent.ACTION_MOVE, listOf(palm, moved), down), true)
         }
+        compose.waitForIdle()
+        SystemClock.sleep(60)
+        compose.onNodeWithTag("pen-test-tool", useUnmergedTree = true).performScrollTo()
+        val tool = textOf("pen-test-tool")
+        assertTrue("the tool should be the stylus, not the palm: $tool", tool.contains("Stylus"))
+        assertTrue("the pressure should be the pen's: ${textOf("pen-test-pressure")}", textOf("pen-test-pressure").contains("0.70"))
         instrumentation.uiAutomation.injectInputEvent(
             multiEvent(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), listOf(palm, Triple(1, MotionEvent.TOOL_TYPE_STYLUS, floatArrayOf(cx - 20, cy, 0f))), down), true,
         )
         instrumentation.uiAutomation.injectInputEvent(multiEvent(MotionEvent.ACTION_UP, listOf(Triple(0, MotionEvent.TOOL_TYPE_FINGER, floatArrayOf(cx - 200, cy, 0f))), down), true)
         compose.waitForIdle()
-        SystemClock.sleep(200)
-        compose.onNodeWithTag("pen-test-tool", useUnmergedTree = true).performScrollTo()
-        val tool = textOf("pen-test-tool")
-        assertTrue("the tool should be the stylus, not the palm: $tool", tool.contains("Stylus"))
-        assertTrue("the pressure should be the pen's: ${textOf("pen-test-pressure")}", textOf("pen-test-pressure").contains("0.70"))
     }
 
     @Test

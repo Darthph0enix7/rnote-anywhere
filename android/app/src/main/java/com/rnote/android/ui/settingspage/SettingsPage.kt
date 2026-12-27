@@ -586,6 +586,7 @@ private fun GesturesGroup(
     val anchorTwo = rememberRnoteAnchor()
     val anchorThree = rememberRnoteAnchor()
     val options = tapActions().map { RnoteOption(actionId(it), actionLabel(it)) }
+    val dropdownWidth = rememberDropdownWidth(options, RnoteType.input)
     SettingsGroup("Gestures", "settings-gestures") {
         ControlRow("Two-Finger Tap", "Set the action for a short tap with two fingers") {
             RnoteDropdown(
@@ -595,7 +596,7 @@ private fun GesturesGroup(
                 anchor = anchorTwo,
                 windowSize = windowSize,
                 label = "Two-Finger Tap",
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchorTwo),
+                modifier = Modifier.width(dropdownWidth).rnoteAnchor(anchorTwo),
                 testTag = "setting-two-finger-tap",
                 menuTestTag = "setting-two-finger-tap-menu",
             )
@@ -609,7 +610,7 @@ private fun GesturesGroup(
                 anchor = anchorThree,
                 windowSize = windowSize,
                 label = "Three-Finger Tap",
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchorThree),
+                modifier = Modifier.width(dropdownWidth).rnoteAnchor(anchorThree),
                 testTag = "setting-three-finger-tap",
                 menuTestTag = "setting-three-finger-tap-menu",
             )
@@ -626,8 +627,9 @@ private fun VolumeKeysGroup(
     windowSize: IntSize,
 ) {
     val anchor = rememberRnoteAnchor()
+    val dropdownWidth = rememberDropdownWidth(VolumeOptions, RnoteType.input)
     SettingsGroup("Volume Keys", "settings-volume-keys") {
-        ControlRow("Volume Keys", "Volume up undoes, volume down redoes, or step through the pens. Off by default.") {
+        ControlRow("Volume Keys", "Set what the volume keys do in the app") {
             RnoteDropdown(
                 options = VolumeOptions,
                 selected = volumeId(settings.volumeKeys),
@@ -635,7 +637,7 @@ private fun VolumeKeysGroup(
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Volume Keys",
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchor),
+                modifier = Modifier.width(dropdownWidth).rnoteAnchor(anchor),
                 testTag = "setting-volume-keys",
                 menuTestTag = "setting-volume-keys-menu",
             )
@@ -652,6 +654,7 @@ private fun ScreenGroup(
     windowSize: IntSize,
 ) {
     val anchor = rememberRnoteAnchor()
+    val dropdownWidth = rememberDropdownWidth(OrientationOptions, RnoteType.input)
     SettingsGroup("Screen", "settings-screen") {
         SettingsSwitchRow(
             title = "Keep the Screen On",
@@ -669,7 +672,7 @@ private fun ScreenGroup(
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Orientation Lock",
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchor),
+                modifier = Modifier.width(dropdownWidth).rnoteAnchor(anchor),
                 testTag = "setting-orientation",
                 menuTestTag = "setting-orientation-menu",
             )
@@ -686,6 +689,7 @@ private fun AppearanceGroup(
     windowSize: IntSize,
 ) {
     val anchor = rememberRnoteAnchor()
+    val dropdownWidth = rememberDropdownWidth(ThemeOptions, RnoteType.input)
     SettingsGroup("Appearance", "settings-appearance") {
         ControlRow("Color Scheme", "Follow the system, or always light or dark") {
             RnoteDropdown(
@@ -695,7 +699,7 @@ private fun AppearanceGroup(
                 anchor = anchor,
                 windowSize = windowSize,
                 label = "Color Scheme",
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchor),
+                modifier = Modifier.width(dropdownWidth).rnoteAnchor(anchor),
                 testTag = "setting-theme",
                 menuTestTag = "setting-theme-menu",
             )

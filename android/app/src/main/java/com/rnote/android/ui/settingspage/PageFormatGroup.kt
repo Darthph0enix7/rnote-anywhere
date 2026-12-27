@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.rnote.android.ui.theme.RnoteDimens
+import com.rnote.android.ui.theme.RnoteType
 import com.rnote.android.ui.components.RnoteDropdown
 import com.rnote.android.ui.components.RnoteOption
 import com.rnote.android.ui.components.RnoteSegmented
@@ -92,6 +93,7 @@ internal fun PageFormatGroup(
         updatePreset()
     }
     val anchor = rememberRnoteAnchor()
+    val formatWidth = rememberDropdownWidth(FormatPresets.map { RnoteOption(it.id, it.label) }, RnoteType.input)
     SettingsGroup(
         title = "Page Format",
         testTag = "page-format-group",
@@ -110,7 +112,7 @@ internal fun PageFormatGroup(
                 windowSize = windowSize,
                 label = "Format",
                 enabled = hasDoc,
-                modifier = Modifier.width(150.dp).rnoteAnchor(anchor),
+                modifier = Modifier.width(formatWidth).rnoteAnchor(anchor),
                 testTag = "format-select",
                 menuTestTag = "format-select-menu",
             )
@@ -219,6 +221,8 @@ internal fun DocumentGroup(
     var patternUnitH by remember { mutableStateOf(MeasureUnit.PX) }
     val anchorLayout = rememberRnoteAnchor()
     val anchorPattern = rememberRnoteAnchor()
+    val layoutWidth = rememberDropdownWidth(LayoutOptions.map { RnoteOption(it.first, it.second) }, RnoteType.input)
+    val patternWidth = rememberDropdownWidth(PatternOptions.map { RnoteOption(it.first, it.second) }, RnoteType.input)
     val dpi = document.dpi
     SettingsGroup(
         title = "Document",
@@ -238,7 +242,7 @@ internal fun DocumentGroup(
                 windowSize = windowSize,
                 label = "Document Layout",
                 enabled = hasDoc,
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchorLayout),
+                modifier = Modifier.width(layoutWidth).rnoteAnchor(anchorLayout),
                 testTag = "layout-select",
                 menuTestTag = "layout-select-menu",
             )
@@ -282,7 +286,7 @@ internal fun DocumentGroup(
                 windowSize = windowSize,
                 label = "Pattern",
                 enabled = hasDoc,
-                modifier = Modifier.width(170.dp).rnoteAnchor(anchorPattern),
+                modifier = Modifier.width(patternWidth).rnoteAnchor(anchorPattern),
                 testTag = "pattern-select",
                 menuTestTag = "pattern-select-menu",
             )
