@@ -143,6 +143,32 @@ class PointerInputTest {
         assertEquals(listOf("down", "move", "discard"), calls)
     }
 
+    /** A palm beside or instead of fingers makes no gesture. */
+    @Test
+    fun palmContactsDoNotMakeGestures() {
+        fun palmEvent(action: Action, vararg pointers: Pointer, changed: Int = 0) {
+            time += 10
+            input.handle(PointerEvent(action, time, pointers.toList(), changed))
+        }
+        fun palm(id: Int, x: Double) = Pointer(id, Tool.FINGER, doubleArrayOf(x, 0.0, 0.5, time + 10), palm = true)
+        fun finger(id: Int, x: Double) = Pointer(id, Tool.FINGER, doubleArrayOf(x, 0.0, 0.5, time + 10))
+        // Two palm contacts resting: no two-finger long press
+        palmEvent(Action.DOWN, palm(0, 200.0))
+        palmEvent(Action.DOWN, palm(0, 200.0), palm(1, 300.0), changed = 1)
+        wait(700)
+        palmEvent(Action.UP, palm(0, 200.0), palm(1, 300.0), changed = 1)
+        palmEvent(Action.UP, palm(0, 200.0))
+        assertEquals(emptyList<String>(), calls)
+        // A palm beside one finger is still one finger: no two-finger tap
+        palmEvent(Action.DOWN, finger(0, 0.0))
+        palmEvent(Action.DOWN, finger(0, 0.0), palm(1, 300.0), changed = 1)
+        palmEvent(Action.UP, finger(0, 0.0))
+        assertEquals(emptyList<String>(), calls)
+        // Two fingers still tap
+        tap(2)
+        assertEquals(listOf("tap 2"), calls)
+    }
+
     /** Compose reports a cancel without saying that it was the pen. */
     @Test
     fun aCancelThatLooksLikeAFingerKeepsThePenStroke() {

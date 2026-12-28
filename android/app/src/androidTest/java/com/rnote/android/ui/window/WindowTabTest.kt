@@ -137,24 +137,6 @@ class WindowTabTest {
         assertTrue("a drag started on the close button: ${calls.list}", calls.list.none { it.startsWith("moveTab") })
     }
 
-    @Test
-    fun aPressOnTheMenuDoesNotStartADrag() {
-        val calls = WindowCalls()
-        val spy = CanvasSpy()
-        rule.showWindow(windowState(tabs = tabs(1, 2, 3)), calls, spy, motion = false)
-        val menu = rule.onNodeWithTag("tab-menu-1").getUnclippedBoundsInRoot()
-        val d = rule.density.density
-        val x = (menu.left.value + menu.right.value) / 2f * d
-        val y = (menu.top.value + menu.bottom.value) / 2f * d
-        rule.onNodeWithTag("tabbar").performTouchInput {
-            down(0, Offset(x, y))
-            moveTo(0, Offset(x + 20f, y))
-            for (i in 1..30) moveTo(0, Offset(x + 20f + 20f * i, y))
-            up(0)
-        }
-        rule.waitForIdle()
-        assertTrue("a drag started on the menu button: ${calls.list}", calls.list.none { it.startsWith("moveTab") })
-    }
 
     @Test
     fun aCancelledDragDoesNotReorder() {

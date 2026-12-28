@@ -167,6 +167,9 @@ class CanvasView(context: Context) : ViewGroup(context) {
     }
 
     companion object {
+        /** A finger contact wider than this is the palm. In dp: a fingertip is about 60 dp, a palm much more. */
+        const val PALM_MAJOR_DP = 110.0
+
         /** One step of a mouse wheel. */
         private const val WHEEL_DP = 64.0
 
@@ -220,6 +223,8 @@ class CanvasView(context: Context) : ViewGroup(context) {
                 MotionEvent.TOOL_TYPE_FINGER -> Tool.FINGER
                 else -> if (e.isFromSource(InputDevice.SOURCE_STYLUS)) Tool.PEN else Tool.FINGER
             }
+            // A wide contact is a palm, not a finger that taps or long-presses
+            val palm = tool == Tool.FINGER && e.getTouchMajor(i) / density > PALM_MAJOR_DP
             // The pressure of a finger or a mouse says nothing
             val hasPressure = tool == Tool.PEN || tool == Tool.ERASER
             val samples = DoubleArray((history + 1) * 4)
@@ -233,7 +238,7 @@ class CanvasView(context: Context) : ViewGroup(context) {
                 put(h, e.getHistoricalX(i, h), e.getHistoricalY(i, h), e.getHistoricalPressure(i, h), e.getHistoricalEventTime(h))
             }
             put(history, e.getX(i), e.getY(i), e.getPressure(i), e.eventTime)
-            return Pointer(e.getPointerId(i), tool, samples)
+            return Pointer(e.getPointerId(i), tool, samples, palm)
         }
     }
 }

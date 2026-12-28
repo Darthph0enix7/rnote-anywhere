@@ -12,7 +12,7 @@ enum class Tool { PEN, ERASER, FINGER, MOUSE }
 enum class Action { DOWN, MOVE, UP, CANCEL, HOVER, HOVER_EXIT }
 
 /** One contact. [samples] are x, y, pressure and time of its movement, oldest first, in dp and ms. */
-class Pointer(val id: Int, val tool: Tool, val samples: DoubleArray) {
+class Pointer(val id: Int, val tool: Tool, val samples: DoubleArray, /** A palm (a wide finger contact), not a finger that makes gestures. */ val palm: Boolean = false) {
     val x get() = samples[samples.size - 4]
     val y get() = samples[samples.size - 3]
     val pressure get() = samples[samples.size - 2]
@@ -125,7 +125,7 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
     /** Movements are only counted, so that the log reaches back over many strokes. */
     private fun record(e: PointerEvent, p: Pointer) {
         val kind = "${e.action} ${p.tool} ${p.id} of ${e.pointers.size}" +
-            (if (e.primaryButton) " button 1" else "") + (if (e.secondaryButton) " button 2" else "") + (if (e.canceled) " canceled" else "")
+            (if (p.palm) " palm" else "") + (if (e.primaryButton) " button 1" else "") + (if (e.secondaryButton) " button 2" else "") + (if (e.canceled) " canceled" else "")
         val pause = e.time - lastTime
         lastTime = e.time
         if (kind == repeated && (e.action == Action.MOVE || e.action == Action.HOVER)) {
@@ -298,12 +298,15 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
 
     private fun fingerDown(e: PointerEvent, p: Pointer) {
         val penActive = drawing?.let { it.tool != Tool.FINGER } ?: false
-        if (penActive || panning != null || e.time - lastPen < PALM_MS) return
-        if (e.pointers.size == 1 || fingers.isEmpty()) {
+        // A palm resting on the page must never undo a stroke or switch the pen
+        if (p.palm || penActive || panning != null || e.time - lastPen < PALM_MS) return
+        // Others of a palm beside a finger do not count as fingers of a gesture
+        val contacts = e.pointers.count { it.tool == Tool.FINGER && !it.palm }
+        if (contacts == 1 || fingers.isEmpty()) {
             endTouch()
             touchStart = e.time
             // Only the first finger may start it. Others would be the rest of a palm or of an old touch.
-            maybeTap = e.pointers.size == 1
+            maybeTap = contacts == 1
         }
         fingers[p.id] = Finger(p.x, p.y)
         mostFingers = maxOf(mostFingers, fingers.size)
@@ -312,11 +315,13 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
         if (fingers.size == 1 && !touchDrawing) {
             cancelPress = timers.after(LONG_PRESS_MS) {
                 endTouch()
+                note("context menu")
                 target.contextMenu(p.x, p.y)
             }
         } else if (fingers.size == 2) {
             cancelPress = timers.after(LONG_PRESS_MS) {
                 maybeTap = false
+                note("long press")
                 target.longPress()
             }
         }
@@ -367,7 +372,10 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
         cancelPress()
         if (canceled) maybeTap = false
         if (fingers.isEmpty()) {
-            if (maybeTap && mostFingers in 2..3 && e.time - touchStart < TAP_MS) target.tap(mostFingers)
+            if (maybeTap && mostFingers in 2..3 && e.time - touchStart < TAP_MS) {
+                note("tap $mostFingers")
+                target.tap(mostFingers)
+            }
             else if (!canceled) glide(e.time)
             endTouch()
         }

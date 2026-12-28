@@ -97,8 +97,6 @@ fun RnoteWindow(
     val canvasAnchor = remember { RnoteAnchor() }
     val headerAppAnchor = remember { RnoteAnchor() }
     val sidebarAppAnchor = remember { RnoteAnchor() }
-    val tabAnchors = remember { mutableStateMapOf<Long, RnoteAnchor>() }
-    fun tabAnchor(id: Long): RnoteAnchor = tabAnchors.getOrPut(id) { RnoteAnchor() }
 
     var colorBarRect by remember { mutableStateOf<Rect?>(null) }
     var toolbarRect by remember { mutableStateOf<Rect?>(null) }
@@ -299,13 +297,10 @@ fun RnoteWindow(
                             tabs = state.tabs,
                             activeId = state.activeTab,
                             motion = motion,
-                            compact = compact,
                             onSelect = callbacks.onSelectTab,
                             onClose = callbacks.onCloseTab,
-                            onMenu = { id, anchor -> openMenu(WindowMenu.Tab(id), anchor) },
                             onNewTab = callbacks.onNewTab,
                             onMove = callbacks.onMoveTab,
-                            tabAnchors = ::tabAnchor,
                         )
                     }
                     Box(
@@ -465,13 +460,11 @@ fun RnoteWindow(
                     val title = when (open) {
                         WindowMenu.App -> "Main menu"
                         WindowMenu.Canvas -> "Canvas menu"
-                        is WindowMenu.Tab -> "Tab menu"
                         else -> "Note menu"
                     }
                     val entries = when (open) {
                         WindowMenu.App -> appMenuEntries(state, callbacks, tiny)
                         WindowMenu.Canvas -> canvasMenuEntries(state, callbacks)
-                        is WindowMenu.Tab -> tabMenuEntries(state, callbacks, open.id)
                         else -> contextMenuEntries(callbacks)
                     }
                     val menuWidth = when (open) {
@@ -482,7 +475,6 @@ fun RnoteWindow(
                     val tag = when (open) {
                         WindowMenu.App -> "app-menu"
                         WindowMenu.Canvas -> "canvas-menu"
-                        is WindowMenu.Tab -> "tab-menu"
                         else -> "context-menu"
                     }
                     RnoteMenu(

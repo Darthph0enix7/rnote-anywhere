@@ -206,7 +206,7 @@ fun SettingsPage(
                 ButtonShortcutsGroup(settings, onSettings, engine, onEngine, windowSize)
                 TouchGroup(settings, onSettings, engine, onEngine, windowSize)
                 PenGroup(settings, onSettings, windowSize)
-                GesturesGroup(settings, onSettings, windowSize)
+                GesturesGroup(settings, onSettings, engine, onEngine, windowSize)
                 VolumeKeysGroup(settings, onSettings, windowSize)
                 ScreenGroup(settings, onSettings, windowSize)
                 AppearanceGroup(settings, onSettings, windowSize)
@@ -406,15 +406,8 @@ private fun CursorPicker(
 // ---- Button Shortcuts ---------------------------------------------------------------
 
 private val ShortcutRows = listOf(
-    ShortcutRowInfo("stylus_primary_button", "Stylus Primary Button Action", "Set the action for the primary stylus button", "stylus-button-primary"),
-    ShortcutRowInfo("stylus_secondary_button", "Stylus Secondary Button Action", "Set the action for the secondary stylus button", "stylus-button-secondary"),
-    ShortcutRowInfo("mouse_secondary_button", "Mouse Secondary Button Action", "Set the action for the secondary mouse button", "mouse-button-secondary"),
-    ShortcutRowInfo("touch_two_finger_long_press", "Touch Two-Finger Long-Press Action", "Set the action for the touch two-finger long-press gesture", "touch-two-finger-long-press"),
-    ShortcutRowInfo("keyboard_ctrl_space", "Keyboard Ctrl-Space Action", "Set the action for the keyboard Ctrl plus Space shortcut", "keyboard-ctrl-space-shortcut"),
-    ShortcutRowInfo("drawing_pad_button_0", "Drawing Pad Button 1 Action", "Set the action for button 1 on a drawing pad", "drawing-pad-button-1"),
-    ShortcutRowInfo("drawing_pad_button_1", "Drawing Pad Button 2 Action", "Set the action for button 2 on a drawing pad", "drawing-pad-button-2"),
-    ShortcutRowInfo("drawing_pad_button_2", "Drawing Pad Button 3 Action", "Set the action for button 3 on a drawing pad", "drawing-pad-button-3"),
-    ShortcutRowInfo("drawing_pad_button_3", "Drawing Pad Button 4 Action", "Set the action for button 4 on a drawing pad", "drawing-pad-button-4"),
+    ShortcutRowInfo("stylus_primary_button", "Pen Side Button", "Set the action for the side button of the pen", "stylus-button-primary"),
+    ShortcutRowInfo("stylus_secondary_button", "Pen Second Side Button", "Set the action for the second side button of a pen that has two", "stylus-button-secondary"),
 )
 
 /** One row of Button Shortcuts: the engine shortcut key, the texts of the web app and the desktop icon of the button. */
@@ -431,13 +424,7 @@ private fun shortcutOf(engine: EngineConfig, key: String): Pair<String, String> 
 private fun defaultsOf(key: String): Pair<String, String> = when (key) {
     "stylus_primary_button" -> "eraser" to "temporary"
     "stylus_secondary_button" -> "selector" to "temporary"
-    "mouse_secondary_button" -> "shaper" to "temporary"
     "touch_two_finger_long_press" -> "eraser" to "toggle"
-    "keyboard_ctrl_space" -> "tools" to "toggle"
-    "drawing_pad_button_0" -> "brush" to "permanent"
-    "drawing_pad_button_1" -> "shaper" to "permanent"
-    "drawing_pad_button_2" -> "typewriter" to "permanent"
-    "drawing_pad_button_3" -> "eraser" to "permanent"
     else -> "brush" to "temporary"
 }
 private fun defaultShortcut(key: String) = defaultsOf(key)
@@ -455,7 +442,7 @@ private fun ButtonShortcutsGroup(
     onEngine: (EngineConfig) -> Unit,
     windowSize: IntSize,
 ) {
-    SettingsGroup("Button Shortcuts", "settings-shortcuts") {
+    SettingsGroup("Pen Buttons", "settings-shortcuts") {
         ShortcutRows.forEachIndexed { index, row ->
             if (index > 0) RowLine()
             val key = row.key
@@ -597,6 +584,8 @@ private fun PenGroup(
 private fun GesturesGroup(
     settings: AppSettings,
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
+    engine: EngineConfig,
+    onEngine: (EngineConfig) -> Unit,
     windowSize: IntSize,
 ) {
     val anchorTwo = rememberRnoteAnchor()
@@ -631,6 +620,20 @@ private fun GesturesGroup(
                 menuTestTag = "setting-three-finger-tap-menu",
             )
         }
+        RowLine()
+        val key = "touch_two_finger_long_press"
+        val (style, mode) = shortcutOf(engine, key)
+        ShortcutRow(
+            title = "Touch Two-Finger Long Press",
+            subtitle = "Set the action for a long press with two fingers",
+            icon = "touch-two-finger-long-press",
+            style = style,
+            mode = mode,
+            windowSize = windowSize,
+            onStyle = { onEngine(changeShortcut(engine, key, it, mode)) },
+            onMode = { onEngine(changeShortcut(engine, key, style, it)) },
+            testTag = "shortcut-$key",
+        )
     }
 }
 

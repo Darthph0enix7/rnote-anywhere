@@ -117,7 +117,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
 
     internal fun detach() {
         input.reset()
-        view?.frontBuffer?.clear()
+        clearFrontNow()
         if (wasTyping) view?.showKeyboard(false)
         wasTyping = false
         view = null
@@ -136,6 +136,33 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     internal fun prepareFrame(time: Double) {
         if (engine.needsAnimationFrame() && engine.animationFrame(time)) view?.requestFrame()
         renderer.prepare()
+        // The front buffer is cleared after the next frame, which shows the finished stroke itself
+        if (frontClearPending) {
+            frontClearPending = false
+            frontClear?.let { Choreographer.getInstance().removeFrameCallback(it) }
+            val callback = Choreographer.FrameCallback {
+                frontClear = null
+                if (!closed) view?.frontBuffer?.clear()
+            }
+            frontClear = callback
+            Choreographer.getInstance().postFrameCallback(callback)
+        }
+    }
+
+    /** The front buffer is cleared once the window shows the stroke. */
+    private var frontClearPending = false
+    private var frontClear: Choreographer.FrameCallback? = null
+
+    private fun cancelFrontClear() {
+        frontClearPending = false
+        frontClear?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        frontClear = null
+    }
+
+    /** Clear the front buffer at once, for a stroke that does not stay. */
+    private fun clearFrontNow() {
+        cancelFrontClear()
+        view?.frontBuffer?.clear()
     }
 
     var deskColor: Int by renderer::deskColor
@@ -179,8 +206,23 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     private fun apply(bits: Int) {
         renderer.update()
         syncText()
+        logTool()
         if (bits and Flags.MODIFIED != 0) documentChanged() else notifyState()
     }
+
+    private var loggedTool = ""
+
+    /** The pen that is in use, in the log of the pen test: shows a tool that was switched without a tap. */
+    private fun logTool() {
+        val tool = engine.penStyle()
+        if (tool != loggedTool) {
+            loggedTool = tool
+            PenLog.add("tool $tool")
+        }
+    }
+
+    /** Free what is not on screen. */
+    fun trimMemory() = renderer.trimMemory()
 
     // Document
 
@@ -537,8 +579,11 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         val tool = engine.penStyle()
         inking = penIsDown && tool == "brush"
         if (penIsDown && tool == "typewriter") contact = contact or countClick(sample)
+        logTool()
         if (!inking) apply(contact)
         else {
+            // A new stroke must not lose what is already in the front buffer
+            cancelFrontClear()
             val new = LiveStroke(renderer.placement(), engine.liveOpacity(), engine.liveIsBelowInk())
             usesFrontBuffer = view?.frontBuffer?.accepts(new) == true
             PenLog.add(if (usesFrontBuffer) "  live ink straight to the screen" else "  live ink in the window")
@@ -595,10 +640,11 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
             // From now on the window shows it, until it is part of the tiles
             renderer.live = stroke
             renderer.finishLive()
-            if (usesFrontBuffer) view?.frontBuffer?.clear()
+            if (usesFrontBuffer) frontClearPending = true
         }
         stroke = null
         renderer.update(added = true)
+        logTool()
         syncText()
         if (contact and Flags.MODIFIED != 0) documentChanged() else notifyState()
     }
@@ -607,10 +653,11 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         val bits = contact or engine.penDiscard()
         penIsDown = false
         view?.showDrawing(false)
-        if (usesFrontBuffer) view?.frontBuffer?.clear()
+        clearFrontNow()
         renderer.live = null
         stroke = null
         renderer.update()
+        logTool()
         if (!inking && bits and Flags.MODIFIED != 0) documentChanged() else notifyState()
     }
 

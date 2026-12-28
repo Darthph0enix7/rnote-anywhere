@@ -82,6 +82,60 @@ class CanvasTest {
         event.recycle()
     }
 
+    /** A finger contact as wide as a hand, given in dp of the screen. */
+    private fun sendPalm(action: Int, down: Long, vararg points: Pair<Float, Float>) {
+        val properties = Array(points.size) { i -> PointerProperties().apply { id = i; toolType = finger } }
+        val coords = Array(points.size) { i ->
+            PointerCoords().apply {
+                x = points[i].first; y = points[i].second; pressure = 0.5f
+                touchMajor = 500f; touchMinor = 400f; size = 0.5f
+            }
+        }
+        val event = MotionEvent.obtain(
+            down, SystemClock.uptimeMillis(), action, points.size, properties, coords, 0, 0, 1f, 1f, 0, 0, 0x1002, 0,
+        )
+        assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+        event.recycle()
+    }
+
+    @Test
+    fun palmContactsDoNotUndoOrSwitchThePen() {
+        wave(700f, 700f)
+        waitIdle()
+        onEditor { assertEquals(1, strokes()) }
+        // Well after the pen: the tool is the brush
+        SystemClock.sleep(600)
+        // Two palm contacts resting: not a two-finger long press that would switch to the eraser
+        var down = SystemClock.uptimeMillis()
+        sendPalm(MotionEvent.ACTION_DOWN, down, 900f to 900f)
+        sendPalm(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), down, 900f to 900f, 1150f to 900f)
+        SystemClock.sleep(700)
+        sendPalm(MotionEvent.ACTION_POINTER_UP or (1 shl 8), down, 900f to 900f, 1150f to 900f)
+        sendPalm(MotionEvent.ACTION_UP, down, 900f to 900f)
+        SystemClock.sleep(200)
+        onEditor { assertEquals("a palm switched the pen", "brush", tool) }
+        onEditor { assertEquals("a palm undid the stroke", 1, strokes()) }
+        // A quick two-palm tap: not an undo
+        SystemClock.sleep(300)
+        down = SystemClock.uptimeMillis()
+        sendPalm(MotionEvent.ACTION_DOWN, down, 900f to 900f)
+        sendPalm(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), down, 900f to 900f, 1150f to 900f)
+        sendPalm(MotionEvent.ACTION_POINTER_UP or (1 shl 8), down, 900f to 900f, 1150f to 900f)
+        sendPalm(MotionEvent.ACTION_UP, down, 900f to 900f)
+        SystemClock.sleep(300)
+        onEditor { assertEquals("a palm tap undid the stroke", 1, strokes()) }
+        // Two narrow fingers still undo, as the gesture is set
+        SystemClock.sleep(900)
+        down = SystemClock.uptimeMillis()
+        val two = arrayOf(900f to 900f, 1050f to 900f)
+        send(MotionEvent.ACTION_DOWN, finger, down, two[0])
+        send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), finger, down, *two)
+        send(MotionEvent.ACTION_POINTER_UP or (1 shl 8), finger, down, *two)
+        send(MotionEvent.ACTION_UP, finger, down, two[0])
+        SystemClock.sleep(300)
+        onEditor { assertEquals("two fingers no longer undo", 0, strokes()) }
+    }
+
     private fun wave(x: Float, y: Float, steps: Int = 60, buttons: Int = 0, lift: Boolean = true) {
         val down = SystemClock.uptimeMillis()
         fun at(i: Int) = x + i * 12f to y + sin(i / 6f) * 120f

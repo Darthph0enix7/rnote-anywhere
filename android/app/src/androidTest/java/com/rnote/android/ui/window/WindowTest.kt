@@ -229,14 +229,14 @@ class WindowTest {
     }
 
     @Test
-    fun tabs_showTheRowWithCloseAndMenu() {
+    fun tabs_showTheRowWithClose() {
         show(state(tabs = listOf(WindowTab(1, "One"), WindowTab(2, "Two", dirty = true), WindowTab(3, "Three"))))
         rule.onNodeWithTag("tabbar").assertIsDisplayed()
         rule.onNodeWithTag("tab-1").assertIsDisplayed()
         rule.onNodeWithTag("tab-2").assertIsDisplayed()
         rule.onNodeWithTag("tab-3").assertIsDisplayed()
         rule.onNodeWithTag("tab-close-2").assertIsDisplayed()
-        rule.onNodeWithTag("tab-menu-2").assertIsDisplayed()
+        rule.onNodeWithTag("tab-menu-2").assertDoesNotExist()
         rule.onNodeWithTag("tab-add").assertExists()
         rule.onNodeWithTag("tab-2").performClick()
         rule.onNodeWithTag("tab-close-2").performClick()
@@ -244,20 +244,6 @@ class WindowTest {
         shot("window-tabs")
     }
 
-    @Test
-    fun tabMenu_movesAndClosesTheTab() {
-        show(state(tabs = listOf(WindowTab(1, "One"), WindowTab(2, "Two"))))
-        rule.onNodeWithTag("tab-menu-2").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("tab-menu").assertIsDisplayed()
-        shot("window-tab-menu")
-        rule.onNodeWithTag("tab-move-left").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("tab-menu-2").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("tab-close").assertIsDisplayed().performClick()
-        assertTrue(calls.contains("moveTab:2:0"))
-        assertTrue(calls.contains("closeTab:2"))
-    }
 
     @Test
     fun appMenu_showsTheEntries() {

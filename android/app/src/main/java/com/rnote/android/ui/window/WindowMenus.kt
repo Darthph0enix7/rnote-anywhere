@@ -100,16 +100,6 @@ internal fun canvasMenuEntries(state: RnoteWindowState, callbacks: RnoteWindowCa
     MenuEntry.Item("cm-clear", "Clear Document", run = callbacks.onClearDocument),
 )
 
-/** The entries of a tab's menu (Move Left, Move Right, Close). */
-internal fun tabMenuEntries(state: RnoteWindowState, callbacks: RnoteWindowCallbacks, id: Long): List<MenuEntry> {
-    val index = state.tabs.indexOfFirst { it.id == id }
-    return listOf(
-        MenuEntry.Item("tab-move-left", "Move Left", icon = "left", disabled = index <= 0, run = { callbacks.onMoveTab(id, index - 1) }),
-        MenuEntry.Item("tab-move-right", "Move Right", icon = "right", disabled = index >= state.tabs.size - 1, run = { callbacks.onMoveTab(id, index + 1) }),
-        MenuEntry.Item("tab-close", "Close", icon = "close", run = { callbacks.onCloseTab(id) }),
-    )
-}
-
 /** The entries of the context menu of the page. */
 internal fun contextMenuEntries(callbacks: RnoteWindowCallbacks): List<MenuEntry> = listOf(
     MenuEntry.Item("menu-copy", "Copy", icon = "duplicate", run = callbacks.onCopy),

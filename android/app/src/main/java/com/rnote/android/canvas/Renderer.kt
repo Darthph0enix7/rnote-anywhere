@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.rnote.android.engine.Engine
 import java.util.concurrent.Executors
@@ -40,6 +41,9 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
         /** The only thing that is missing is this stroke, on top of its layer. */
         var append: Long? = null
         var lastUsed = 0
+        /** How often drawing this tile failed, and when it is tried again. */
+        var failures = 0
+        var retryAt = 0L
         val isCurrent get() = shown == wanted
 
         fun change(added: Long? = null) {
@@ -191,6 +195,8 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
         if (tileScale / scale !in 0.5..2.0) tileScale = scale
         visible = Raster(scale, placement.left, placement.top, width, height).area.intersection(bounds)
         var pending = false
+        var waitUntil = Long.MAX_VALUE
+        val now = SystemClock.uptimeMillis()
         val shown = ArrayList<Tile>()
         if (!visible.isEmpty) {
             val range = Range(visible, tileScale)
@@ -198,7 +204,8 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
                 val tile = tile(col, row)
                 if (!tile.isCurrent) {
                     pending = true
-                    submit(tile)
+                    // A tile that failed is tried again later. Until then the strokes stay as live ink.
+                    if (tile.retryAt > now) waitUntil = minOf(waitUntil, tile.retryAt) else submit(tile)
                 }
                 if (tile.layers != null) shown += tile
             }
@@ -207,7 +214,19 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
         current = shown
         isIdle = !pending && tileScale == scale
         if (!pending) finished.clear()
+        if (waitUntil != Long.MAX_VALUE) scheduleRetry(waitUntil - now)
         evict()
+    }
+
+    private var retryScheduled = false
+
+    private fun scheduleRetry(delayMs: Long) {
+        if (retryScheduled) return
+        retryScheduled = true
+        main.postDelayed({
+            retryScheduled = false
+            if (!closed) requestFrame()
+        }, delayMs.coerceAtLeast(16))
     }
 
     /** The tiles around the view, so that they are there when the page moves. */
@@ -231,7 +250,7 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     }
 
     /** What another thread has to do for the tile. Everything it needs is collected here. */
-    private fun work(tile: Tile): () -> Layers {
+    private fun work(tile: Tile): () -> Layers? {
         val base = tile.layers
         val added = tile.append
         if (added == null || base == null) {
@@ -260,16 +279,31 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     private fun accept(tile: Tile, version: Int, result: Layers?) {
         inFlight--
         tile.inFlight = false
-        if (closed || tiles[tile.key] !== tile) return
+        if (closed || tiles[tile.key] !== tile) {
+            // The tile was dropped while it was being drawn
+            result?.let { it.page.recycle(); it.ink?.recycle() }
+            tile.layers?.let { it.page.recycle(); it.ink?.recycle() }
+            tile.layers = null
+            return
+        }
+        if (result == null) {
+            // What is drawn or was allocated just now failed. The tile keeps its old picture, and the
+            // strokes that are missing stay on screen as live ink until a later attempt succeeds.
+            tile.failures++
+            tile.append = null
+            tile.retryAt = SystemClock.uptimeMillis() + minOf(MAX_RETRY_MS, BASE_RETRY_MS shl tile.failures.coerceAtMost(5))
+            Log.e(TAG, "Tile ${tile.key} could not be drawn (attempt ${tile.failures}); trying again.")
+            requestFrame()
+            return
+        }
+        tile.failures = 0
+        tile.retryAt = 0
         val old = tile.layers
-        // If it failed, the old picture stays and it is not tried again until the tile changes
         tile.shown = version
         if (tile.isCurrent) tile.append = null
-        if (result != null) {
-            tile.layers = result
-            if (old != null && old.page !== result.page) old.page.recycle()
-            if (old?.ink !== result.ink) old?.ink?.recycle()
-        }
+        tile.layers = result
+        if (old != null && old.page !== result.page) old.page.recycle()
+        if (old?.ink !== result.ink) old?.ink?.recycle()
         requestFrame()
     }
 
@@ -373,7 +407,7 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     }
 
     private fun drawLayer(canvas: Canvas, tile: Tile, bitmap: Bitmap?) {
-        if (bitmap == null) return
+        if (bitmap == null || bitmap.isRecycled) return
         val exact = tile.key.scale == placement.scale
         canvas.drawBitmap(bitmap, null, target(tile), if (exact) null else filter)
     }
@@ -440,7 +474,11 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     private companion object {
         const val TILE = 512
         const val TAG = "Renderer"
-        const val MAX_TILES = 128
+        /** About 64 MB of bitmaps at most: a page and an ink layer per tile. */
+        const val MAX_TILES = 48
+        /** A failed tile is tried again after this, longer each time. */
+        const val BASE_RETRY_MS = 100L
+        const val MAX_RETRY_MS = 2000L
         val THREADS = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
         val MAX_IN_FLIGHT = THREADS * 2
         val pool = Executors.newFixedThreadPool(THREADS) { work ->
@@ -477,9 +515,10 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
             return Layers(page, ink)
         }
 
-        fun append(raster: Raster, base: Layers, bounds: Box, shape: Shape, below: Boolean): Layers {
+        fun append(raster: Raster, base: Layers, bounds: Box, shape: Shape, below: Boolean): Layers? {
             val old = if (below) base.page else base.ink
-            val new = old?.copy(Bitmap.Config.ARGB_8888, true) ?: empty(raster)
+            // A copy can fail when memory is short. Then the tile is drawn again from scratch later.
+            val new = if (old == null) empty(raster) else old.copy(Bitmap.Config.ARGB_8888, true) ?: return null
             paint(new, raster, bounds) { canvas, inside -> shape.draw(canvas, raster, inside) }
             return if (below) Layers(new, base.ink) else Layers(base.page, new)
         }

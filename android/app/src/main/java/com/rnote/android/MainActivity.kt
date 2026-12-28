@@ -1,5 +1,6 @@
 package com.rnote.android
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -100,8 +101,14 @@ class MainActivity : ComponentActivity() {
     /** The start and end of every contact as the system sends it, before anything here handles it. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_MOVE) {
-            val tools = (0 until event.pointerCount).joinToString { "${event.getPointerId(it)}:${event.getToolType(it)}" }
-            PenLog.add("${event.eventTime} system ${MotionEvent.actionToString(event.action)} device ${event.deviceId} tools $tools flags ${event.flags}")
+            val density = resources.displayMetrics.density
+            val tools = (0 until event.pointerCount).joinToString { i ->
+                "${event.getPointerId(i)}:${event.getToolType(i)}:${(event.getTouchMajor(i) / density).toInt()}dp"
+            }
+            PenLog.add(
+                "${event.eventTime} system ${MotionEvent.actionToString(event.action)} device ${event.deviceId} tools $tools " +
+                    "buttons ${event.buttonState} flags ${event.flags}",
+            )
         }
         return super.dispatchTouchEvent(event)
     }
@@ -132,6 +139,11 @@ class MainActivity : ComponentActivity() {
         if (down) return editor.keyDown(event)
         editor.keyUp(event)
         return false
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::canvas.isInitialized) canvas.editor?.trimMemory()
     }
 
     override fun onStop() {

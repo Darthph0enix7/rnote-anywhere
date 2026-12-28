@@ -123,8 +123,7 @@ class SettingsPageTest {
         val rows = listOf(
             "setting-autosave", "setting-autosave-interval", "setting-epaper", "setting-inertial", "setting-regular-cursor",
             "setting-show-drawing-cursor", "setting-drawing-cursor", "shortcut-stylus_primary_button",
-            "shortcut-stylus_secondary_button", "shortcut-mouse_secondary_button", "shortcut-touch_two_finger_long_press",
-            "shortcut-keyboard_ctrl_space", "shortcut-drawing_pad_button_0", "shortcut-drawing_pad_button_3",
+            "shortcut-stylus_secondary_button", "shortcut-touch_two_finger_long_press",
             "setting-second-button-moves-page", "setting-touch-drawing", "setting-block-pinch", "setting-snap",
             "setting-pen-sounds", "setting-left-handed", "setting-eraser-end", "setting-low-latency",
             "setting-two-finger-tap", "setting-three-finger-tap", "setting-volume-keys", "setting-keep-screen-on",

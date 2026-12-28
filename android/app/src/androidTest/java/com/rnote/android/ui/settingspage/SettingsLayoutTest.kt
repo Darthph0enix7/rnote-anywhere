@@ -166,7 +166,7 @@ class SettingsLayoutTest {
     fun shortcutControlsStandBesideTheTextAt1280() {
         show(1280)
         val mode = clickableBounds("shortcut-mode-shortcut-stylus_primary_button-button")
-        val title = boundsOfText("Stylus Primary Button Action")
+        val title = boundsOfText("Pen Side Button")
         assertTrue("the mode is ${mode.width / 2f} dp wide", mode.width / 2f <= 160f)
         assertTrue("the mode is below the text", mode.top < title.bottom)
     }
@@ -175,7 +175,7 @@ class SettingsLayoutTest {
     @Test
     fun shortcutControlsFitAt320() {
         show(320)
-        for (key in listOf("stylus_primary_button", "stylus_secondary_button", "mouse_secondary_button", "keyboard_ctrl_space")) {
+        for (key in listOf("stylus_primary_button", "stylus_secondary_button", "touch_two_finger_long_press")) {
             for (part in listOf("style", "mode")) {
                 val tag = "shortcut-$part-shortcut-$key-button"
                 val bounds = clickableBounds(tag)

@@ -601,6 +601,7 @@ class AppModel(
 
     fun run(action: AppAction) {
         val editor = editor ?: return
+        com.rnote.android.canvas.PenLog.add("action $action")
         val pen = action.penStyle
         when {
             pen != null -> setTool(pen)

@@ -46,9 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.rnote.android.ui.components.RnoteAnchor
 import com.rnote.android.ui.icons.RnoteIcon
-import com.rnote.android.ui.components.rnoteAnchor
 import com.rnote.android.ui.components.RnoteIconButton
 import com.rnote.android.ui.motion.RnoteMotion
 import com.rnote.android.ui.motion.RnoteMotionSettings
@@ -68,8 +66,6 @@ private val TabGap = 2.dp
 private val TabHeight = 34.dp
 /** `.tab-add { min-width: 32px }` */
 private val AddButtonWidth = 36.dp
-/** The close and menu buttons of a tab: 48 dp to touch each. A compact tab has only the close button. */
-private fun buttonsWidth(compact: Boolean) = if (compact) RnoteDimens.tap else RnoteDimens.tap * 2
 /** Room a title keeps at least, with the padding around it; more tabs make the bar scroll. */
 private val MinTitleWidth = 76.dp
 private val TabButtonSlack = 4.dp
@@ -104,23 +100,20 @@ private class ShownTab(var tab: WindowTab, val appear: Animatable<Float, android
 }
 
 /**
- * The row of open tabs under the header, as on desktop Rnote, with a per-tab
- * menu (Move Left, Move Right, Close) and drag reorder. Hidden when only one
- * tab is open. A mouse or pen pointer drags a tab right away; on touch a long
- * press starts the drag, so a quick swipe still scrolls the tab bar.
+ * The row of open tabs under the header, with a close button and drag reorder.
+ * Hidden when only one tab is open. A mouse or pen pointer drags a tab right
+ * away; on touch a long press starts the drag, so a quick swipe still scrolls
+ * the tab bar.
  */
 @Composable
 internal fun WindowTabBar(
     tabs: List<WindowTab>,
     activeId: Long,
     motion: RnoteMotionSettings,
-    compact: Boolean,
     onSelect: (Long) -> Unit,
     onClose: (Long) -> Unit,
-    onMenu: (Long, RnoteAnchor) -> Unit,
     onNewTab: () -> Unit,
     onMove: (Long, Int) -> Unit,
-    tabAnchors: (Long) -> RnoteAnchor,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRnoteColors.current
@@ -181,7 +174,7 @@ internal fun WindowTabBar(
         // The tabs share the room left by the "+" button, so it stays in view with few tabs.
         val live = maxOf(tabs.size, 1)
         val room = maxWidth - AddButtonWidth - 12.dp - TabGap * (live + 1).toFloat()
-        val target = maxOf(MinTitleWidth + buttonsWidth(compact), room / live)
+        val target = maxOf(MinTitleWidth + RnoteDimens.tap, room / live)
         val tabWidth by animateDpAsState(target, motion.tween(RnoteMotion.TAB_MS, RnoteMotion.TabEase), label = "tabWidth")
         Row(
             modifier = Modifier
@@ -235,9 +228,9 @@ internal fun WindowTabBar(
                         .onGloballyPositioned {
                             drag.nodes[tab.id] = it
                         }
-                        .pointerInput(tab.id, compact) {
+                        .pointerInput(tab.id) {
                             dragTab(
-                                buttons = buttonsWidth(compact),
+                                buttons = RnoteDimens.tap,
                                 id = tab.id,
                                 drag = drag,
                                 suppress = { suppressClick = true },
@@ -294,19 +287,6 @@ internal fun WindowTabBar(
                         tint = colors.textDim,
                         testTag = "tab-close-${tab.id}",
                     )
-                    if (!compact) {
-                        RnoteIconButton(
-                            icon = "dots",
-                            contentDescription = "Tab menu for ${tab.title}",
-                            onClick = { onMenu(tab.id, tabAnchors(tab.id)) },
-                            iconSize = 14.dp,
-                            visualSize = 28.dp,
-                            round = true,
-                            tint = colors.textDim,
-                            testTag = "tab-menu-${tab.id}",
-                            modifier = Modifier.rnoteAnchor(tabAnchors(tab.id)),
-                        )
-                    }
                 }
                 LaunchedEffect(s.leaving) {
                     if (s.leaving) {
@@ -401,7 +381,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.dragTab(
         // Initial pass: the tab's click and the bar's scroll have not consumed the down yet.
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (down.position.x > buttonZone) {
-            // Close and menu keep their own clicks (TabBar.svelte): the pointer ends the gesture, no drag.
+            // The close button keeps its own click (TabBar.svelte): the pointer ends the gesture, no drag.
             while (true) {
                 val ev = awaitPointerEvent(PointerEventPass.Initial)
                 val change = ev.changes.firstOrNull { it.id == down.id } ?: break

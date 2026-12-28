@@ -66,7 +66,6 @@ enum class WindowTheme { System, Light, Dark }
 sealed interface WindowMenu {
     data object App : WindowMenu
     data object Canvas : WindowMenu
-    data class Tab(val id: Long) : WindowMenu
     /** The context menu of the page, at a point in the drawing area (window pixels). */
     data class Context(val x: Float, val y: Float) : WindowMenu
 }
