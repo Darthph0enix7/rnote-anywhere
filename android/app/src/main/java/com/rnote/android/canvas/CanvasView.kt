@@ -2,14 +2,13 @@ package com.rnote.android.canvas
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Rect
 import android.os.Build
 import android.text.InputType
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
-import android.view.ViewGroup
+import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -17,10 +16,9 @@ import android.view.inputmethod.InputMethodManager
 import com.rnote.android.engine.now
 
 /** The drawing area. Shows one [Editor] at a time and passes all input on to it. */
-class CanvasView(context: Context) : ViewGroup(context) {
+class CanvasView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density.toDouble()
     private val inputMethods = context.getSystemService(InputMethodManager::class.java)
-    val frontBuffer = FrontBuffer(context)
 
     var editor: Editor? = null
         set(value) {
@@ -36,7 +34,6 @@ class CanvasView(context: Context) : ViewGroup(context) {
         isFocusable = true
         isFocusableInTouchMode = true
         defaultFocusHighlightEnabled = false
-        addView(frontBuffer.view)
     }
 
     // Cursor
@@ -59,19 +56,6 @@ class CanvasView(context: Context) : ViewGroup(context) {
     }
 
     // Size and drawing
-
-    override fun onMeasure(width: Int, height: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(width), MeasureSpec.getSize(height))
-        // As large as the window, because a new size is slow and the view changes while the sidebar moves
-        fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
-        val root = rootView
-        frontBuffer.view.measure(exactly(maxOf(measuredWidth, root.width)), exactly(maxOf(measuredHeight, root.height)))
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        frontBuffer.view.layout(0, 0, frontBuffer.view.measuredWidth, frontBuffer.view.measuredHeight)
-        frontBuffer.clip = Rect(0, 0, width, height)
-    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return

@@ -117,7 +117,6 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
 
     internal fun detach() {
         input.reset()
-        clearFrontNow()
         if (wasTyping) view?.showKeyboard(false)
         wasTyping = false
         view = null
@@ -136,33 +135,6 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
     internal fun prepareFrame(time: Double) {
         if (engine.needsAnimationFrame() && engine.animationFrame(time)) view?.requestFrame()
         renderer.prepare()
-        // The front buffer is cleared after the next frame, which shows the finished stroke itself
-        if (frontClearPending) {
-            frontClearPending = false
-            frontClear?.let { Choreographer.getInstance().removeFrameCallback(it) }
-            val callback = Choreographer.FrameCallback {
-                frontClear = null
-                if (!closed) view?.frontBuffer?.clear()
-            }
-            frontClear = callback
-            Choreographer.getInstance().postFrameCallback(callback)
-        }
-    }
-
-    /** The front buffer is cleared once the window shows the stroke. */
-    private var frontClearPending = false
-    private var frontClear: Choreographer.FrameCallback? = null
-
-    private fun cancelFrontClear() {
-        frontClearPending = false
-        frontClear?.let { Choreographer.getInstance().removeFrameCallback(it) }
-        frontClear = null
-    }
-
-    /** Clear the front buffer at once, for a stroke that does not stay. */
-    private fun clearFrontNow() {
-        cancelFrontClear()
-        view?.frontBuffer?.clear()
     }
 
     var deskColor: Int by renderer::deskColor
@@ -565,7 +537,6 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
 
     /** Whether the current contact draws a brush stroke. */
     private var inking = false
-    private var usesFrontBuffer = false
     private var stroke: LiveStroke? = null
 
     /** What the current contact changed so far. */
@@ -582,11 +553,9 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         logTool()
         if (!inking) apply(contact)
         else {
-            // A new stroke must not lose what is already in the front buffer
-            cancelFrontClear()
+            // Drawn in the window, a frame at a time, like every other pen. The display's low-latency
+            // front buffer is not used: on Huawei tablets it stops showing a stroke after a moment.
             val new = LiveStroke(renderer.placement(), engine.liveOpacity(), engine.liveIsBelowInk())
-            usesFrontBuffer = view?.frontBuffer?.accepts(new) == true
-            PenLog.add(if (usesFrontBuffer) "  live ink straight to the screen" else "  live ink in the window")
             stroke = new
             drawLive()
             notifyState()
@@ -600,10 +569,6 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         val stroke = stroke ?: return
         val added = DrawList.decode(engine.takeNewInk())
         val tail = DrawList.decode(engine.liveTail())
-        if (usesFrontBuffer) {
-            view?.frontBuffer?.show(stroke, added, tail)
-            return
-        }
         if (!added.isEmpty) stroke.settled += added
         stroke.tail = tail
         renderer.live = stroke
@@ -640,7 +605,6 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
             // From now on the window shows it, until it is part of the tiles
             renderer.live = stroke
             renderer.finishLive()
-            if (usesFrontBuffer) frontClearPending = true
         }
         stroke = null
         renderer.update(added = true)
@@ -653,7 +617,6 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         val bits = contact or engine.penDiscard()
         penIsDown = false
         view?.showDrawing(false)
-        clearFrontNow()
         renderer.live = null
         stroke = null
         renderer.update()

@@ -161,6 +161,7 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     fun updateStyle() {
         style = PageStyle.parse(engine.documentConfig())
         for (tile in tiles.values) tile.change()
+        heldOverlay = null
         update()
     }
 
@@ -175,6 +176,7 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     fun dropLive() {
         live = null
         finished.clear()
+        heldOverlay = null
         changed()
     }
 
@@ -328,13 +330,23 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
     /** Free what is not visible. */
     fun trimMemory() = remove(tiles.values.filter { it.lastUsed != clock })
 
+    /** The last preview of the tool, shown until the tiles contain what it just added. */
+    private var heldOverlay: DrawList? = null
+
     fun draw(canvas: Canvas) {
         canvas.drawColor(deskColor)
         if (!visible.isEmpty) drawDocument(canvas)
         for (stroke in finished) if (!stroke.belowInk) drawStroke(canvas, stroke)
         live?.let { if (!it.belowInk) drawStroke(canvas, it) }
         val overlay = engine.penOverlay()
-        if (overlay.isNotEmpty()) inDocument(canvas) { DrawList.decode(overlay).draw(it) }
+        if (overlay.isNotEmpty()) {
+            val drawn = DrawList.decode(overlay)
+            heldOverlay = drawn
+            inDocument(canvas) { drawn.draw(it) }
+        } else if (!isIdle) {
+            // A shape that was just finished would vanish until its tiles are drawn
+            heldOverlay?.let { drawn -> inDocument(canvas) { drawn.draw(it) } }
+        } else heldOverlay = null
         if (debug) drawDebug(canvas)
     }
 
@@ -374,6 +386,12 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
         val between = (finished + listOfNotNull(live)).filter { it.belowInk }
         if (between.isEmpty()) for (tile in others) drawLayer(canvas, tile, tile.layers?.ink)
         for (tile in current) drawLayer(canvas, tile, tile.layers?.page)
+        // Borders and the origin keep their size on screen at every zoom, so they are drawn every frame
+        inDocument(canvas) {
+            it.clipRect(bounds.x0.toFloat(), bounds.y0.toFloat(), bounds.x1.toFloat(), bounds.y1.toFloat())
+            style.drawBorders(it, visible, placement.scale / density)
+            style.drawOrigin(it, placement.scale / density)
+        }
         if (between.isNotEmpty()) {
             for (stroke in between) drawStroke(canvas, stroke)
             // The page of a tile covers other zoom levels, so their ink must not show there either
@@ -429,8 +447,6 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
             paint.setShadowLayer(blur.toFloat(), 0f, 0f, 0x40000000)
         }
         canvas.drawRect(rect, paint)
-        // The part outside of the document. The tiles contain the rest, below the strokes.
-        inDocument(canvas) { style.drawOrigin(it, s / density) }
     }
 
     /**
@@ -503,8 +519,7 @@ class Renderer(private val engine: Engine, private val requestFrame: () -> Unit)
         fun render(raster: Raster, content: Content): Layers {
             val page = empty(raster)
             paint(page, raster, content.bounds) { canvas, inside ->
-                content.style.draw(canvas, inside, content.zoom)
-                content.style.drawOrigin(canvas, content.zoom)
+                content.style.drawBackground(canvas, inside, content.zoom)
                 for (shape in content.below) shape.draw(canvas, raster, inside)
             }
             if (content.ink.isEmpty()) return Layers(page, null)

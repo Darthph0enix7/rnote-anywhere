@@ -125,7 +125,7 @@ class SettingsPageTest {
             "setting-show-drawing-cursor", "setting-drawing-cursor", "shortcut-stylus_primary_button",
             "shortcut-stylus_secondary_button", "shortcut-touch_two_finger_long_press",
             "setting-second-button-moves-page", "setting-touch-drawing", "setting-block-pinch", "setting-snap",
-            "setting-pen-sounds", "setting-left-handed", "setting-eraser-end", "setting-low-latency",
+            "setting-pen-sounds", "setting-left-handed", "setting-eraser-end",
             "setting-two-finger-tap", "setting-three-finger-tap", "setting-volume-keys", "setting-keep-screen-on",
             "setting-orientation", "setting-theme", "pen-test", "pen-test-copy", "format-save-preset", "doc-save-preset",
         )

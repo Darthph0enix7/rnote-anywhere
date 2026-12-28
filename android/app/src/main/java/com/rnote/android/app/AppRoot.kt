@@ -138,13 +138,6 @@ private fun MainWindow(model: AppModel, canvas: CanvasView, settings: AppSetting
 
     val overlay = rememberWorkspaceOverlayState()
     var pageBounds by remember { mutableStateOf(Rect.Zero) }
-    var bars by remember { mutableStateOf(WindowBarBounds()) }
-    LaunchedEffect(bars, pageBounds) {
-        canvas.frontBuffer.covered = listOfNotNull(bars.colorBar, bars.toolbar, bars.settingsBar).map {
-            val r = it.translate(-pageBounds.left, -pageBounds.top)
-            android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.roundToInt(), r.bottom.roundToInt())
-        }
-    }
 
     LaunchedEffect(canvas, settings.regularCursor, settings.drawingCursor, settings.showDrawingCursor) {
         canvas.setCursors(
@@ -294,7 +287,7 @@ private fun MainWindow(model: AppModel, canvas: CanvasView, settings: AppSetting
         onSelectAll = editor::selectAll,
         onContextMenuClosed = { model.contextMenu = null },
         onDismissToast = model::dismissToast,
-        onBarsBounds = { bars = it },
+        onBarsBounds = { },
     )
 
     RnoteWindow(
@@ -314,7 +307,7 @@ private fun MainWindow(model: AppModel, canvas: CanvasView, settings: AppSetting
                 onDocument = model::setDocumentConfig,
                 windowSize = windowSize,
                 onCopy = {
-                    val report = "$it\nLow-latency ink: ${settings.lowLatencyInk}\nDouble tap in the system: " +
+                    val report = "$it\nDouble tap in the system: " +
                         "${PenDoubleTap.systemSetting(context)}\n\nLatest events:\n${PenLog.text}"
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Rnote", report))
                 },

@@ -567,14 +567,6 @@ private fun PenGroup(
             onCheckedChange = { onSettings { s -> s.copy(eraserEnd = it) } },
             testTag = "setting-eraser-end",
         )
-        RowLine()
-        SettingsSwitchRow(
-            title = "Low-Latency Ink",
-            subtitle = "Draw ink straight to the screen. Turn this off if ink flickers.",
-            checked = settings.lowLatencyInk,
-            onCheckedChange = { onSettings { s -> s.copy(lowLatencyInk = it) } },
-            testTag = "setting-low-latency",
-        )
     }
 }
 

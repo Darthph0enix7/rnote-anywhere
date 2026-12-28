@@ -194,7 +194,7 @@ data class AppSettings(
     /** The double tap on the side of a Huawei pen. */
     @SerialName("pen_double_tap") val penDoubleTap: AppAction = AppAction.PEN_ERASER,
     /** Live ink goes straight to the screen. Turned off on tablets where it flickers. */
-    @SerialName("low_latency_ink") val lowLatencyInk: Boolean = true,
+    // Removed: its serialized name "low_latency_ink" is kept as an unknown field of older files.
     /** The cursor the pointer shows (`regularCursor` of the web app, default `dot-medium`). */
     @SerialName("regular_cursor") val regularCursor: String = "dot-medium",
     /** The cursor of the drawing cursor of the web app, and whether it is shown. */

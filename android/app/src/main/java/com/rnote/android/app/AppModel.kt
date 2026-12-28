@@ -116,7 +116,6 @@ class AppModel(
         set(value) {
             field = value
             showActive()
-            value?.frontBuffer?.enabled = current.lowLatencyInk
         }
 
     private var restoring = true
@@ -470,7 +469,6 @@ class AppModel(
 
     private fun applySettings(s: AppSettings) {
         for (note in notes.list) applyTo(note.editor, s)
-        canvas?.frontBuffer?.enabled = s.lowLatencyInk
     }
 
     val config: EngineConfig get() = editor?.let { EngineConfig.parse(it.config) } ?: current.engineConfig

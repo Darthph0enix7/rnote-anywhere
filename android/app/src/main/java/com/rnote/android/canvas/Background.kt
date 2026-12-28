@@ -52,12 +52,16 @@ class PageStyle(private val format: Format, private val background: Background) 
         while (k * step <= to) use(k++ * step)
     }
 
-    /** [scale] is in dp per document unit. */
-    fun draw(canvas: Canvas, area: Box, scale: Double) {
+    /** Page colour and pattern. Borders and the origin are drawn over the tiles, sharp at every zoom. */
+    fun drawBackground(canvas: Canvas, area: Box, scale: Double) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = pageColor
         canvas.drawRect(area.x0.toFloat(), area.y0.toFloat(), area.x1.toFloat(), area.y1.toFloat(), paint)
         drawPattern(canvas, area, scale)
+    }
+
+    /** The lines between the pages. [scale] is in dp per document unit, so they keep their size on screen. */
+    fun drawBorders(canvas: Canvas, area: Box, scale: Double) {
         if (!format.showBorders) return
         val path = Path()
         multiples(area.x0, area.x1, format.width, 1.0) { path.line(it, area.y0, it, area.y1) }
