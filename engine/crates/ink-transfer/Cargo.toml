@@ -1,6 +1,6 @@
 [package]
 name = "ink-transfer"
-description = "Import and export of the Web v2 engine"
+description = "Import and export of the engine"
 authors.workspace = true
 edition.workspace = true
 homepage.workspace = true

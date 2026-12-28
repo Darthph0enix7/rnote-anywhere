@@ -1,4 +1,4 @@
-//! PDF page import for the Web v2 engine.
+//! PDF page import for the engine.
 //!
 //! Turns pages of a PDF file into the two things the editor imports: SVG text
 //! (upstream's vector import, `VectorImage`) or RGBA8 bitmaps (upstream's

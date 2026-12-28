@@ -56,7 +56,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for the full picture and [docs/README.md
 
 ### Android
 
-Download `rnote-android-0.1.3.apk` from the [latest release](https://github.com/Darthph0enix7/rnote-v2/releases/latest). Copy it to the tablet, open it in the browser downloads or the file manager and allow the installation from that app. With a computer at hand you can also run `adb install rnote-android-0.1.3.apk`.
+Download `rnote-android-0.1.3.apk` from the [latest release](https://github.com/Darthph0enix7/rnote-anywhere/releases/latest). Copy it to the tablet, open it in the browser downloads or the file manager and allow the installation from that app. With a computer at hand you can also run `adb install rnote-android-0.1.3.apk`.
 
 The APK is signed with an Android development key, so it installs by hand and can be updated from one build to the next as long as that key stays the same. It is not a Play Store build. An update built with another key has to be installed after uninstalling the app, which removes the notes stored inside the app. Notes in workspaces on shared storage are not touched.
 

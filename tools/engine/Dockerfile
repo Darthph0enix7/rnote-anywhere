@@ -1,4 +1,4 @@
-# Toolchain for the Web v2 engine: native tests, WASM and Android type checks.
+# Toolchain for the engine: native tests, WASM and Android type checks.
 # Rust matches the version upstream CI uses (see .github/workflows/ci.yml).
 FROM rust:1.95-trixie
 

@@ -1,6 +1,6 @@
 [package]
 name = "ink-pdf"
-description = "PDF page import for the Web v2 engine: pages as SVG text or RGBA8 bitmaps"
+description = "PDF page import for the engine: pages as SVG text or RGBA8 bitmaps"
 authors.workspace = true
 edition.workspace = true
 homepage.workspace = true

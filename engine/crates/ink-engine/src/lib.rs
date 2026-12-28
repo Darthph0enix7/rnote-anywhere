@@ -1,4 +1,4 @@
-//! The Web v2 document engine: document, strokes, store, history and file format.
+//! The document engine: document, strokes, store, history and file format.
 //!
 //! Derived from upstream rnote-engine 0.14.2, without its GTK, Cairo and GLib parts.
 

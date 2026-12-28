@@ -1,6 +1,6 @@
 [package]
 name = "ink-web"
-description = "Browser bindings of the Web v2 engine"
+description = "Browser bindings of the engine"
 authors.workspace = true
 edition.workspace = true
 homepage.workspace = true

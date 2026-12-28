@@ -1,4 +1,4 @@
-# Tool-combination matrix: drives the Web v2 engine (ink-engine) through real pen
+# Tool-combination matrix: drives the engine (ink-engine) through real pen
 # events, compares it with upstream rnote-engine 0.14.2 receiving the same events,
 # and saves the results as labelled .rnote pages for a pixel comparison.
 #

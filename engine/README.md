@@ -1,4 +1,4 @@
-# Web v2 engine
+# The engine
 
 The portable core: documents, tools, geometry and file format. It is compiled to WASM for the browser and later to a native library for Android.
 

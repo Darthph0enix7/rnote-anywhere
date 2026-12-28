@@ -1,15 +1,15 @@
-# Web v2 engine. A separate workspace on purpose: the upstream workspace in the
+# Engine for the web and Android apps. A separate workspace on purpose: the upstream workspace in the
 # repo root stays untouched. Versions match upstream so that results do too.
 [workspace]
 members = ["crates/ink-android", "crates/ink-compose", "crates/ink-engine", "crates/ink-export", "crates/ink-pdf", "crates/ink-text", "crates/ink-transfer", "crates/ink-web", "crates/ink-web-transfer"]
 resolver = "2"
 
 [workspace.package]
-authors = ["The Rnote Authors", "Rnote Web v2 contributors"]
+authors = ["The Rnote Authors", "Darthph0enix7"]
 edition = "2024"
-homepage = "https://github.com/Darthph0enix7/Rnote-web"
+homepage = "https://github.com/Darthph0enix7/rnote-anywhere"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/Darthph0enix7/Rnote-web"
+repository = "https://github.com/Darthph0enix7/rnote-anywhere"
 rust-version = "1.92"
 version = "0.1.0"
 
