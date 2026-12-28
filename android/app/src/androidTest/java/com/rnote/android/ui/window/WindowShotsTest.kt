@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.rnote.android.ui.settings.EngineConfig
 import com.rnote.android.ui.theme.RnoteTheme
 import java.io.File
 import org.junit.Rule
@@ -110,17 +111,27 @@ class WindowShotsTest {
     @Test
     fun popovers() {
         start(windowState())
-        show(windowState(tool = "brush"))
-        rule.onNodeWithTag("settings-tool").performClick(); shot("pop-brush-style")
-        rule.onNodeWithTag("settings-options").performClick(); shot("pop-brush-config")
-        show(windowState(tool = "shaper"))
-        rule.onNodeWithTag("settings-shape").performClick(); shot("pop-shapes")
-        rule.onNodeWithTag("settings-options").performClick(); shot("pop-shaper-config")
-        show(windowState(tool = "typewriter"))
-        rule.onNodeWithTag("settings-typewriter").performClick(); shot("pop-font")
-        rule.onNodeWithTag("emoji-button").performClick(); shot("pop-emoji")
-        show(windowState(tool = "tools"))
-        rule.onNodeWithTag("settings-options").performClick(); shot("pop-tools-config")
+        for (darkTheme in listOf(false, true)) {
+            val suffix = if (darkTheme) "-dark" else ""
+            show(windowState(tool = "brush"), darkTheme = darkTheme)
+            rule.onNodeWithTag("settings-tool").performClick(); shot("pop-brush-style$suffix")
+            rule.onNodeWithTag("settings-options").performClick(); shot("pop-brush-config$suffix")
+            show(windowState(tool = "shaper"), darkTheme = darkTheme)
+            rule.onNodeWithTag("settings-shape").performClick(); shot("pop-shapes$suffix")
+            rule.onNodeWithTag("settings-options").performClick(); shot("pop-shaper-config$suffix")
+            show(windowState(tool = "typewriter"), darkTheme = darkTheme)
+            rule.onNodeWithTag("settings-typewriter").performClick(); shot("pop-font$suffix")
+            rule.onNodeWithTag("emoji-button").performClick(); shot("pop-emoji$suffix")
+            show(windowState(tool = "tools"), darkTheme = darkTheme)
+            rule.onNodeWithTag("settings-options").performClick(); shot("pop-tools-config$suffix")
+        }
+        // The textured brush and the rough shaper show their own style sections
+        val textured = EngineConfig.default().withPens { p -> p.withBrush { b -> b.withStyle("textured") } }
+        show(windowState(tool = "brush").copy(config = textured))
+        rule.onNodeWithTag("settings-options").performClick(); shot("pop-brush-config-textured")
+        val rough = EngineConfig.default().withPens { p -> p.withShaper { s -> s.withStyle("rough") } }
+        show(windowState(tool = "shaper").copy(config = rough))
+        rule.onNodeWithTag("settings-options").performClick(); shot("pop-shaper-config-rough")
     }
 
     @Test

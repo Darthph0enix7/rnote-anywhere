@@ -18,9 +18,9 @@ internal object PenOptions {
         Choice("const", "Constant", "Same width whatever the pressure"),
         Choice("linear", "Linear", "Width follows the pressure"),
         Choice("sqrt", "Square root", "Easier to reach full width"),
-        Choice("cbrt", "Cube root", "Reaches full width very early"),
-        Choice("pow2", "Squared", "Needs more pressure to be wide"),
-        Choice("pow3", "Cubed", "Needs much more pressure to be wide"),
+        Choice("cbrt", "Cubic root", "Reaches full width very early"),
+        Choice("pow2", "Quadratic Parabola", "Needs more pressure to be wide"),
+        Choice("pow3", "Cubic Parabola", "Needs much more pressure to be wide"),
     )
 
     val pathModels = listOf(
