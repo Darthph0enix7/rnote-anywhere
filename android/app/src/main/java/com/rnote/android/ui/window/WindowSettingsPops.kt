@@ -255,6 +255,19 @@ private fun BrushConfigPop(config: EngineConfig, windowSize: IntSize, onConfig: 
             )
             PopRowLine()
             PopComboRow(
+                title = "Texture",
+                subtitle = "Choose the brush texture",
+                selectedLabel = labelOf(PenOptions.brushTextures, brush.texture),
+                options = PenOptions.brushTextures.map { RnoteOption(it.id, it.label) },
+                selected = brush.texture,
+                onSelect = { id -> onConfig(config.withPens { c -> c.withBrush { b -> b.withTexture(id) } }) },
+                windowSize = windowSize,
+                testTag = "brush-texture-select",
+                menuTestTag = "brush-texture-menu",
+                optionTag = { "brush-texture-$it" },
+            )
+            PopRowLine()
+            PopComboRow(
                 title = "Stroke Dots Position Distribution",
                 subtitle = "Choose a dots position probability distribution",
                 selectedLabel = labelOf(PenOptions.dotDistributions, options.distribution),

@@ -26,7 +26,7 @@ internal object PenOptions {
     val pathModels = listOf(
         Choice("simple", "Simple", "Produces line segments from the raw input."),
         Choice("curved", "Curved", "Produces smooth, curved segments."),
-        Choice("modeled", "Modeled", "Produces a modeled path with physics based algorithms."),
+        Choice("modeled", "Modeled", "Produces a modeled path with physics based algorithms. Results in the best looking handwriting."),
     )
 
     data class ShapeGroup(val title: String, val items: List<Choice>)
@@ -55,6 +55,8 @@ internal object PenOptions {
             ),
         ),
     )
+
+    val brushTextures = listOf(Choice("dots", "Dots"), Choice("bristles", "Bristles"))
 
     val lineCaps = listOf(Choice("straight", "Straight"), Choice("rounded", "Round"))
     val lineStyles = listOf(
