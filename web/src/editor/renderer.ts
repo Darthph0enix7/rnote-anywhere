@@ -7,7 +7,7 @@
 // that, so drawing can move to workers or WebGL once a real tablet has been measured.
 
 import { StrokeKind, type WebEngine } from '../engine-pkg/ink_web';
-import { drawBackground, drawOrigin, type DocumentConfig } from './background';
+import { drawBackground, drawBorders, drawOrigin, type DocumentConfig } from './background';
 import { decode, emptyBox, replay, type Box, type Ctx, type DrawList } from './replay';
 import { StrokeResources } from './resources';
 
@@ -504,13 +504,12 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     const inkCtx = this.split ? this.overCtx : ctx;
+    const shown: { tile: Tile; x: number; y: number; size: number }[] = [];
     const place = (tile: Tile) => {
       const f = scale / tile.scale;
       const [x, y] = [tile.col * TILE * f - ox, tile.row * TILE * f - oy];
       ctx.drawImage(tile.canvas, x, y, TILE * f, TILE * f);
-      // The page of this tile covers other zoom levels, their ink must not remain above it
-      if (this.split && incomplete) inkCtx.clearRect(x, y, TILE * f, TILE * f);
-      if (tile.ink) inkCtx.drawImage(tile.ink.canvas, x, y, TILE * f, TILE * f);
+      shown.push({ tile, x, y, size: TILE * f });
     };
     if (incomplete) {
       // Tiles of other zoom levels are better than nothing until the sharp ones are there
@@ -520,6 +519,21 @@ export class Renderer {
       }
     }
     current.forEach(place);
+    // The page borders and the origin keep their size on screen, so they are drawn over the tiles
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, -ox, -oy);
+    ctx.beginPath();
+    ctx.rect(visible.x0, visible.y0, visible.x1 - visible.x0, visible.y1 - visible.y0);
+    ctx.clip();
+    drawBorders(ctx, this.config, visible, scale / this.dpr);
+    drawOrigin(ctx, this.config, scale / this.dpr);
+    ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const { tile, x, y, size } of shown) {
+      // The page of this tile covers other zoom levels, their ink must not remain above it
+      if (this.split && incomplete) inkCtx.clearRect(x, y, size, size);
+      if (tile.ink) inkCtx.drawImage(tile.ink.canvas, x, y, size, size);
+    }
   }
 
   /**
@@ -598,7 +612,6 @@ export class Renderer {
     const area = this.tileArea(tile);
     const inside = this.begin(tile.ctx, tile);
     drawBackground(tile.ctx, this.config, inside, tile.scale / this.dpr);
-    drawOrigin(tile.ctx, this.config, tile.scale / this.dpr);
     const keys = [...this.engine.strokes_in(area.x0, area.y0, area.x1, area.y1)];
     const ink = keys.filter((key) => !this.engine.is_below_ink(key));
     for (const key of keys.slice(0, keys.length - ink.length)) this.drawStroke(tile.ctx, key, area);

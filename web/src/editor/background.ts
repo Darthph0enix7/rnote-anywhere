@@ -53,26 +53,29 @@ export function multiples(from: number, to: number, step: number, extent: number
 }
 
 export function drawBackground(ctx: Ctx, config: DocumentConfig, area: Box, scale: number): void {
-  const { background, format } = config;
+  const { background } = config;
   ctx.fillStyle = toCss(background.color);
   ctx.fillRect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
   drawPattern(ctx, background, area, scale);
+}
 
-  if (format.show_borders) {
-    ctx.beginPath();
-    for (const x of multiples(area.x0, area.x1, format.width, 1)) {
-      ctx.moveTo(x, area.y0);
-      ctx.lineTo(x, area.y1);
-    }
-    for (const y of multiples(area.y0, area.y1, format.height, 1)) {
-      ctx.moveTo(area.x0, y);
-      ctx.lineTo(area.x1, y);
-    }
-    ctx.strokeStyle = toCss(format.border_color);
-    ctx.lineWidth = 2 / scale;
-    ctx.setLineDash([]);
-    ctx.stroke();
+/** The lines between the pages. They keep their size on screen, so like the origin they are drawn over the tiles. */
+export function drawBorders(ctx: Ctx, config: DocumentConfig, area: Box, scale: number): void {
+  const { format } = config;
+  if (!format.show_borders) return;
+  ctx.beginPath();
+  for (const x of multiples(area.x0, area.x1, format.width, 1)) {
+    ctx.moveTo(x, area.y0);
+    ctx.lineTo(x, area.y1);
   }
+  for (const y of multiples(area.y0, area.y1, format.height, 1)) {
+    ctx.moveTo(area.x0, y);
+    ctx.lineTo(area.x1, y);
+  }
+  ctx.strokeStyle = toCss(format.border_color);
+  ctx.lineWidth = 2 / scale;
+  ctx.setLineDash([]);
+  ctx.stroke();
 }
 
 function drawPattern(ctx: Ctx, bg: DocumentConfig['background'], area: Box, scale: number): void {
