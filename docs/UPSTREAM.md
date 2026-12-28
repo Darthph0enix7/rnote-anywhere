@@ -14,7 +14,7 @@ The project uses:
 
 How this normally goes: the project is small and its maintainers answer in Discussions and in the existing issues. A short, honest post about a usable app gets a reaction; a large unsolicited pull request does not. So the plan is:
 
-1. Post the introduction below as a new **Show and tell** discussion in flxzt/rnote Discussions.
+1. Post the introduction below as a new **Show and tell** discussion in flxzt/rnote Discussions. That category is for showing something you made; it fits better than Development (working on Rnote itself) or Q&A (asking for help).
 2. Leave one short comment in the existing **Android** issue (#390) and one in the **Web Frontend** issue (#1082), both pointing at the discussion and the repository. Do not open new issues that duplicate them.
 3. Wait for replies there. If the maintainers want the conversation in the developer Matrix room, continue it there.
 4. Do not send the same message to every channel at once, and do not open a pull request adding the port upstream.
@@ -51,6 +51,12 @@ Title: Independent web and Android clients for Rnote
 > it is unofficial, so i gave the logo a red ink stroke and called the repo rnote-anywhere for now, both easy to change. would you be fine with the name, the logo and a link from upstream if you like it? and if you would rather have parts of the engine go upstream as small pull requests, i am happy to do that.
 >
 > thank you for all your efforts, big fan ;)
+
+## Draft: very short message for Matrix
+
+Post in the developer room (#rnote-dev:matrix.org) once; do not paste it into both rooms at the same time. Replace the discussion link before sending.
+
+> hi! i made an unofficial web and Android client for Rnote: a new Rust engine without GTK, native UI, opens .rnote files. repo: https://github.com/Darthph0enix7/rnote-anywhere apk: https://github.com/Darthph0enix7/rnote-anywhere/releases/tag/android-0.1.3 . more in my Show and tell post: <link>. would love some feedback, and thoughts on the name and logo. thanks!
 
 ## Draft: comment in issue #390 (Android Version)
 
