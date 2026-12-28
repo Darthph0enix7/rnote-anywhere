@@ -1,4 +1,4 @@
-# Web v2: verified findings
+# Verified findings
 
 Corrections to the existing docs, checked by the lead in the Rust source (0.14.2), the pinned crate sources, or the fixtures. Where this file and another doc disagree, this file wins. Where this file and `crates/` disagree, `crates/` wins.
 
@@ -13,17 +13,17 @@ Paths are relative to `crates/` unless noted.
 | Slot parity | Occupied slots have an odd `version`, empty slots an even one. | 0 violations in all fixtures |
 | Orphan chrono | Saving removes trashed strokes but keeps their chrono entries. A loader must accept this. | `rnote-engine/src/engine/mod.rs:319-340`; `example.rnote` has 572 strokes and 608 chrono entries |
 | Affine | Column-major `[m00, m10, 0, m01, m11, 0, tx, ty, 1]`. Canvas `(a,b,c,d,e,f)` is indices `0,1,3,4,6,7`. | `rnote-compose/src/transform/mod.rs`; 24 fixture affines |
-| Scaling an affine about the origin | `a0*sx, a1*sy, a3*sx, a4*sy, tx*sx, ty*sy`. The starter brief 4.1 has indices 1 and 3 swapped. | Derived from `append_scale_mut` |
+| Scaling an affine about the origin | `a0*sx, a1*sy, a3*sx, a4*sy, tx*sx, ty*sy`. An earlier draft had indices 1 and 3 swapped. | Derived from `append_scale_mut` |
 | Seeds | `seed` is a u64. `JSON.parse` corrupts values above 2^53. | The one seed in each of the 0.5.13, 0.6.0 and 0.9.0 fixtures is unsafe in JS |
 
-### Why v1 saves did not open
+### Why early web saves did not open
 
-Two independent faults in `archive/web-v1`, neither related to gzip:
+Two independent faults in the first web prototype, neither related to gzip:
 
-1. `web/src/formats/rnote/save.ts` nests everything under `rnotefile_wrapper`, so the required top-level `version` and `data` are missing.
-2. `web/src/store/documentStore.ts:499-500` gives new occupied slots `version: 0`. Occupied slots must be odd.
+1. Saves nested everything under a `rnotefile_wrapper` key, so the required top-level `version` and `data` were missing.
+2. New occupied slots were saved with `version: 0`. Occupied slots must be odd.
 
-v1 validated its output with its own tolerant parser, which hid both.
+The prototype validated its output with its own tolerant parser, which hid both.
 
 Reproduced on 2026-12-24 with the real loader (`tools/rnote-cli/rnote-cli.sh test`), using variants of `example.rnote` rewritten from JavaScript:
 
@@ -35,11 +35,11 @@ Reproduced on 2026-12-24 with the real loader (`tools/rnote-cli/rnote-cli.sh tes
 | One occupied chrono slot with `version: 0` | Fails: `inconsistent occupation in Slot` |
 | Extra `background.pattern_width` field | Loads |
 
-These variants imitate v1's faults; no file saved by v1 itself was available to test. `rnote-cli test` only checks that a file deserializes. It does not load it into the engine or render it, so passing is necessary but not sufficient.
+These variants imitate the faults of that prototype; no file saved by it was available to test. `rnote-cli test` only checks that a file deserializes. It does not load it into the engine or render it, so passing is necessary but not sufficient.
 
 ## Drawing
 
-- **Brush caps:** freehand strokes always get rounded Bezier caps. `line_cap` is ignored for them. A flat brush cap is our extension (`rnote-compose/src/style/smooth/mod.rs:401-492`).
+- **Brush caps:** freehand strokes always get rounded Bezier caps. `line_cap` is ignored for them. A flat brush cap is an agreed app extension, not built yet.
 - **Cap field trap:** all 564 brush strokes in `example.rnote` store `line_cap: "straight"`, and older files omit the field, which defaults to straight. Desktop still draws them rounded. Honouring the field for brush strokes would change how existing notes look.
 - **One fill per stroke:** a smooth pen path is a single filled path, so a translucent stroke does not darken where it crosses itself.
 - **Curved builder:** drops the final Up point and emits a zero-length first segment (`builders/penpathcurvedbuilder.rs`).
@@ -50,7 +50,7 @@ These variants imitate v1's faults; no file saved by v1 itself was available to 
 
 ### Rough shapes: rough.js does not match Rust
 
-The brief says `roughjs` with the same seed matches Rust. The sources say otherwise:
+An early assumption was that `roughjs` with the same seed matches Rust. The sources say otherwise:
 
 | | `roughr` 0.12.0 (Rust) | `roughjs` 4.6.6 |
 |---|---|---|
@@ -58,7 +58,7 @@ The brief says `roughjs` with the same seed matches Rust. The sources say otherw
 | Default bowing | 2 | 1 |
 | Dots fill | Uses the seeded generator | Uses `Math.random()` |
 
-Equal seeds therefore give different jitter. Rust also keeps multi-stroke on and applies no 1.8x width factor; v1 turned multi-stroke off and added 1.8x by eye.
+Equal seeds therefore give different jitter. Rust also keeps multi-stroke on and applies no 1.8x width factor; the early web prototype turned multi-stroke off and added 1.8x by eye.
 
 ## Tools and input
 

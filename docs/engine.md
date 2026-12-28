@@ -1,5 +1,7 @@
 # Engine core and snapshot model
 
+This document describes the upstream desktop engine in `crates/` (Rnote 0.14.2). The shared engine in `engine/crates/ink-engine` is a port of it; see `engine/README.md` for the new engine.
+
 This document describes the engine core, its snapshot format, and the
 main control flow for load/save and task processing.
 

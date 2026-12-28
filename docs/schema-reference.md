@@ -1,10 +1,12 @@
 # Rnote JSON Schema Reference
 
+This document describes the `.rnote` JSON schema of the upstream desktop sources in `crates/` (Rnote 0.14.2). The shared engine writes the same format; checked corrections are in `docs/web/VERIFIED_FINDINGS.md`.
+
 Concrete JSON examples for every serialized type in an `.rnote` file.
 All floats are rounded to 3 decimal places on serialization.
 
-> **File container**: `.rnote` = gzip-compressed JSON.  
-> Top-level wrapper is `RnotefileMaj0Min13` (see [file-format.md](file-format.md)).
+> **File container**: `.rnote` = gzip-compressed JSON.
+> The top level has `version` and `data`; the file struct is `RnoteFileMaj0Min13` (see [file-format.md](file-format.md)).
 
 ---
 
@@ -52,13 +54,15 @@ All floats are rounded to 3 decimal places on serialization.
 
 ## Top-Level Wrapper
 
-Source: `crates/rnote-engine/src/fileformats/rnoteformat/maj0min13.rs`
+Source: `crates/rnote-engine/src/fileformats/rnoteformat/maj0min13.rs` and `mod.rs`
+
+The top level has `version` and `data`. `RnotefileWrapper` is only the serde name of the struct, not a key in the file.
 
 ```jsonc
 {
-  "rnotefile_wrapper": {
-    "version": "maj0min13",     // string identifying format version
-    "data": { /* EngineSnapshot */ }
+  "version": "0.14.2",     // SemVer string identifying the format version
+  "data": {
+    "engine_snapshot": { /* EngineSnapshot */ }
   }
 }
 ```
@@ -844,9 +848,9 @@ A minimal document with one brush stroke (a single line segment):
 
 ```jsonc
 {
-  "rnotefile_wrapper": {
-    "version": "maj0min13",
-    "data": {
+  "version": "0.14.2",
+  "data": {
+    "engine_snapshot": {
       "document": {
         "config": {
           "format": {
@@ -925,4 +929,4 @@ A minimal document with one brush stroke (a single line segment):
 }
 ```
 
-> **Note**: The exact `slotmap` key serialization format (`idx`/`version`) is an implementation detail of the `slotmap` crate. Parse a real `.rnote` file to confirm the exact format for your target version.
+> **Note**: The full example above is illustrative and leaves out image payloads. The exact `slotmap` key serialization format (`idx`/`version`) is an implementation detail of the `slotmap` crate; parse a real `.rnote` file or check `docs/web/VERIFIED_FINDINGS.md` for the checked layout.

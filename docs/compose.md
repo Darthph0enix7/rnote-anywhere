@@ -1,5 +1,7 @@
 # rnote-compose primitives
 
+This document describes the upstream `crates/rnote-compose` crate (Rnote 0.14.2). The shared engine's port lives in `engine/crates/ink-compose`.
+
 The `rnote-compose` crate provides geometry, styles, and builder
 utilities shared by the engine and UI.
 

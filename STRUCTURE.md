@@ -1,111 +1,150 @@
-# Codebase Structure
+# Codebase structure
 
-## Directory Layout
+## Directory layout
 
 ```
 rnote/
-├── crates/                     # Rust workspace (Cargo.toml at repo root)
-│   ├── rnote-compose/          # Geometry/drawing primitives, shapes, styles, builders
-│   ├── rnote-engine/           # Core engine: store, pens, strokes, file formats, rendering
-│   ├── rnote-cli/              # Headless CLI frontend (test/import/export/create/thumbnail)
-│   └── rnote-ui/               # GTK4/libadwaita desktop app
-├── docs/                       # Rust internals docs, full spec & Web v2 starter handoff
-│   ├── RNOTE_FEATURE_SPEC.md   # Exhaustive feature/UX/settings/format specification
-│   ├── WEB_V2_STARTER_BRIEF.md # Greenfield handoff brief, invariants, traps & roadmap
-│   ├── legacy-web/             # Preserved v1 docs, testing plan, lessons & example.rnote
-│   ├── file-format.md          # .rnote container, JSON schema, migrations
-│   ├── engine.md               # Engine core, tasks, snapshots, document lifecycle
-│   ├── store.md                # StrokeStore ECS model, rendering cache, history, ordering
-│   ├── strokes.md              # Stroke variants, geometry, text model, image strokes
-│   ├── compose.md              # rnote-compose primitives
-│   ├── pens.md                 # Pen event model and pen state machines
-│   ├── rendering.md            # Rendering pipeline, images, SVG, background tiles
-│   ├── import-export.md        # Import/export pipeline (rnote, xopp, pdf)
-│   ├── ui-cli.md               # UI/CLI entrypoints and engine usage
-│   ├── web-native-notes.md     # Porting notes for a web-native renderer/editor
-│   └── schema-reference.md     # JSON schema reference with examples
-├── misc/                       # Non-build assets
-│   ├── assets/                 # Badges (flathub, liberapay, paypal, windows)
-│   ├── drawings/               # Sample drawings (png/svg)
-│   ├── file-tests/             # Legacy-version .rnote files for compat tests
-│   ├── screenshots-archive/    # Old screenshots
-│   ├── screenshots-pages/      # Page screenshots + example .rnote files
-│   └── building/               # Platform build notes (macos, windows)
-├── build-aux/                  # Build helper scripts + git hooks
-│   ├── cargo_build.py          # Cargo build script invoked by meson
-│   ├── inno_build.py           # Windows Inno Setup installer build
-│   └── git-hooks/pre-commit.hook
-├── .github/                    # CI workflows + issue templates
-│   └── workflows/              # ci.yml, dist.yml, nightly.yml, release-windows.yml, ...
-├── .config/                    # nextest.toml
-├── Cargo.toml                  # Workspace manifest (4 crates, shared deps)
-├── Cargo.lock
-├── meson.build                 # Meson top-level build (cargo + resources + i18n)
-├── meson_options.txt           # ui/cli/profile/ci build options
-├── justfile                    # Task runner: setup-dev, build, run-ui, run-cli, test, ...
-├── BUILDING.md                 # Build instructions
-├── CONTRIBUTING.md             # Contribution guide
-├── MAINTAINING.md              # Maintainer guide
-├── README.md
-├── AGENTS.md                   # Agent-oriented build/test/check summary
-├── deny.toml                   # cargo-deny config
-├── typos.toml                  # typos config
-├── rustfmt.toml                # Empty (defaults)
-└── rnote.code-workspace        # VS Code workspace file
+├── crates/                        # Upstream desktop Rnote 0.14.2 workspace (reference; not modified)
+│   ├── rnote-compose/             # Geometry, builders, styles
+│   ├── rnote-engine/              # Desktop engine: store, pens, strokes, file formats, rendering
+│   ├── rnote-ui/                  # GTK4 and libadwaita desktop app
+│   └── rnote-cli/                 # Headless CLI for tests, import, export and thumbnails
+├── engine/                        # New engine workspace (shared by web and Android)
+│   ├── Cargo.toml                 # Workspace manifest and shared dependencies
+│   ├── README.md                  # Engine rules and commands
+│   ├── crates/
+│   │   ├── ink-compose/           # Geometry, pen paths, shapes, styles, drawing scene
+│   │   ├── ink-engine/            # Document, store, pens, history, files, protocol
+│   │   ├── ink-text/              # Text layout, bundled fonts
+│   │   ├── ink-export/            # PDF, SVG, Xournal++ and image export
+│   │   ├── ink-pdf/               # PDF page import
+│   │   ├── ink-transfer/          # Shared import and export
+│   │   ├── ink-android/           # JNI bindings
+│   │   ├── ink-web/               # Browser bindings
+│   │   └── ink-web-transfer/      # Browser bindings for import and export
+│   ├── parity/                    # Side-by-side tests against upstream rnote-compose
+│   └── matrix/                    # Scripted cases and pages compared with upstream
+├── web/                           # Web app (Svelte 5, TypeScript, Vite)
+│   ├── src/
+│   │   ├── main.ts                # Entry point
+│   │   ├── editor/                # Editor, renderer, input, workers, recovery
+│   │   ├── workspace/             # Workspaces, notes, trash, search, autosave, storage backends
+│   │   ├── ui/                    # Svelte components, state, dialogs, panels
+│   │   └── engine-pkg/            # Generated by tools/engine/build-web.sh (not committed)
+│   ├── e2e/                       # Playwright tests and screenshot scripts
+│   ├── scripts/                   # Screenshot and image helpers
+│   ├── index.html                 # App page
+│   ├── probe.html                 # Tablet and pen test page
+│   └── package.json
+├── android/                       # Android app (Kotlin, Jetpack Compose)
+│   ├── app/                       # App module (minSdk 29, version 0.1.3), sources, resources, tests
+│   │   └── src/main/java/com/rnote/android/
+│   │       ├── app/               # AppModel, AppRoot, settings, notes, recovery
+│   │       ├── canvas/            # Editor, renderer, tiles, input, background
+│   │       ├── engine/            # Native (JNI), Engine wrapper, values, transfer
+│   │       ├── transfer/          # Import, export, clipboard, shared files, prefs
+│   │       ├── ui/                # Compose components, windows, dialogs, settings, notebooks, overview, theme
+│   │       └── workspace/         # Workspaces, folders, notes, trash, SAF
+│   ├── gradle/                    # Version catalog and wrapper
+│   ├── build.gradle.kts
+│   └── settings.gradle.kts
+├── tools/                         # Build and check scripts
+│   ├── engine/                    # run.sh, build-android.sh, build-web.sh, Dockerfile.android
+│   ├── android/                   # emulator.sh, test.sh for the shared virtual tablet
+│   ├── rnote-cli/                 # Wrapper around the upstream CLI via Docker
+│   ├── compare-pages/, matrix/    # Page comparison against upstream exports
+│   └── icons/, fonts/, emoji/     # Icon, font and emoji generators
+├── docs/                          # Documentation
+│   ├── README.md                  # Documentation index
+│   ├── web/                       # Web app docs: ARCHITECTURE, DIVERGENCES, COVERAGE, MOTION, VERIFIED_FINDINGS
+│   ├── android/                   # Android app docs: ARCHITECTURE
+│   ├── *.md                       # Upstream desktop reference docs: engine, store, strokes, compose, pens, rendering, import-export, ui-cli, schema-reference, file-format, RNOTE_FEATURE_SPEC
+├── misc/                          # Non-build assets and fixtures
+│   ├── assets/, building/, drawings/ # Badges, platform build notes, sample drawings
+│   ├── file-tests/, examples/     # Older .rnote fixtures and the example note
+│   └── screenshots-archive/, screenshots-pages/ # Old desktop screenshots and sample pages
+├── build-aux/                     # Meson and packaging helpers from upstream
+├── .github/                       # CI workflows and issue templates from upstream
+├── .config/                       # nextest configuration
+├── Cargo.toml, Cargo.lock         # Upstream desktop workspace
+├── meson.build, meson_options.txt # Upstream desktop build
+├── justfile                       # Upstream desktop task runner
+├── README.md, BUILDING.md, CONTRIBUTING.md, MAINTAINING.md, AUTHORS
+├── ARCHITECTURE.md, STRUCTURE.md, AGENTS.md
+└── deny.toml, typos.toml, rustfmt.toml, rnote.code-workspace, LICENSE
 ```
 
-## Directory Purposes
+## Where things live
 
-**`crates/rnote-compose/`** (drawing primitives):
-- Purpose: Reusable geometry + styling building blocks with no engine dependencies.
-- Contains: `src/penpath/` (elements/segments), `src/shapes/`, `src/builders/`, `src/style/` (smooth/rough/textured), `src/transform/`, `src/color.rs`, `src/constraints.rs`, `src/penevent.rs`, `src/serialize.rs`, `src/splitorder.rs`.
-- Key files: `src/lib.rs` (module map + re-exports), `src/shapes/shape.rs` (`Shape` enum), `src/style/mod.rs` (`Style`), `src/transform/transformable.rs`.
+**Upstream desktop (`crates/`):**
+- `crates/rnote-compose/src/`: `penpath/`, `shapes/`, `builders/`, `style/` (smooth, rough, textured), `transform/`, `color.rs`, `constraints.rs`, `penevent.rs`, `serialize.rs`.
+- `crates/rnote-engine/src/`: `engine/`, `store/`, `strokes/`, `pens/`, `document/`, `fileformats/`, `camera.rs`, `snap.rs`, `rendering` helpers, `tasks.rs`.
+- `crates/rnote-ui/src/`: GTK widgets, canvas input, sidebars, dialogs, settings; UI XML and styles in `crates/rnote-ui/data/ui/`.
+- `crates/rnote-cli/src/`: one module per subcommand.
 
-**`crates/rnote-engine/`** (core):
-- Purpose: Everything domain-specific: stroke storage, pens, document/camera, formats, rendering.
-- Contains: `src/engine/` (Engine + config/snapshot/import/export/rendering/animation/strokecontent), `src/store/` (ECS components), `src/strokes/`, `src/pens/`, `src/document/`, `src/fileformats/`, plus `src/camera.rs`, `src/svg.rs`, `src/image.rs`, `src/tasks.rs`, `src/audioplayer.rs`; `data/` (fonts, sounds).
-- Key files: `src/engine/mod.rs` (Engine — main entry), `src/store/mod.rs` (StrokeStore), `src/lib.rs` (public API), `src/fileformats/rnoteformat/maj0min13.rs` (current format version).
+**New engine (`engine/crates/`):**
+- `ink-compose/src/`: `scene.rs` (drawing commands), `time.rs`, `penpath/`, `shapes/`, `builders/`, `style/`, `transform/`, `constraints.rs`, `penevent.rs`.
+- `ink-engine/src/`: `engine/` (core, view, snapshot, config), `store/`, `strokes/` (including `bristles.rs`), `pens/` (tools and configs), `document/`, `fileformats/rnoteformat/`, `camera.rs`, `snap.rs`, `fonts.rs`, `image.rs`, `protocol.rs`, `drawable.rs`.
+- `ink-text/src/`: `layout.rs`, `fonts.rs`, `draw.rs`, `cjk.rs`, `color.rs`.
+- `ink-export/src/`: `export.rs`, `model.rs`, `pdf.rs`, `raster.rs`, `svg.rs`, `svgembed.rs`, `ids.rs`.
+- `ink-pdf/src/lib.rs`, `ink-transfer/src/`, `ink-android/src/` (`lib.rs`, `convert.rs`, `engine.rs`, `files.rs`, `picture.rs`, `transfer.rs`).
+- Bindings: `ink-web/src/lib.rs` and `ink-web-transfer/src/lib.rs`.
 
-**`crates/rnote-cli/`** (headless frontend):
-- Purpose: Drive the engine from the command line; also the file-compatibility test harness.
-- Contains: one module per subcommand.
-- Key files: `src/cli.rs` (clap `Command`), `src/test.rs`, `src/thumbnail.rs`, `src/export.rs`, `src/import.rs`, `src/create.rs`.
+**Web app (`web/`):**
+- `web/src/editor/editor.ts`: the only interface the UI has to the editor.
+- `web/src/editor/renderer.ts`: tiles, live stroke, overlays.
+- `web/src/editor/document-worker.ts`, `transfer-worker.ts`, `recovery-worker.ts`: background work.
+- `web/src/workspace/store.ts`: workspaces, folders, notes, trash, search; backends in `fsa-hooks.ts`, `opfs-hooks.ts`, `private-backend.ts`, `memory-backend.ts`.
+- `web/src/ui/App.svelte`, `EditorView.svelte`, `SettingsBar.svelte`, `Sidebar.svelte`, `Overview.svelte`, `TabBar.svelte`, `WorkspaceBrowser.svelte`: interface.
+- `web/src/ui/state.svelte.ts`, `notes.svelte.ts`, `modal.svelte.ts`: shared state.
+- `web/src/editor/config.ts`: configuration field names shared with desktop Rnote.
 
-**`crates/rnote-ui/`** (desktop app):
-- Purpose: GTK4/libadwaita frontend: windows, canvas, sidebars, dialogs, settings.
-- Contains: `src/canvas/` (input, layout, import/export), `src/penssidebar/`, `src/appwindow/`, `src/app/`, `src/settingspanel/`, `src/workspacebrowser/`, `src/dialogs/`, `src/colorpicker/`, `src/strokewidthpicker/`; `data/ui/` (`.ui` XML + `style.css`), `data/icons/`, `po/` (translations).
-- Key files: `src/main.rs`, `src/canvas/input.rs` (GTK → `PenEvent` bridge), `src/strokecontentpaintable.rs`.
+**Android app (`android/app/src/main/java/com/rnote/android/`):**
+- `MainActivity.kt`: activity, window setup, keyboard and key handling, pen double tap hook.
+- `app/`: `AppModel`, `AppRoot`, `AppSettings`, `Notes`, `Autosave`, `Recovery`, `PenDoubleTap`, `PenColors`, `SidebarStore`, `OutsideFiles`, `Printing`, `TransferDialogs`.
+- `canvas/`: `CanvasView` (Android View), `Editor`, `Renderer`, `Background`, `LiveInk`, `Shapes`, `DrawList`, `PointerInput`, `TextConnection`, `Fonts`, `PenSounds`, `PenLog`.
+- `engine/`: `Native` (JNI declarations), `Engine`, `Values`, `Transfer`.
+- `transfer/`: `Transfer`, `Prefs`, `Clipboard`, `SharedFiles`.
+- `ui/window/`: `RnoteWindow`, `WindowHeader`, `WindowTabBar`, `WindowToolbar`, `WindowSidebar`, `WindowSettingsBar`, `WindowSettingsPops`, `PopRows`, `WindowMenus`, `WindowState`, `WindowCallbacks`, `WindowPointer`, `PenOptions`, `EmojiData`.
+- `ui/settingspage/`: `SettingsPage`, `Groups`, `Parts`, `Dropdowns`, `PageFormatGroup`, `PagePresets`, `DocumentConfigEditor`, `CursorShapes`, `ShortcutRow`, `PenTestField`.
+- `ui/dialogs/`: save, export, import PDF, import Xournal++, edit document, shortcuts, about, color, confirm.
+- `ui/notebooks/`: workspace browser, workspace dialog, notebook strip, menus, model.
+- `ui/overview/`: tab overview and layout.
+- `ui/components/`, `ui/theme/`, `ui/icons/`, `ui/motion/`: shared Compose pieces.
+- `workspace/`: `WorkspaceStore`, `Fs`, `Saf`, `Tree`, `Types`, `Errors`, `Names`, `WorkspaceMeta`, `WorkspaceIcons`.
 
-**`docs/`** (internals docs, full feature spec & Web v2 handoff):
-- Purpose: Exhaustive reference for the Rust engine, feature matrix, and Web v2 greenfield brief (legacy v1 prototype code is archived at tag `archive/web-v1`).
-- Key files: `RNOTE_FEATURE_SPEC.md`, `WEB_V2_STARTER_BRIEF.md`, `schema-reference.md`, `file-format.md`, `engine.md`, `store.md`, `legacy-web/`.
+**Tools (`tools/`):**
+- `tools/engine/run.sh`: runs Rust commands in Docker for engine tests and builds.
+- `tools/engine/build-web.sh`: builds `ink-web` and `ink-web-transfer` into `web/src/engine-pkg`.
+- `tools/engine/build-android.sh`: builds `ink-android` into `android/app/src/main/jniLibs`.
+- `tools/android/emulator.sh` and `tools/android/test.sh`: shared virtual tablet and device test runner.
+- `tools/rnote-cli/rnote-cli.sh`: upstream CLI for format and export checks.
+- `tools/compare-pages/`, `tools/matrix/`: visual comparison against upstream.
+**Documentation (`docs/`):**
+- `docs/README.md`: index, with which docs describe upstream `crates/` and which describe the new engine and apps.
+- `docs/web/`: web app design, coverage, divergences, motion and verified findings.
+- `docs/android/ARCHITECTURE.md`: Android design.
+- `docs/engine.md`, `docs/store.md`, `docs/strokes.md`, `docs/compose.md`, `docs/pens.md`, `docs/rendering.md`, `docs/import-export.md`, `docs/ui-cli.md`, `docs/schema-reference.md`, `docs/file-format.md`: upstream desktop reference docs.
+- `docs/RNOTE_FEATURE_SPEC.md`: feature and UX specification reference.
 
-**`misc/`** (non-build assets):
-- Purpose: Test fixtures and marketing/screenshot assets.
-- Key files: `file-tests/*.rnote` (compat fixtures consumed by `just test-file-compatibility`), `screenshots-pages/*.rnote`.
+**Assets and CI:**
+- `misc/file-tests/*.rnote`: older `.rnote` files checked by the compatibility tests (`crates/rnote-cli` and the engine).
+- `misc/examples/example.rnote`: real note used by tests and comparison scripts.
+- `.github/workflows/`: upstream desktop CI and release workflows.
+- `build-aux/`: Meson build and packaging helpers for the desktop app.
 
-## Key File Locations
+## Conventions
 
-**Entry Points:** `crates/rnote-ui/src/main.rs` (desktop `rnote` binary) · `crates/rnote-cli/src/main.rs` (CLI binary)
-**Configuration:** `Cargo.toml` (workspace + shared deps) · `meson.build` + `meson_options.txt` (build options: `ui`, `cli`, `profile`, `ci`) · `justfile` (task runner) · `crates/rnote-ui/src/config.rs.in` (GSettings schema template) · `.config/nextest.toml` (test runner)
-**Core Logic:** `crates/rnote-engine/src/engine/mod.rs` (Engine) · `crates/rnote-engine/src/store/mod.rs` (StrokeStore ECS) · `crates/rnote-engine/src/strokes/stroke.rs` (Stroke variants) · `crates/rnote-compose/src/lib.rs` (primitives)
-**Tests:** Rust unit tests co-located as `#[cfg(test)]` modules in `crates/*/src` (run with `just test` / cargo-nextest) · file-compat fixtures in `misc/file-tests/` (run with `just test-file-compatibility` → `rnote-cli test`)
-**CI:** `.github/workflows/ci.yml` (fmt-check → build → install → test → file-compat → lint), plus `dist.yml`, `nightly.yml`, `release-windows.yml`, `test-report.yml`, `update-translations.yml`
+- Rust files use snake_case; module files are `mod.rs`.
+- Upstream crates use `rnote-` names and `Rn` prefixes for GTK types. The new engine uses `ink-` crate names.
+- Versioned `.rnote` format modules live in `fileformats/rnoteformat/maj0min<N>.rs` in both `crates/rnote-engine` and `engine/crates/ink-engine`.
+- Kotlin and Compose code lives under `com.rnote.android`, grouped by feature package.
+- TypeScript tests sit next to their source as `*.test.ts` (Vitest); end-to-end tests are in `web/e2e` (Playwright).
+- Android device tests are in `android/app/src/androidTest`.
 
-## Naming Conventions
+## Where to add code
 
-**Files:** Rust uses snake_case (`brushstroke.rs`, `penholder.rs`); module files are `mod.rs`; GTK resource files are lowercase kebab (`appwindow.ui`, `strokecontentpreview.ui`).
-**Directories:** crates use kebab-case (`rnote-compose`); source subdirectories group by feature (`pens/`, `strokes/`, `store/`, `canvas/`, `dialogs/`); versioned format code lives in `maj0min<N>.rs` modules under `fileformats/rnoteformat/`.
-**Types:** Rust types are PascalCase with `Rn` prefix for GTK objects (`RnCanvas`, `RnAppWindow`, `RnPensSideBar`); serde tags are snake_case (`brushstroke`, `stroke_store`, `engine_snapshot`).
-**Tests:** Rust `#[cfg(test)] mod tests` in each source file; file-compat fixtures in `misc/file-tests/`.
-
-## Where to Add New Code
-
-**New pen (desktop):** `crates/rnote-engine/src/pens/<pen>.rs` — implement `PenBehaviour` (`penbehaviour.rs`), add config to `pens/pensconfig/`, wire style variants into `PenStyle`, add a settings page in `crates/rnote-ui/src/penssidebar/` and register the page in `RnPensSideBar`.
-**New stroke type:** `crates/rnote-engine/src/strokes/<stroke>.rs` — implement the `Content` trait (`strokes/content.rs`), add the variant to `Stroke` in `strokes/stroke.rs` with serde tag, add resize handling in `strokes/resize.rs`.
-**New shape:** `crates/rnote-compose/src/shapes/<shape>.rs` — implement `Shapeable`, add the variant to `Shape` (`shapes/shape.rs`), add a builder in `crates/rnote-compose/src/builders/`.
-**New file format version:** `crates/rnote-engine/src/fileformats/rnoteformat/maj0min<N>.rs` — model the layout, implement load/save + migration from the previous version, and bump the version dispatch in `fileformats/rnoteformat/mod.rs`.
-**New UI widget:** `crates/rnote-ui/src/<widget>.rs` with its `.ui` XML in `crates/rnote-ui/data/ui/`; compile resources via meson; add translations to `crates/rnote-ui/po/`.
-**New CLI subcommand:** module in `crates/rnote-cli/src/` + variant in `Command` in `crates/rnote-cli/src/cli.rs`.
-**Shared utilities:** `crates/rnote-compose/src/utils.rs` / `crates/rnote-engine/src/utils.rs` (Rust).
-**Tests:** Rust — co-located `#[cfg(test)]` modules; file-compat — add `.rnote` fixtures to `misc/file-tests/`.
+- **New engine feature or bug fix:** change the shared engine in `engine/crates/ink-*` and add tests there. Both apps see it after rebuilding the engine.
+- **New web UI or behaviour:** `web/src/ui` for interface, `web/src/editor` for editor behaviour, `web/src/workspace` for storage.
+- **New Android UI or behaviour:** `android/app/src/main/java/com/rnote/android/ui` for Compose, `app/` for window and note lifecycle, `canvas/` for drawing and input, `workspace/` for storage.
+- **Upstream reference behaviour:** read `crates/` first; do not modify it. If desktop behaviour is wrong or missing, document the intended difference in `docs/web/DIVERGENCES.md`.

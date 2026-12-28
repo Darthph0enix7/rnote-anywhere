@@ -1,5 +1,7 @@
 # Strokes and content model
 
+This document describes strokes in the upstream desktop sources in `crates/` (Rnote 0.14.2). The shared engine ports them to `engine/crates/ink-engine/src/strokes` and adds the Heavy Oil Bristles texture (`strokes/bristles.rs`).
+
 Strokes represent drawable content. A stroke is one of five variants:
 
 - `BrushStroke`

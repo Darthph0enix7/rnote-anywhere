@@ -1,5 +1,7 @@
 # Stroke store and ordering
 
+This document describes the upstream desktop stroke store in `crates/` (Rnote 0.14.2). The shared engine keeps the same store model in `engine/crates/ink-engine/src/store`.
+
 `StrokeStore` implements an ECS-like model for strokes. It is central
 to editing, selection, rendering, and history.
 

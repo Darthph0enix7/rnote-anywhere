@@ -1,5 +1,7 @@
 # UI and CLI entrypoints
 
+This document describes the upstream desktop UI and CLI entrypoints in `crates/` (Rnote 0.14.2). The web and Android apps have their own entry points; see `docs/web/ARCHITECTURE.md` and `docs/android/ARCHITECTURE.md`.
+
 This document summarizes how the UI and CLI entrypoints use the engine.
 
 Key files:
