@@ -1,6 +1,6 @@
 # Motion
 
-Shared by the web app and the later Android app. The web values are the custom properties in `web/src/app.css`.
+Shared by the web app and the Android app. The web values are the custom properties in `web/src/app.css`.
 
 | What | Time | Curve | Source |
 | --- | --- | --- | --- |

@@ -1,5 +1,7 @@
 # Pen system and input events
 
+This document describes the upstream desktop pen system in `crates/` (Rnote 0.14.2). The shared engine ports it to `engine/crates/ink-engine/src/pens` and `engine/crates/ink-compose/src/penevent.rs`.
+
 The pen system translates input events into strokes and edits. It is
 stateful and uses a combination of `PenHolder`, `PenBehaviour`, and
 per-pen state machines.

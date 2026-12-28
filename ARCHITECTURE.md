@@ -1,142 +1,110 @@
 # Architecture
 
-## Pattern Overview
+This repository is a fork of desktop Rnote 0.14.2. It contains four parts:
 
-**Overall:** Layered Rust workspace with a shared composition crate (`rnote-compose`), a core engine crate (`rnote-engine`) built on an ECS stroke store and pen state machines, and two thin frontends (`rnote-ui` GTK4 app, `rnote-cli`). A prior browser TypeScript prototype (`web/`, archived at tag `archive/web-v1`) was cleared from the workspace to start Web v2 fresh from `docs/RNOTE_FEATURE_SPEC.md` and `docs/WEB_V2_STARTER_BRIEF.md`.
+1. The original desktop Rnote sources in `crates/`, kept as the behavioural reference.
+2. A reimplemented engine in `engine/`, shared by the web and Android apps.
+3. The web app in `web/`.
+4. The Android app in `android/`.
 
-**Key Characteristics:**
-- **ECS stroke store**: `StrokeStore` treats `StrokeKey` slotmap entries as entities with typed components (`stroke`, `trash`, `selection`, `chrono`, `render`) — see `crates/rnote-engine/src/store/mod.rs`.
-- **Pen state machines**: each pen (`brush`, `eraser`, `selector`, `shaper`, `typewriter`, plus tools) implements `PenBehaviour`, consumes `PenEvent`s, mutates the store, and returns `EventResult` + `WidgetFlags` change notifications.
-- **Versioned file formats**: `.rnote` files deserialize through per-major-version modules (`maj0min13.rs`, `maj0min9.rs`, ...) with migrations, gzip-compressed JSON.
-- **Snapshot-based persistence and undo**: `EngineSnapshot` captures document + store + camera + config; undo/redo pushes/pops `HistoryEntry` records of `Arc`-shared component maps.
-- **Async task channel**: `EngineTaskSender`/`EngineTaskReceiver` (`crates/rnote-engine/src/engine/mod.rs`) carry background work (zoom-with-timeout, stroke image regeneration, typewriter cursor blink) out of the event loop.
+The desktop sources build the GTK4 desktop app. The web and Android apps do not use them; they use the new engine in `engine/`.
 
-## Layers
+## The four parts
 
-**rnote-compose:**
-- Purpose: Geometry and drawing building blocks — pen paths, shapes, styles, builders, transforms, colors, constraints, pen events.
-- Location: `crates/rnote-compose/src/`
-- Contains: `penpath/` (`element.rs`, `segment.rs`), `shapes/` (line, rectangle, ellipse, polygon, polyline, quadbez, cubbez, arrow, `shapeable.rs`), `builders/` (simple/curved/modeled pen path builders + per-shape builders), `style/` (smooth, rough, textured submodules), `transform/` (`transformable.rs`), `color.rs`, `constraints.rs`, `penevent.rs`, `eventresult.rs`, `serialize.rs`, `splitorder.rs`, `ext.rs`, `utils.rs`.
-- Depends on: nalgebra, parry2d-f64, kurbo, roughr/rough_piet, serde.
-- Used by: `rnote-engine` (and through it `rnote-ui`/`rnote-cli`).
+### Upstream desktop sources (`crates/`)
 
-**rnote-engine:**
-- Purpose: Core logic — `Engine` entry point, `StrokeStore`, `Document`/`Camera`, pens, stroke variants, file formats, import/export, rendering, tasks, audio.
-- Location: `crates/rnote-engine/src/`
-- Contains: `engine/` (`mod.rs` Engine + EngineView/EngineViewMut, `config.rs`, `snapshot.rs`, `import.rs`, `export.rs`, `rendering.rs`, `animation.rs`, `strokecontent.rs`, `visual_debug.rs`), `store/` (ECS components + `keytree.rs`), `strokes/` (5 stroke variants + `content.rs` + `resize.rs`), `pens/` (state machines + `pensconfig/`), `document/` (config, format, layout, background), `fileformats/` (`rnoteformat/` versioned modules + `xoppformat.rs`), `camera.rs`, `svg.rs`, `image.rs`, `snap.rs`, `selectioncollision.rs`, `widgetflags.rs`, `tasks.rs`, `audioplayer.rs` (`ui` feature only), `data/` (fonts, typewriter/brush/marker sounds).
-- Depends on: `rnote-compose`, gtk4 + piet-cairo + cairo-rs + librsvg/usvg (rendering), serde + slotmap + rayon + smol/futures.
-- Used by: `rnote-ui`, `rnote-cli`.
+- `crates/rnote-compose`: geometry, pen paths, shape builders, styles and transforms.
+- `crates/rnote-engine`: desktop engine: store, pens, strokes, document, camera, file formats, rendering.
+- `crates/rnote-ui`: GTK4 and libadwaita desktop application.
+- `crates/rnote-cli`: headless CLI for testing, importing, exporting and thumbnails.
 
-**rnote-cli:**
-- Purpose: Headless frontend for validating, importing, exporting, creating, and thumbnail-rendering `.rnote` files; drives CI file-compatibility tests.
-- Location: `crates/rnote-cli/src/`
-- Contains: `cli.rs` (clap `Command` enum: `test`, `import`, `export`, `create`, `thumbnail`), `validators.rs`, `create.rs`, `import.rs`, `export.rs`, `test.rs`, `thumbnail.rs`.
-- Depends on: `rnote-engine` (with `cli` feature), `rnote-compose`, clap, smol, anyhow.
-- Used by: CI via `just test-file-compatibility` (runs `rnote-cli test` over `misc/file-tests/*.rnote`).
+These sources are upstream 0.14.2 and are not modified. They remain the reference for behaviour, sizes, texts and settings. They are built with Meson and `just`; see `BUILDING.md` and `AGENTS.md`.
 
-**rnote-ui:**
-- Purpose: GTK4/libadwaita desktop application.
-- Location: `crates/rnote-ui/src/`
-- Contains: `main.rs`, `app/` (`RnApp` + `appactions.rs`), `appwindow/` (`RnAppWindow`, actions, appsettings), `canvas/` (`RnCanvas` — `input.rs` pointer/pen event handling, `canvaslayout.rs`, `imexport.rs`), `canvaswrapper.rs`, `penssidebar/` (per-pen config pages), `settingspanel/`, `workspacebrowser/` (file rows, workspaces bar, actions), `dialogs/`, `colorpicker/`, `strokewidthpicker/`, `groupediconpicker/`, `iconpicker.rs`, `penpicker.rs`, `mainheader.rs`, `overlays.rs`, `sidebar.rs`, `strokecontentpaintable.rs`, `strokecontentpreview.rs`, `filetype.rs`, `globals.rs`, `env.rs`, `config.rs.in`, `boxed.rs`, `utils.rs`; resources in `crates/rnote-ui/data/ui/*.ui` + `style.css`, icons, screenshots; translations in `crates/rnote-ui/po/`.
-- Depends on: `rnote-engine` (with `ui` feature), GTK4 + libadwaita.
-- Used by: end users; builds the `rnote` binary via meson.
+### New engine (`engine/`)
 
-**web (archived — ready for Web v2 greenfield):**
-- Prior v1 prototype (`web/`, Svelte 5 + Zustand + Canvas2D) is archived at git tag `archive/web-v1`.
-- Preserved analysis, testing plan, lessons learned, and sample `.rnote` fixture live under `docs/legacy-web/`, alongside the full specification in `docs/RNOTE_FEATURE_SPEC.md` and `docs/WEB_V2_STARTER_BRIEF.md`.
+`engine/` is a separate Cargo workspace. It has no GTK, Cairo, Pango or GLib dependency and builds as a native library for Android and as WebAssembly for the browser.
 
-## Data Flow
+| Crate | Purpose |
+|---|---|
+| `engine/crates/ink-compose` | Geometry, pen paths, shape builders and styles. A port of `crates/rnote-compose` |
+| `engine/crates/ink-engine` | Document, store, history, pens, camera, file formats and the drawing protocol |
+| `engine/crates/ink-text` | Text layout and bundled fonts |
+| `engine/crates/ink-export` | Export to PDF, SVG, Xournal++ and raster images |
+| `engine/crates/ink-pdf` | PDF page import as SVG or bitmap |
+| `engine/crates/ink-transfer` | Shared import and export code |
+| `engine/crates/ink-android` | JNI bindings for Android |
+| `engine/crates/ink-web` | wasm-bindgen bindings for the browser |
+| `engine/crates/ink-web-transfer` | wasm-bindgen bindings for import and export |
 
-**Pen input → store mutation (desktop):**
-1. Pointer/keyboard events from `crates/rnote-ui/src/canvas/input.rs` become `PenEvent`s (with optional `ShortcutKey`).
-2. `Engine::handle_pen_event` (`crates/rnote-engine/src/engine/mod.rs`) dispatches to the active pen's `handle_event` via the `PenBehaviour` trait (`crates/rnote-engine/src/pens/penbehaviour.rs`).
-3. The pen state machine mutates `StrokeStore` components (inserting/updating `Stroke` + `ChronoComponent`/`RenderComponent`) and returns `EventResult<()>` with propagation + `WidgetFlags`.
-4. `Engine` coalesces widget changes; the UI redraws only what the flags mark dirty.
-5. Rendering: `EngineView` → per-stroke `gen_images`/`gen_svg` (`crates/rnote-engine/src/strokes/content.rs`) → cached in `RenderComponent` → drawn via `StrokeContentPaintable` (`crates/rnote-ui/src/strokecontentpaintable.rs`) with piet-cairo.
+The engine is the same in both apps: documents, tools, geometry, history, rendering commands and file format. `engine/README.md` lists the engine rules and build commands. `engine/parity` and `engine/matrix` compare the new engine with the upstream crates.
 
-**Save/load (desktop + CLI):**
-1. Load: bytes → `RnoteFile::load_from_bytes` (`crates/rnote-engine/src/fileformats/rnoteformat/mod.rs`) → gzip decompress → version extraction + dispatch (`VersionReq` matches on the wrapper version) → versioned module parse (maj0min13, maj0min9, maj0min6, maj0min5patch9, maj0min5patch8) with chained `try_from` migrations → `EngineSnapshot` → `Engine::load_snapshot`.
-2. Save: `Engine::take_snapshot` → `EngineSnapshot::save_as_bytes` → gzip-compressed JSON with the `rnotefile_wrapper` envelope.
+### Web app (`web/`)
 
-**Undo/redo:**
-- `Engine::record` (`crates/rnote-engine/src/engine/mod.rs`) pushes a `HistoryEntry` — `Arc`-shared `SlotMap`/`SecondaryMap` component maps + `chrono_counter` — onto the store's history; `undo`/`redo` swap the current entry in place. See `crates/rnote-engine/src/store/mod.rs`.
+- Svelte 5, TypeScript and Vite.
+- Uses the engine as WebAssembly through `ink-web` and `ink-web-transfer`.
+- Draws with Canvas2D in `web/src/editor/renderer.ts`.
+- Keeps workspaces in the browser's private file system or a folder picked with the File System Access API.
+- Loads, saves, imports and exports in workers where possible.
 
-**Engine tasks:**
-- Background work travels over `EngineTaskSender`/`EngineTaskReceiver` (`crates/rnote-engine/src/engine/mod.rs`): `UpdateStrokeWithImages`, `AppendImagesToStroke`, `BlinkTypewriterCursor`, `Zoom`, `Quit`. `crates/rnote-engine/src/tasks.rs` provides the `PeriodicTaskHandle` spawner (used for the typewriter cursor blink in `crates/rnote-engine/src/pens/typewriter/mod.rs`).
+See `docs/web/ARCHITECTURE.md`.
 
-## Key Abstractions
+### Android app (`android/`)
 
-**Engine, EngineView, EngineViewMut:**
-- Purpose: Central state holder (document, store, camera, config, penholder, animation, task channels) and the only public mutation surface for frontends; views expose read-only/mutable borrows without the penholder.
-- Location: `crates/rnote-engine/src/engine/mod.rs`
-- Pattern: Struct-of-parts with `engine_view!` / `engine_view_mut!` macros; `Engine` is not `Send`, so frontends own it on the UI thread.
+- Kotlin and Jetpack Compose, package `com.rnote.android`, version 0.1.3.
+- Uses the engine through JNI in `android/app/src/main/java/com/rnote/android/engine/Native.kt`.
+- Draws on one Android `View` with 512 px tiles in `android/app/src/main/java/com/rnote/android/canvas`.
+- Keeps notes in a private folder or in a folder picked with the Storage Access Framework.
+- Minimum Android 10 (API 29).
 
-**StrokeStore (ECS):**
-- Purpose: Owns all stroke state; entities are `StrokeKey`s, components are typed secondary maps; systems are methods grouped by component.
-- Location: `crates/rnote-engine/src/store/mod.rs` + `stroke_comp.rs`, `trash_comp.rs`, `selection_comp.rs`, `chrono_comp.rs`, `render_comp.rs`, `keytree.rs`
-- Pattern: slotmap `SlotMap`/`SecondaryMap` with `Arc`-shared values; serialized as `stroke_store` in the file format.
+See `docs/android/ARCHITECTURE.md`.
 
-**Stroke enum + Content trait:**
-- Purpose: The five stroke variants (BrushStroke, ShapeStroke, TextStroke, VectorImage, BitmapImage) share rendering/image/SVG behavior through the `Content` trait.
-- Location: `crates/rnote-engine/src/strokes/stroke.rs`, `crates/rnote-engine/src/strokes/content.rs`, `crates/rnote-engine/src/strokes/resize.rs`
-- Pattern: Tagged enum with trait dispatch; each variant has its own module (`brushstroke.rs`, `shapestroke.rs`, `textstroke.rs`, `vectorimage.rs`, `bitmapimage.rs`).
+## How the engine is shared
 
-**Pen / PenBehaviour / PenHolder:**
-- Purpose: Pens are state machines over `PenEvent` streams; `PenHolder` owns one instance per pen mode and routes events.
-- Location: `crates/rnote-engine/src/pens/penbehaviour.rs`, `pens/penholder.rs`, `pens/penmode.rs`, `pens/shortcuts.rs`; pens in `pens/brush.rs`, `eraser.rs`, `selector/`, `shaper.rs`, `typewriter/`, `tools/` (laser, offsetcamera, verticalspace, zoom); config in `pens/pensconfig/`.
-- Pattern: Trait `PenBehaviour: DrawableOnDoc` with `handle_event(&mut self, event, ...) -> EventResult`; per-pen config structs with `PenStyle` variants.
+The engine owns all behaviour. The platform bindings convert types and do nothing else.
 
-**Document + Camera:**
-- Purpose: `Document` is the page geometry (position, size, layout, format, background, config); `Camera` is the view transform into document space (offset, zoom, rotation, scale factor).
-- Location: `crates/rnote-engine/src/document/mod.rs`, `crates/rnote-engine/src/camera.rs`
-- Pattern: Plain serializable structs (`document` JSON key); transform math via nalgebra.
+- **State:** one engine owns the document, strokes, selection, history, camera and configuration. The apps own the engine on the main thread.
+- **Platform-neutral drawing:** strokes are drawn into a scene of generic commands (`engine/crates/ink-compose/src/scene.rs`). The engine encodes the scene as a flat list of numbers (`engine/crates/ink-engine/src/protocol.rs`): commands for save, restore, transform, clip, fill and stroke, followed by path elements. The numbers are a stable protocol.
+- **Replay:** the web renderer decodes the list and calls Canvas2D; the Android renderer decodes it and calls Android `Canvas`. Both apps draw tiles of 512 px with two layers: the page below ink, and the ink.
+- **Settings:** configuration crosses the boundary as JSON with the field names of desktop Rnote. Unknown fields survive a round trip.
+- **Input:** pen samples cross as lists of numbers, with coordinates, pressure and time supplied by the caller. The engine never reads a clock.
+- **Android:** the JNI layer passes objects as pointers in a `long`. Kotlin frees each object once and uses an engine on the main thread. Snapshots, pictures, exporters and PDFs may move to other threads.
+- **Web:** the wasm-bindgen layer passes stroke keys as `u64` (`BigInt`) and rectangles and samples as arrays. Document and transfer work runs in workers on copies.
 
-**EngineSnapshot + Snapshotable:**
-- Purpose: Immutable capture of engine state for save/load, undo/redo, and autosave.
-- Location: `crates/rnote-engine/src/engine/snapshot.rs`
-- Pattern: Trait `Snapshotable` with `extract_snapshot_data()` / `restore_from_snapshot_data()`; `EngineSnapshot` bundles document, store, camera, and config.
+## Data flow
 
-**File format traits + versioned modules:**
-- Purpose: `FileFormatLoader`/`FileFormatSaver` abstract file IO; `XmlLoadable`/`XmlWritable`/`ToXmlAttributeValue`/`FromXmlAttributeValue` support the `.xopp` format.
-- Location: `crates/rnote-engine/src/fileformats/mod.rs`, `fileformats/rnoteformat/` (mod.rs + maj0min13.rs, maj0min9.rs, maj0min6.rs, maj0min5patch9.rs, maj0min5patch8.rs), `fileformats/xoppformat.rs`
-- Pattern: Trait objects per format; version-specific modules with `VersionedFile`-style serde and migration steps.
+### Web
 
-**Shape / Shapeable / Style / Transform:**
-- Purpose: Compose-level geometry — the `Shape` tagged enum (line, rectangle, ellipse, polygon, polyline, quadbez, cubbez, arrow), styling options (smooth/rough/textured), and affine transforms.
-- Location: `crates/rnote-compose/src/shapes/`, `crates/rnote-compose/src/style/`, `crates/rnote-compose/src/transform/`
-- Pattern: `Shapeable` trait over `Shape`; `Transformable` trait over affine transforms; styles are serde-enum tagged (`smooth`, `rough`, `textured`).
+1. Pointer events go to `web/src/editor/input.ts`, which builds pen events and calls the open `Editor`.
+2. `Editor` in `web/src/editor/editor.ts` calls the WebAssembly engine.
+3. The engine changes the document and returns flags and a draw list for the changed view.
+4. `web/src/editor/renderer.ts` redraws affected tiles in slices and replays the live stroke on its own canvas.
+5. Loading, saving and export go through workers in `web/src/editor/document-client.ts` and `transfer-client.ts`.
+6. Workspace operations go through `web/src/workspace/store.ts` with a private, folder or memory backend.
 
-## Entry Points
+### Android
 
-**rnote-ui (`rnote` binary):**
-- Location: `crates/rnote-ui/src/main.rs`
-- Triggers: `just run-ui`, meson-installed desktop entry; `main()` sets up tracing, env, i18n, then runs `RnApp` (`crates/rnote-ui/src/app/mod.rs`), which builds `RnAppWindow` → `RnCanvasWrapper` → `RnCanvas`.
-- Responsibilities: Wire GTK widgets to `Engine` calls; translate GTK events into `PenEvent`s; render engine content via `StrokeContentPaintable`; file IO through `workspacebrowser/` + `dialogs/` + `canvas/imexport.rs`.
+1. `CanvasView` translates `MotionEvent`s into pointer events and gives them to `PointerInput`.
+2. `Editor` holds one engine and renderer per open note and calls the engine through `Engine`.
+3. The renderer draws tiles on background threads and replays the live stroke and overlays in the window on the main thread.
+4. Page borders and the origin are drawn over the tiles every frame at the current scale.
+5. Notes, workspaces, settings, recovery copies and transfers run on background dispatchers and never read or write files on the main thread.
 
-**rnote-cli (`rnote-cli` binary):**
-- Location: `crates/rnote-cli/src/main.rs`
-- Triggers: `just run-cli`, CI `just test-file-compatibility`.
-- Responsibilities: clap subcommands (`test`, `import`, `export` with sub-formats, `create`, `thumbnail`) driving the engine headlessly with `smol::block_on`.
+## Boundaries and rules
 
-## Error Handling
+- The upstream crates in `crates/` are the reference and are not changed.
+- The new engine writes and reads the same `.rnote` format. It is tested against the fixtures in `misc/file-tests/` and `misc/examples/example.rnote`.
+- Seeds are `u64` above the safe JavaScript integer range; files are parsed and saved in Rust, not in JavaScript.
+- Brush strokes are always drawn with rounded ends; the stored `line_cap` does not change that for brush strokes.
+- The eraser ignores text and images, as on desktop.
+- The engine clamps the camera; the drawing area does not.
+- Pen buttons and their actions live only in the engine configuration under `pens.shortcuts`.
+- Intended differences from desktop are listed in `docs/web/DIVERGENCES.md`.
 
-**Strategy:** Fail-closed with typed errors — `anyhow::Result` + `Context` throughout the engine and CLI for load/save/import/export; `thiserror` for task errors; UI shows dialogs for user-facing failures; versioned file loading errors on unknown/malformed versions rather than guessing.
+## Further reading
 
-- CLI: `main() -> anyhow::Result<()>`, `{e:?}` debug logging on failure.
-- UI: `glib::ExitCode` from `main`; error dialogs in `crates/rnote-ui/src/dialogs/`.
-
-## Cross-Cutting Concerns
-
-**Logging:** `tracing` + `tracing-subscriber` with env-filter; `RUST_LOG` configured in the `justfile` (`rnote=debug, rnote-cli=debug, rnote-engine=debug, rnote-compose=debug`); `setup_tracing()` in `crates/rnote-ui/src/main.rs`.
-
-**Caching:** `RenderComponent` caches generated images and (UI feature) `gtk4::gsk::RenderNode`s per stroke.
-
-**Storage:** `.rnote` = gzip-compressed versioned JSON (`rnotefile_wrapper`); `EngineSnapshot` is the serialized unit. App settings live in GSettings (schema generated from `crates/rnote-ui/src/config.rs.in` by meson).
-
-**Concurrency:** smol + futures channels (`mpsc`/`oneshot`) for engine tasks; `blocking` for file IO; rayon for parallel export/rendering; `RwLock`-protected `EngineConfig`.
-
-**i18n:** gettext-rs with `crates/rnote-ui/po/` catalogs; meson `i18n` module; translation updates via `.github/workflows/update-translations.yml`.
-
-**Rendering:** piet-cairo over cairo-rs for stroke rendering; librsvg/usvg for SVG; the `image` crate for bitmaps; `AudioPlayer` (`rodio`) for pen sounds (engine `ui` feature).
-
-**Further reading:** per-module internals live in `docs/` — `docs/RNOTE_FEATURE_SPEC.md`, `docs/WEB_V2_STARTER_BRIEF.md`, `docs/engine.md`, `docs/store.md`, `docs/file-format.md`, `docs/strokes.md`, `docs/compose.md`, `docs/pens.md`, `docs/rendering.md`, `docs/import-export.md`, `docs/ui-cli.md`, `docs/schema-reference.md`, `docs/web-native-notes.md`, and `docs/legacy-web/`.
+- `STRUCTURE.md`: directory layout.
+- `docs/README.md`: documentation index.
+- `docs/web/ARCHITECTURE.md`: web app design.
+- `docs/android/ARCHITECTURE.md`: Android app design.
+- `docs/file-format.md`: `.rnote` container and migrations (written for `crates/`; the same format in `engine/`).
+- `engine/README.md`: engine crates and commands.

@@ -1,5 +1,7 @@
 # Rendering pipeline
 
+This document describes rendering in the upstream desktop sources in `crates/` (Rnote 0.14.2). The shared engine records drawing as platform-neutral commands (`engine/crates/ink-compose/src/scene.rs`, encoded in `engine/crates/ink-engine/src/protocol.rs`) and each app replays them; see `docs/web/ARCHITECTURE.md` and `docs/android/ARCHITECTURE.md`.
+
 Rnote renders strokes by generating bitmap images and caching them per
 stroke. SVG is used for export, not for real-time rendering.
 

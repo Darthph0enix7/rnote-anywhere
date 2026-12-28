@@ -1,6 +1,8 @@
 # .rnote file format
 
-This document describes the `.rnote` container and the serialized
+This document describes the `.rnote` format of the upstream desktop sources in `crates/` (Rnote 0.14.2). The shared engine in `engine/crates/ink-engine` reads and writes the same format; checked details are in `docs/web/VERIFIED_FINDINGS.md`.
+
+It covers the `.rnote` container and the serialized
 engine snapshot schema used by current versions. It also describes the
 versioned migration chain for older files.
 
@@ -9,27 +11,24 @@ versioned migration chain for older files.
 The `.rnote` file is a gzip-compressed JSON document.
 
 - Compression: gzip (RFC 1952).
-- Top-level JSON wrapper name: `rnotefile_wrapper`.
-- Wrapper fields:
+- Top-level JSON object fields:
   - `version`: SemVer string (`semver::Version`).
   - `data`: JSON payload for the current or older file format version.
 
-Implementation: `crates/rnote-engine/src/fileformats/rnoteformat/mod.rs`.
+Upstream implementation: `crates/rnote-engine/src/fileformats/rnoteformat/mod.rs`. The shared engine implements the same format in `engine/crates/ink-engine/src/fileformats/rnoteformat/mod.rs`.
 
-### Wrapper schema (logical)
+### Wrapper schema
 
 ```json
 {
-  "rnotefile_wrapper": {
-    "version": "0.13.0",
-    "data": { ... }
-  }
+  "version": "0.14.2",
+  "data": { ... }
 }
 ```
 
-The wrapper itself is not nested in the actual file; the struct is
-annotated with `#[serde(rename = "rnotefile_wrapper")]` and serializes
-at the root.
+The Rust struct is named `RnotefileWrapper` and annotated with
+`#[serde(rename = "rnotefile_wrapper")]`, but that name is not a key in
+the file. The `version` and `data` fields are at the root.
 
 ## Current format
 

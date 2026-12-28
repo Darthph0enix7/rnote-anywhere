@@ -1,7 +1,9 @@
 # Rnote — Complete Software & Feature Specification
 
+This document is the feature and UX specification reference for the upstream desktop Rnote 0.14.2 sources in `crates/`, with notes on additions made by the web and Android apps.
+
 > **Purpose:** Exhaustive, ground-truth specification of the entire Rnote application — every feature, format, layout, pattern, brush, shape, fill, constraint, selection rule, tool, setting, shortcut, audio cue, and import/export behavior.
-> **Verified against:** Upstream Rust crates (`crates/rnote-compose`, `crates/rnote-engine`, `crates/rnote-ui`, `crates/rnote-cli`) at workspace version `0.14.2`, plus documented web-port additions/divergences preserved in `docs/legacy-web/` and git tag `archive/web-v1`.
+> **Verified against:** Upstream Rust crates (`crates/rnote-compose`, `crates/rnote-engine`, `crates/rnote-ui`, `crates/rnote-cli`) at workspace version `0.14.2`, plus the app additions and intended differences listed in `docs/web/DIVERGENCES.md`.
 
 ---
 
@@ -14,10 +16,9 @@
 | **Bundled Engine Assets** | `crates/rnote-engine/data/` | `fonts/` (4 TTF fonts) and `sounds/` (50 WAV files for marker, brush, typewriter). |
 | **Desktop UI (GTK4/libadwaita)** | `crates/rnote-ui/src/` & `crates/rnote-ui/data/` | Window shell, sidebar, overlays, pen pages, color/width pickers, settings panel, workspace browser, dialogs, GSettings schema (`app.gschema.xml.in`), `.ui` templates, `shortcuts.ui`, icons, translations. |
 | **Headless CLI** | `crates/rnote-cli/src/` | `test`, `import`, `export` (`doc`, `doc-pages`, `selection`), `thumbnail`, `create`. |
-| **Rust Internals Docs** | `docs/` | 12 deep-dive technical docs (`file-format.md`, `engine.md`, `store.md`, `strokes.md`, `compose.md`, `pens.md`, `rendering.md`, `import-export.md`, `ui-cli.md`, `schema-reference.md`, `web-native-notes.md`). |
-| **Legacy Web Handoff Docs & Fixture** | `docs/legacy-web/` | `CONTEXT.md`, `TESTING_PLAN.md` (10 phases + 9 combination matrices), `CAMERA.md`, `notes/01..08` (lessons learned), `examples/example.rnote` (1.3 MB test note). |
-| **Legacy Web Code Archive** | Git tag `archive/web-v1` | Full reversible snapshot of the prior Svelte 5 + TypeScript + Canvas2D prototype (`web/`) before workspace cleanup. |
-| **Compatibility Test Fixtures** | `misc/file-tests/` | Legacy `.rnote` files (`v0-5-5`, `v0-5-13`, `v0-6-0`, `v0-9-0-test.rnote`) verified by `rnote-cli test`. |
+| **Upstream Reference Docs** | `docs/` | `file-format.md`, `engine.md`, `store.md`, `strokes.md`, `compose.md`, `pens.md`, `rendering.md`, `import-export.md`, `ui-cli.md`, `schema-reference.md`, and this specification. They describe the upstream desktop sources in `crates/`. |
+| **New Engine and Apps** | `engine/`, `web/`, `android/` | Shared Rust engine, web app and Android app. Docs are in `engine/README.md`, `docs/web/` and `docs/android/`. |
+| **Compatibility Test Fixtures** | `misc/file-tests/`, `misc/examples/` | Older `.rnote` files (`v0-5-5`, `v0-5-13`, `v0-6-0`, `v0-9-0-test.rnote`) verified by `rnote-cli test`, plus `example.rnote` for tests and comparisons. |
 
 ---
 
@@ -90,9 +91,9 @@ All predefined formats store portrait dimensions in **millimeters**; `Orientatio
 | `IsometricGrid` | `"isometric_grid"` | **No horizontal lines.** Tile width `spacing * √3`, height `spacing` (`pattern_size[1]`): 2 diagonals `(0,0)→(w,h)` and `(0,h)→(w,0)` + 2 verticals at `x=0` and `x=w/2` (`±30°` triangular lattice). | W disabled, H enabled |
 | `IsometricDots` | `"isometric_dots"` | Staggered hexagonal lattice of hexagons (`HEXAGON_HEIGHT = 2.0`), one at `(0,0)` and one at `(w*0.5, spacing*0.5)` where `w = spacing * √3`, `spacing = pattern_size[1]`. | W disabled, H enabled |
 
-- **Tiling Origin:** Pattern tiles repeat in multiples of `tile_size()` anchored at document origin `(0, 0)` (note: legacy `web/` anchored at `(doc.x, doc.y)` — identical for fixed/semi-infinite, shifted only in negative-origin infinite docs).
+- **Tiling Origin:** Pattern tiles repeat in multiples of `tile_size()` anchored at document origin `(0, 0)`. The web and Android apps anchor at the origin too.
 - **`optimize_printing` / `optimize_epd` behavior:** If background `luma() > 0.5`, forces white paper and keeps `pattern_color`; if dark background (`luma() <= 0.5`), forces white paper and brightness-inverts `pattern_color`.
-- **Legacy Web Extension (`pattern_width`):** Optional multiplier (`0.25×..4.0×`, default `1.0`) scaling pattern line thickness and dot radius for high-brightness displays (absent in Rust `.rnote` files → defaults to `1.0×`). Also remember: **do not** scale dot radius by `1/zoom` when zooming out, or dots merge into a solid sheet.
+- **App addition (`pattern_width`):** Optional multiplier (`0.25×..4.0×`, default `1.0`) scaling pattern line thickness and dot radius for high-brightness displays (absent in Rust `.rnote` files, defaults to `1.0×`). Also remember: **do not** scale dot radius by `1/zoom` when zooming out, or dots merge into a solid sheet.
 
 ---
 
@@ -148,9 +149,9 @@ All predefined formats store portrait dimensions in **millimeters**; `Orientatio
 
 | Style | Serde tag | Layer | Default Width | Default Color | Default Pressure Curve | Default Line Cap | Seed |
 |---|---|---|---|---|---|---|---|
-| `Marker` | `"marker"` | `StrokeLayer::Highlighter` *(drawn underneath images? Note: layer order is `Document < Image < Highlighter < UserLayer(0)`)* | `12.0` | Black (`a=1.0` in Rust engine; UI/web often sets `a=0.5`) | `Const` | `Straight` (Rust) / `Rounded` (legacy web preference) | None |
-| `Solid` *(Default)* | `"solid"` | `StrokeLayer::UserLayer(0)` | `2.0` | Black (`a=1.0`) | `Linear` | `Straight` (Rust) / `Rounded` (legacy web) | None |
-| `Textured` | `"textured"` | `StrokeLayer::UserLayer(0)` | `6.0` | Black (`a=1.0`), `density=5.0` (`0.1..100`), `Normal` | `Linear` | N/A (Rust) / `Rounded` vs `Straight` (web `roughbristle`) | Random `u64` per stroke |
+| `Marker` | `"marker"` | `StrokeLayer::Highlighter` *(drawn underneath images? Note: layer order is `Document < Image < Highlighter < UserLayer(0)`)* | `12.0` | Black (`a=1.0` in Rust engine; UI/web often sets `a=0.5`) | `Const` | `Straight` (Rust) / drawn with rounded ends (apps) | None |
+| `Solid` *(Default)* | `"solid"` | `StrokeLayer::UserLayer(0)` | `2.0` | Black (`a=1.0`) | `Linear` | `Straight` (Rust) / drawn with rounded ends (apps) | None |
+| `Textured` | `"textured"` | `StrokeLayer::UserLayer(0)` | `6.0` | Black (`a=1.0`), `density=5.0` (`0.1..100`), `Normal` | `Linear` | N/A (Rust) / Dots or Bristles (apps) | Random `u64` per stroke |
 
 - **Width bounds:** `0.1 ..= 500.0`. Preset swatches in UI: `2.0 / 6.0 / 12.0` (GSettings) or `2.0 / 8.0 / 16.0` (code/web).
 - **Brush input overshoot:** `Down` outside `document.bounds().loosened(30.0)` is ignored (`INPUT_OVERSHOOT = 30.0`).
@@ -182,10 +183,11 @@ Applied to `stroke_width` via `Element.pressure` (`[0.0, 1.0]`, non-stylus defau
 - **Dash scaling formula:** Non-dotted vectors scale by `stroke_width * e` (`e = 2.718281828...`). When `LineCap == Rounded`, odd indices (gaps) add `+ 2.0 * stroke_width` to compensate for round cap protrusion.
 - **Variable-width Smooth PenPath rendering:** Subdivides segments (max 5 subsegments, max hitbox diag `15.0`), computes left/right offset contours with rounded caps, fills solid path.
 
-### 5.5 Textured Brush — Rust Original vs Web-Evolved Engine
+### 5.5 Textured Brush — Rust Original vs Heavy Oil Bristles
 - **Upstream Rust (`style/textured/`):** Treats each segment as a straight rectangle `line_length × stroke_width`, places `round(area * 0.1 * density)` rotated ellipses (`radii = [1.2, 0.3] * (1 + 0.1*w) * [0.8..1.25]`, angle `±π/8`), uniform along length, lateral Y sampled from `TexturedDotsDistribution`: `Uniform`, `Normal` (`σ = halfW/3`), `Exponential`, or `ReverseExponential` (clipped, fallback uniform), using `Pcg64` with `advance_seed()` per segment. **Known issue:** heavy on Canvas2D and very slow at high densities.
-- **Web-Evolved Replacement (`Heavy Oil Bristles` / `roughbristle` in `docs/legacy-web/`):**
-  - 14 continuous vector bristle ribbons across `u ∈ [-1, 1]` with deterministic lateral jitter, batched into 3 `Path2D` gradient tiers (`Core` `|u|<0.35` at `0.95α`, `Mid` `0.35..0.70` at `0.86α`, `Outer` `≥0.70` at `0.78α` with `12%` edge fray skips), smooth value-noise wobble, **zero-jitter absolute arc-length resampling** (`s = 0, step, 2*step...` so existing strokes never swim while extending), and true **Filbert Round Dome** (`capOffset(u) = (1 - √(1-u²)) * min(w/2, totalArc/2.2)`) vs **Flat Chisel Straight** caps. Runs in `<0.15ms`.
+- **Heavy Oil Bristles (app addition in `engine/crates/ink-engine/src/strokes/bristles.rs`):**
+  - A texture option of the textured style. Stored as Rnote's textured style plus a `texture` field on the stroke; desktop ignores the field and draws its dots. The default is upstream's dots.
+  - Draws 14 continuous bristle ribbons in three opacity tiers with rounded or flat end profiles, and resamples by absolute arc length so finished parts do not move while a stroke grows. It is fast enough for the browser and Android.
 
 ---
 
@@ -195,7 +197,7 @@ Applied to `stroke_width` via `Element.pressure` (`[0.0, 1.0]`, non-stylus defau
 - **`ShaperStyle`:** `Smooth` (default) or `Rough`.
 - **Rough defaults (`RoughOptions`):** `stroke_width = 2.4`, `stroke_color = BLACK`, `fill_color = None`, `fill_style = Hachure`, `hachure_angle = -0.715585 rad` (`-41°`), `seed = None` (random `u64` per gesture, advanced per emitted shape), `ROUGH_BOUNDS_MARGIN = 20.0`.
 - **Highlight Mode:** `highlight_mode` bool (default `false`), `highlight_opacity = 0.45`. Overrides both `stroke_color` and non-transparent `fill_color` alpha on generated shapes.
-- **All 7 `FillStyle` Variants (`roughoptions.rs`):** `Solid`, `Hachure` *(default)*, `ZigZag`, `ZigZagLine`, `Crosshatch`, `Dots`, `Dashed`. (Legacy web built a custom frozen-grid `drawDotsFill` to avoid rough.js dot jitter & alpha accumulation.)
+- **All 7 `FillStyle` Variants (`roughoptions.rs`):** `Solid`, `Hachure` *(default)*, `ZigZag`, `ZigZagLine`, `Crosshatch`, `Dots`, `Dashed`.
 - **All 5 `ConstraintRatio` Variants (`constraints.rs`):**
   - Default `Constraints`: `enabled = false`, `ratios = {OneToOne, Horizontal, Vertical}` (`ThreeToTwo` and `Golden` (`1.618`) available in UI).
   - **Ctrl key** temporarily inverts `constraints.enabled` during Shaper gestures.
@@ -213,7 +215,7 @@ When `EngineConfig.snap_positions` is enabled (Snaps Shaper `Down`/`Up`, Selecto
 | **Line** *(Default)* | `"line"` | 1-drag: `Down`→`Up`. Always H/V constrained. | `1 × Shape::Line` |
 | **Arrow** | `"arrow"` | 1-drag: `Down`→`Up`. Tip length `10 * (1 + 0.18*w)`, obtuse stem angle `13π/16` (`146.25°`). | `1 × Shape::Arrow` |
 | **Rectangle** | `"rectangle"` | 1-drag: `Down`→`Up`. Center `(start+end)/2`, half-extents. | `1 × Shape::Rectangle` |
-| **Grid** | `"grid"` | **Rust 3-step (2 releases):** Drag 1 defines first cell (`min 2×2`), release enters `FirstCellFinished`; click+drag 2 expands `cols × rows` (capped `100 × 100`), release emits individual `Line` strokes (`(cols+1)*(rows+1)` grid). *(Legacy web made this a 2-phase single `Grid` shape with fill support.)* | `N × Shape::Line` *(Rust)* / `1 × Grid` *(Web)* |
+| **Grid** | `"grid"` | **3-step (2 releases):** Drag 1 defines first cell (`min 2×2`), release enters `FirstCellFinished`; click+drag 2 expands `cols × rows` (capped `100 × 100`), release emits individual `Line` strokes (`(cols+1)*(rows+1)` grid). | `N × Shape::Line` |
 | **CoordSystem2D** | `"coord_system_2d"` | 1-drag from `+Y` tip (`tip_y`) to `+X` tip (`tip_x`); `center = [tip_y.x, tip_x.y]`. | `4 × Shape::Line` (up/down/right/left) |
 | **CoordSystem3D** | `"coord_system_3d"` | 1-drag from `+Z` tip (`tip_z`) to `+Y` tip (`tip_y`); isometric X offset `(‖center-z‖ + ‖center-y‖)/4`. | `6 × Shape::Line` |
 | **QuadrantCoordSystem2D** | `"quadrant_coord_system_2d"` | 1-drag from `tip_y` to `tip_x`. | `2 × Shape::Line` (`+Y`, `+X`) |
@@ -267,7 +269,7 @@ When `EngineConfig.snap_positions` is enabled (Snaps Shaper `Down`/`Up`, Selecto
 ### 8.3 Manipulation (`Translate`, `Rotate`, `Resize`) & Actions
 - **Translate:** Drag inside selection box; snaps `SnapCorner` (closest corner to drag point) via `document.snap_position`; threshold `1.414 / total_zoom` doc units; translates strokes + cached render images.
 - **Rotate:** Drag circular handle at right midpoint (`maxs.x + 9/zoom, midY`, radius `9/zoom`); threshold `0.2°`; draws red rotation cross indicator (`#f66151`); rotates strokes around `selection_bounds.center()`. *(Note: holding `Ctrl` checks modifier in Rust selector code.)*
-- **Resize:** Drag any of 4 corner square handles (`18×18 / zoom`); pivot = **opposite corner**; minimum extent `2.0 / total_zoom`; scales relative to current `selection_bounds` (self-correcting per-frame ratio); aspect-ratio locked when `resize_lock_aspectratio` or `Ctrl` (Rust) / `Shift` (web) is held.
+- **Resize:** Drag any of 4 corner square handles (`18×18 / zoom`); pivot = **opposite corner**; minimum extent `2.0 / total_zoom`; scales relative to current `selection_bounds` (self-correcting per-frame ratio); aspect-ratio locked when `resize_lock_aspectratio` or `Ctrl` is held.
   - **Crucial Scaling Rule:** Affine strokes (`Rectangle`, `Ellipse`, `VectorImage`, `BitmapImage`, `TextStroke`) scale their `Transform` affine matrix around pivot; `BrushStroke`/`ShapeStroke` scale stroke width by `√(sx * sy)`. Rerenders cached images when bounds scale beyond `1.5×` or `< 1/1.5×` (`RERENDER_BOUNDS_FACTOR = 1.5`).
 - **Selection Actions & Keys:**
   - `Ctrl+A`: Select all rendered strokes.

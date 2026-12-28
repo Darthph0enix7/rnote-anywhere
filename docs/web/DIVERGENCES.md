@@ -1,4 +1,4 @@
-# Web v2: intended differences from desktop Rnote
+# The web app: intended differences from desktop Rnote
 
 Every place where we deliberately behave differently from upstream 0.14.2. Anything not listed here should match, and a mismatch is a bug.
 
@@ -24,14 +24,12 @@ Every place where we deliberately behave differently from upstream 0.14.2. Anyth
 
 ## Our own additions
 
-Agreed with Adam. Not implemented yet: flat brush ends, and the fixed order for constraints, which comes with the shape tools. See [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md), section 6.
+These additions are built into the shared engine in `engine/` and follow the same rules in the web and Android apps.
 
 - Heavy Oil Bristles brush, an option of the textured style. The default is upstream's dots. Stored as Rnote's textured style plus a `texture` field on the stroke. Desktop ignores the field, draws its dots, and drops the field when it saves.
-- Optional flat ends for brush strokes, stored in an extra field.
 - Adjustable background line thickness (`pattern_width`), stored in an extra field.
 - Pages narrower than the view are centred horizontally (fixed and continuous layouts).
 - The curved brush keeps its final point, which desktop drops.
-- Constraint ties are resolved in a fixed order.
 - An unfinished stroke is dropped when a second finger turns the touch into a gesture. Desktop keeps it.
 - Bold, italic and reset in the typewriter bar also apply to text typed afterwards. On desktop they only change selected text.
 - The emoji picker offers single emoji. Families, skin tones and flags are left out, because the bundled font draws them in parts.
@@ -42,3 +40,5 @@ Agreed with Adam. Not implemented yet: flat brush ends, and the fixed order for 
 - Text tool: typing into an existing text is a change of its own. Desktop merges it into the change before it, so one undo removes both.
 - Workspace dialog, "Open Workspace Folder" and the directory row: a web page never learns the path of a folder, only its name. The directory row shows the folder's name (a private workspace shows "In this browser"). "Open Workspace Folder" in the folder menu picks a folder on the computer and adds it as a workspace (or selects the workspace that already has it), where desktop opens the system file manager. A private workspace can only be switched to a folder while it is empty, and the directory button is disabled when the browser has no folder picker (Chrome, Edge and Brave have it).
 - Workspace file list: the menu wording is the desktop's ("Create new Folder", "Open Workspace Folder"); a picked folder changes the workspace only when Apply is pressed, and Cancel changes nothing.
+
+Agreed but not built yet: flat ends for brush strokes, stored in an extra field, and a fixed order for constraint ties.

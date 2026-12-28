@@ -2,13 +2,13 @@
 
 Purpose: the lead verifies the web app feature by feature against desktop Rnote 0.14.2 (upstream Rust, `crates/`). A missing entry means a missing feature.
 
-Sources, in priority order: `crates/rnote-ui/data/ui/*.ui` and `crates/rnote-ui/src` (GTK4/libadwaita UI), `crates/rnote-ui/data/app.gschema.xml.in` (GSettings schema), then `crates/rnote-engine/src` and `crates/rnote-compose/src` (behaviour, ranges, defaults). `docs/RNOTE_FEATURE_SPEC.md` and `docs/web-v2/VERIFIED_FINDINGS.md` were used only as a cross-check; where they disagree with the source the source wins.
+Sources, in priority order: `crates/rnote-ui/data/ui/*.ui` and `crates/rnote-ui/src` (GTK4/libadwaita UI), `crates/rnote-ui/data/app.gschema.xml.in` (GSettings schema), then `crates/rnote-engine/src` and `crates/rnote-compose/src` (behaviour, ranges, defaults). `docs/RNOTE_FEATURE_SPEC.md` and `docs/web/VERIFIED_FINDINGS.md` were used only as a cross-check; where they disagree with the source the source wins.
 
 Format: `ID | Feature | Source (file:line) | Web status | Note`. One row per separately testable behaviour. `Web status` is left as `?` for the lead to fill in. `Note` marks what cannot exist in a browser, or must differ there.
 
 Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-ui/` = `crates/rnote-ui/src/`, `engine/` = `crates/rnote-engine/src/`, `compose/` = `crates/rnote-compose/src/`.
 
-> **Web status**, filled by the interface worker: `done` = built in the web interface, `different` = built another way (reason given), `missing` = not built (reason given), `not possible` = the browser cannot do it. The status describes the code, not a finished test run: the interface could not be compiled or run here (no shell), so the lead should verify.
+> **Web status**: `done` = built in the web app, `different` = built another way (reason given), `missing` = not built (reason given), `not possible` = the browser cannot do it.
 
 ---
 
@@ -133,9 +133,9 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | BRUSH-21 | Solid preset default width 2.0 | compose/style/smooth/smoothoptions.rs:40-46 | done |  |
 | BRUSH-22 | Textured preset default width 6.0; dots radii [1.2, 0.3]; radii weight 0.1; density 5.0; distribution Uniform; stroke colour black; seed None | compose/style/textured/texturedoptions.rs:34-53 | done |  |
 | BRUSH-23 | Brush popovers have a close (X) button | ui/penssidebar/brushpage.ui:75-81,158-164; rnote-ui/penssidebar/brushpage.rs:202-215 | different (the bar has a Hide button instead of a popover close) |  |
-| BRUSH-24 | Marker and Solid use the Smooth style (single filled path; translucent overlaps do not darken) | engine/pens/pensconfig/brushconfig.rs:140-160; docs/web-v2/VERIFIED_FINDINGS.md (pen path fill) | done |  |
-| BRUSH-25 | Textured strokes ignore Bezier control points (segments treated as straight lines) | docs/web-v2/VERIFIED_FINDINGS.md (Textured) | done |  |
-| BRUSH-26 | Brush paths are drawn with rounded Bezier caps regardless of the stored `line_cap: straight` field | docs/web-v2/VERIFIED_FINDINGS.md (cap field trap) | done | Flat brush caps are the approved extension. |
+| BRUSH-24 | Marker and Solid use the Smooth style (single filled path; translucent overlaps do not darken) | engine/pens/pensconfig/brushconfig.rs:140-160; docs/web/VERIFIED_FINDINGS.md (pen path fill) | done |  |
+| BRUSH-25 | Textured strokes ignore Bezier control points (segments treated as straight lines) | docs/web/VERIFIED_FINDINGS.md (Textured) | done |  |
+| BRUSH-26 | Brush paths are drawn with rounded Bezier caps regardless of the stored `line_cap: straight` field | docs/web/VERIFIED_FINDINGS.md (cap field trap) | done | Flat brush caps are the approved extension. |
 | BRUSH-27 | A new random seed is generated per new textured stroke | engine/pens/pensconfig/brushconfig.rs:125-128 | done |  |
 
 ## Shaper page
@@ -195,7 +195,7 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | TYPE-14 | Alignment: `Fill` toggle | ui/penssidebar/typewriterpage.rs:148-153 | done |  |
 | TYPE-15 | Changing font, size or alignment also applies to the current text selection | rnote-ui/penssidebar/typewriterpage.rs:128-170,214-312 | done |  |
 | TYPE-16 | Typewriter text colour comes from the colour picker's stroke colour | rnote-ui/appwindow/mod.rs:883-892 | done |  |
-| TYPE-17 | Typewriter text width handle: dragging changes the stroke's max_width and the pen config | engine/pens/typewriter/penevents.rs; docs/web-v2/VERIFIED_FINDINGS.md (Typewriter) | done |  |
+| TYPE-17 | Typewriter text width handle: dragging changes the stroke's max_width and the pen config | engine/pens/typewriter/penevents.rs; docs/web/VERIFIED_FINDINGS.md (Typewriter) | done |  |
 | TYPE-18 | Ctrl+Backspace removes a word before the cursor | engine/pens/typewriter/penevents.rs:559-565 | done |  |
 | TYPE-19 | Ctrl+Delete removes a word after the cursor | engine/pens/typewriter/penevents.rs:575-585 | done |  |
 | TYPE-20 | Backspace removes one grapheme | engine/pens/typewriter/penevents.rs:563-565 | done |  |
@@ -217,8 +217,8 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | ERASER-04 | Eraser width spin: range 1..500, default 12, 0 decimals, increments 1 and 5 | rnote-ui/penssidebar/eraserpage.rs:146-155; engine/pens/pensconfig/eraserconfig.rs:52-54 | done |  |
 | ERASER-05 | Eraser width picker uses the `rounded-rect` preview shape | ui/penssidebar/eraserpage.ui:40-43 | done | Cosmetic. |
 | ERASER-06 | Eraser width presets: 3 quick buttons persisted (defaults 4 / 9 / 24) | data/app.gschema.xml.in:100-111 | done |  |
-| ERASER-07 | Eraser acts continuously on every Down event and on Up; one history entry per stroke | engine/pens/eraser.rs:60-135; docs/web-v2/VERIFIED_FINDINGS.md | done |  |
-| ERASER-08 | Eraser ignores text and image strokes | docs/web-v2/VERIFIED_FINDINGS.md (Eraser) | done |  |
+| ERASER-07 | Eraser acts continuously on every Down event and on Up; one history entry per stroke | engine/pens/eraser.rs:60-135; docs/web/VERIFIED_FINDINGS.md | done |  |
+| ERASER-08 | Eraser ignores text and image strokes | docs/web/VERIFIED_FINDINGS.md (Eraser) | done |  |
 | ERASER-09 | Eraser draws a red proximity indicator of its bounds | engine/pens/eraser.rs:161-200 | done |  |
 | ERASER-10 | Eraser same-bounds formula: half-extents width * 0.5 around the element | engine/pens/pensconfig/eraserconfig.rs:57-59 | done |  |
 
@@ -239,13 +239,13 @@ Paths are relative to the repo root: `ui/` = `crates/rnote-ui/data/ui/`, `rnote-
 | SEL-11 | `Delete Selection` button | ui/penssidebar/selectorpage.ui:109-118 | done |  |
 | SEL-12 | Dragging a selected stroke translates the selection | engine/pens/selector/penevents.rs:90-140 | done |  |
 | SEL-13 | Dragging the rotate node rotates the selection | engine/pens/selector/penevents.rs:110-140 | done |  |
-| SEL-14 | Corner drag resizes the selection; minimum extent 2 / total_zoom | engine/pens/selector/penevents.rs:285-396; docs/web-v2/VERIFIED_FINDINGS.md | done |  |
-| SEL-15 | Ctrl while resizing locks the aspect ratio and disables snapping | engine/pens/selector/penevents.rs:293-297; docs/web-v2/VERIFIED_FINDINGS.md | done |  |
-| SEL-16 | Shift+click adds a stroke to the selection (never removes) | engine/pens/selector/penevents.rs:84-107; docs/web-v2/VERIFIED_FINDINGS.md (Shift+click) | done |  |
+| SEL-14 | Corner drag resizes the selection; minimum extent 2 / total_zoom | engine/pens/selector/penevents.rs:285-396; docs/web/VERIFIED_FINDINGS.md | done |  |
+| SEL-15 | Ctrl while resizing locks the aspect ratio and disables snapping | engine/pens/selector/penevents.rs:293-297; docs/web/VERIFIED_FINDINGS.md | done |  |
+| SEL-16 | Shift+click adds a stroke to the selection (never removes) | engine/pens/selector/penevents.rs:84-107; docs/web/VERIFIED_FINDINGS.md (Shift+click) | done |  |
 | SEL-17 | Ctrl+A selects all strokes | engine/pens/selector/penevents.rs:593-611 | done |  |
 | SEL-18 | Ctrl+D duplicates the selection while the selector is active | engine/pens/selector/penevents.rs:655-680 | done |  |
 | SEL-19 | Selection stroke and fill colours are changed from the colour picker (stroke/fill colour change applies to the selection) | rnote-ui/overlays.rs:176-241 | done |  |
-| SEL-20 | Undo clears the selection | docs/web-v2/VERIFIED_FINDINGS.md (History) | done |  |
+| SEL-20 | Undo clears the selection | docs/web/VERIFIED_FINDINGS.md (History) | done |  |
 
 ## Tools page
 
@@ -605,8 +605,8 @@ All 27 keys of the schema, with type and default. Keys marked with a binding in 
 | SAVE-20 | The engine config (pens, import/export prefs) is persisted every 10 s into settings | rnote-ui/appwindow/mod.rs:35; rnote-ui/appwindow/appsettings.rs:474-509 | done | Web: persist periodically in IndexedDB. |
 | SAVE-21 | Window size, maximized, workspaces and the global config are saved on close | rnote-ui/appwindow/appsettings.rs:441-472; rnote-ui/appwindow/mod.rs:253-275 | done |  |
 | SAVE-22 | The document config preset is saved on close (via `save_global_config_to_settings`) | rnote-ui/appwindow/mod.rs:964-977 | done |  |
-| SAVE-23 | `store_modified` is not set by document size or layout changes (they are not undoable) | docs/web-v2/VERIFIED_FINDINGS.md (History) | done |  |
-| SAVE-24 | Undo history: strokes, trash and ordering only; selection is not restored by undo (undo clears the selection) | docs/web-v2/VERIFIED_FINDINGS.md (History) | done |  |
+| SAVE-23 | `store_modified` is not set by document size or layout changes (they are not undoable) | docs/web/VERIFIED_FINDINGS.md (History) | done |  |
+| SAVE-24 | Undo history: strokes, trash and ordering only; selection is not restored by undo (undo clears the selection) | docs/web/VERIFIED_FINDINGS.md (History) | done |  |
 | SAVE-25 | The cleared document is still recorded in history, so undo can restore it | engine/engine/mod.rs clear(); rnote-ui/dialogs/mod.rs:61-83 | done |  |
 
 ## Pen sounds

@@ -1,6 +1,8 @@
 # Import and export
 
-This document summarizes Rnote import/export behavior, focusing on
+This document describes import and export in the upstream desktop sources in `crates/` (Rnote 0.14.2). The shared engine in `engine/crates/ink-transfer` and `engine/crates/ink-export` implements the same formats for the apps.
+
+It summarizes Rnote import/export behavior, focusing on
 formats needed for a native client-side renderer/editor.
 
 Key files:
@@ -15,7 +17,7 @@ Save uses `Engine::save_as_rnote_bytes`:
 
 - Takes an `EngineSnapshot`.
 - Wraps it in `RnoteFile` with `engine_snapshot`.
-- Serializes to JSON, wraps in `rnotefile_wrapper`, and gzips.
+- Serializes to JSON with top level `version` and `data`, and gzips.
 
 Load uses `EngineSnapshot::load_from_rnote_bytes` and
 `Engine::load_snapshot`.
