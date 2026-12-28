@@ -9,9 +9,9 @@ The new engine writes and reads the same `.rnote` format as desktop Rnote. Its c
 
 ## Getting started
 
-- `BUILDING.md`: building the engine, the web app, the Android app and the upstream desktop sources.
+- `BUILDING.md`: building the engine, the web app and the Android app.
 - `CONTRIBUTING.md`: how to contribute.
-- `MAINTAINING.md`: release and maintenance notes.
+- `docs/UPSTREAM.md`: the note to the upstream maintainers and how to send it.
 - `AGENTS.md`: short development notes for coding agents.
 
 ## Architecture
