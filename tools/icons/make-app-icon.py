@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the Android launcher icon of the app from the Rnote logo of the original desktop app.
 
-The logo is `crates/rnote-ui/data/icons/scalable/apps/rnote.svg`, unchanged. It is rendered
+The logo is `misc/assets/rnote-anywhere.svg`: the Rnote logo with the ink stroke recoloured
+red, so the unofficial port is told apart from the original app. It is rendered
 with a headless Chromium (the Playwright one in the cache, or set CHROME) into:
 
   android/app/src/main/res/mipmap-<density>/ic_launcher.png            the old square icon
@@ -22,7 +23,7 @@ import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SVG = ROOT / "crates/rnote-ui/data/icons/scalable/apps/rnote.svg"
+SVG = ROOT / "misc/assets/rnote-anywhere.svg"
 RES = ROOT / "android/app/src/main/res"
 DENSITIES = {"mdpi": 1.0, "hdpi": 1.5, "xhdpi": 2.0, "xxhdpi": 3.0, "xxxhdpi": 4.0}
 BACKGROUND = "#ffffff"

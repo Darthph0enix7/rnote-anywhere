@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="crates/rnote-ui/data/icons/scalable/apps/rnote.svg" width="128" alt="The Rnote logo">
+  <img src="misc/assets/rnote-anywhere.svg" width="128" alt="The Rnote logo with a red ink stroke">
 </p>
 
 # Rnote for the web and Android
@@ -76,7 +76,7 @@ Issues, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.
 
 ## Credits
 
-- Rnote by flxzt and its contributors. The name, the logo and the desktop sources in `crates/` come from the original project.
+- Rnote by flxzt and its contributors. The name, the logo and the desktop sources in `crates/` come from the original project. This port's icon is the same logo with the ink stroke recoloured red, to tell the unofficial port apart from the original app.
 - The engine is derived from the Rnote engine and composition crates.
 - The fonts in `engine/crates/ink-text/fonts` are Noto Sans CJK, Noto Emoji, OpenDyslexic, Source Sans 3, Source Code Pro and others, each under its own font license.
 - The pen and tool icons are the icons of Rnote, adapted for the web and Android interfaces.
