@@ -555,7 +555,24 @@ private fun PenGroup(
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
     windowSize: IntSize,
 ) {
+    val anchor = rememberRnoteAnchor()
+    val options = tapActions().map { RnoteOption(actionId(it), actionLabel(it)) }
+    val dropdownWidth = rememberDropdownWidth(options, RnoteType.input)
     SettingsGroup("Pen", "settings-pen") {
+        ControlRow("Pen Double Tap", "Set the action for a double tap on the side of a Huawei pen") {
+            RnoteDropdown(
+                options = options,
+                selected = actionId(settings.penDoubleTap),
+                onSelect = { id -> actionById(id)?.let { a -> onSettings { it.copy(penDoubleTap = a) } } },
+                anchor = anchor,
+                windowSize = windowSize,
+                label = "Pen Double Tap",
+                modifier = Modifier.width(dropdownWidth).rnoteAnchor(anchor),
+                testTag = "setting-pen-double-tap",
+                menuTestTag = "setting-pen-double-tap-menu",
+            )
+        }
+        RowLine()
         SettingsSwitchRow(
             title = "Eraser End",
             subtitle = "The eraser end of the pen erases",
@@ -713,7 +730,7 @@ private fun PenTestGroup(onCopy: (String) -> Unit) {
     SettingsGroup("Pen Test", "settings-pen-test") {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
-                text = "Draw here with your pen. This shows what the tablet's pen sends: the tool, the pressure, the tilt, the pressed buttons and the number of samples per second. Copy the information to send it with a report.",
+                text = "Draw here with your pen. This shows what the tablet's pen sends: the tool, the pressure, the tilt, the pressed buttons and the number of samples per second. The copied information also contains the latest pen events on the page, but nothing you typed.",
                 style = RnoteType.rowSubtitle,
                 color = LocalRnoteColors.current.textDim,
                 modifier = Modifier.padding(bottom = 10.dp),

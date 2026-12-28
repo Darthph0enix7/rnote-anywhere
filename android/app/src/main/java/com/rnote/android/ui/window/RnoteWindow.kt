@@ -402,9 +402,7 @@ fun RnoteWindow(
                         .graphicsLayer { alpha = over }
                         .background(colors.scrim)
                         .testTag("shade")
-                        // The shade sees the tap itself; in the Final pass the touch is
-                        // consumed, so it never reaches the page below the shade. Only
-                        // while the sidebar is open: a shade that slides out blocks nothing.
+                        // The shade sees the tap itself, and the page below it does not.
                         .then(if (shadeBlocks) Modifier.keepTouchesAfterHandlers() else Modifier)
                         .pointerInput(Unit) { detectTapGestures { onSidebarClose() } },
                 )

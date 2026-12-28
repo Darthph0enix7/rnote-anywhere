@@ -191,6 +191,8 @@ data class AppSettings(
     @SerialName("second_button_moves_page") val secondButtonMovesPage: Boolean = true,
     /** The eraser end of the pen erases. */
     @SerialName("eraser_end") val eraserEnd: Boolean = true,
+    /** The double tap on the side of a Huawei pen. */
+    @SerialName("pen_double_tap") val penDoubleTap: AppAction = AppAction.PEN_ERASER,
     /** Live ink goes straight to the screen. Turned off on tablets where it flickers. */
     @SerialName("low_latency_ink") val lowLatencyInk: Boolean = true,
     /** The cursor the pointer shows (`regularCursor` of the web app, default `dot-medium`). */

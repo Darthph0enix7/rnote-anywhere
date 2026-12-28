@@ -143,6 +143,19 @@ class PointerInputTest {
         assertEquals(listOf("down", "move", "discard"), calls)
     }
 
+    /** Compose reports a cancel without saying that it was the pen. */
+    @Test
+    fun aCancelThatLooksLikeAFingerKeepsThePenStroke() {
+        pen(Action.DOWN, 0.0)
+        pen(Action.MOVE, 10.0)
+        touch(Action.CANCEL, 0.0)
+        assertEquals(listOf("down", "move", "up"), calls)
+        calls.clear()
+        pen(Action.DOWN, 20.0)
+        pen(Action.UP, 20.0)
+        assertEquals(listOf("down", "up"), calls)
+    }
+
     @Test
     fun palmIsIgnoredAroundThePen() {
         pen(Action.HOVER, 0.0)

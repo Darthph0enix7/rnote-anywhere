@@ -93,6 +93,64 @@ class AppWindowTest {
         assertEquals(false, onApp { canvas.editor!!.state.value.canUndo })
     }
 
+    /** A pen never rests completely, so a tap with it always contains small movements. */
+    @Test
+    fun aPenTapThatTremblesUsesTheButtons() {
+        scenario = startApp("{}")
+        until("the workspaces are there") { model.sidebar != null }
+        assertEquals("brush", onApp { canvas.editor!!.tool })
+        line(0.470f, 0.934f, 0.472f, 0.935f)
+        SystemClock.sleep(500)
+        assertEquals("eraser", onApp { canvas.editor!!.tool })
+        line(0.339f, 0.934f, 0.341f, 0.935f)
+        SystemClock.sleep(500)
+        assertEquals("shaper", onApp { canvas.editor!!.tool })
+    }
+
+    @Test
+    fun theDoubleTapOfAHuaweiPenSwitchesToTheEraserAndBack() {
+        scenario = startApp("{}")
+        val tap = android.content.Intent(PenDoubleTap.BROADCAST)
+        instrumentation.context.sendBroadcast(tap)
+        until("the eraser is chosen") { canvas.editor!!.tool == "eraser" }
+        SystemClock.sleep(500)
+        // Reported twice, but meant once
+        onApp { repeat(2) { for (action in 0..1) dispatchKeyEvent(KeyEvent(action, PenDoubleTap.KEY)) } }
+        assertEquals("brush", onApp { canvas.editor!!.tool })
+    }
+
+    /** Shows in the system log what Android makes of a palm that lands while the pen draws. */
+    @Test
+    fun aPalmDuringAStrokeKeepsTheInk() {
+        scenario = startApp("{}")
+        val (at, size) = onApp { IntArray(2).also(canvas::getLocationOnScreen) to (canvas.width to canvas.height) }
+        fun send(tool: Int, source: Int, action: Int, down: Long, x: Float, y: Float): Boolean {
+            val event = MotionEvent.obtain(
+                down, SystemClock.uptimeMillis(), action, 1, arrayOf(PointerProperties().apply { id = 0; toolType = tool }),
+                arrayOf(PointerCoords().apply { this.x = at[0] + size.first * x; this.y = at[1] + size.second * y; pressure = 0.6f }),
+                0, 0, 1f, 1f, 0, 0, source, 0,
+            )
+            return instrumentation.uiAutomation.injectInputEvent(event, true).also { event.recycle() }
+        }
+        val pen = SystemClock.uptimeMillis()
+        var palm = 0L
+        val refused = ArrayList<Int>()
+        for (i in 0..40) {
+            val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 40 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+            if (!send(MotionEvent.TOOL_TYPE_STYLUS, 0x5002, action, pen, 0.3f + i * 0.01f, 0.4f)) refused += i
+            if (i == 20) {
+                palm = SystemClock.uptimeMillis()
+                send(MotionEvent.TOOL_TYPE_FINGER, 0x1002, MotionEvent.ACTION_DOWN, palm, 0.7f, 0.7f)
+            }
+            SystemClock.sleep(8)
+        }
+        send(MotionEvent.TOOL_TYPE_FINGER, 0x1002, MotionEvent.ACTION_UP, palm, 0.7f, 0.7f)
+        SystemClock.sleep(300)
+        android.util.Log.i("CanvasTest", "palm: refused $refused")
+        for (line in com.rnote.android.canvas.PenLog.text.lines().takeLast(16)) android.util.Log.i("CanvasTest", "palm: $line")
+        assertTrue("the ink before the palm is lost", onApp { canvas.editor!!.state.value.canUndo })
+    }
+
     @Test
     fun theOverviewShowsAllNotesAndLeavesAgain() {
         scenario = startApp("{}")

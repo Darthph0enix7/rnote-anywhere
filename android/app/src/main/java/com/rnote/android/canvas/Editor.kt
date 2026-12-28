@@ -541,6 +541,7 @@ class Editor(private val context: Context) : InputTarget, AutoCloseable {
         else {
             val new = LiveStroke(renderer.placement(), engine.liveOpacity(), engine.liveIsBelowInk())
             usesFrontBuffer = view?.frontBuffer?.accepts(new) == true
+            PenLog.add(if (usesFrontBuffer) "  live ink straight to the screen" else "  live ink in the window")
             stroke = new
             drawLive()
             notifyState()

@@ -594,6 +594,11 @@ class AppModel(
 
     // Gestures and keys
 
+    /** Not during a stroke, because another tool would throw it away. */
+    fun penDoubleTap() {
+        if (dialog == null && !overview && editor?.busy == false) run(current.penDoubleTap)
+    }
+
     fun run(action: AppAction) {
         val editor = editor ?: return
         val pen = action.penStyle

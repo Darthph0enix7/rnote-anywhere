@@ -73,6 +73,7 @@ import com.rnote.android.ui.window.WindowBarBounds
 import com.rnote.android.ui.window.WindowExport
 import com.rnote.android.ui.window.WindowTab
 import com.rnote.android.ui.window.WindowTheme
+import com.rnote.android.canvas.PenLog
 import com.rnote.android.ui.window.keepTouches
 import java.text.DateFormat
 import java.util.Date
@@ -313,7 +314,9 @@ private fun MainWindow(model: AppModel, canvas: CanvasView, settings: AppSetting
                 onDocument = model::setDocumentConfig,
                 windowSize = windowSize,
                 onCopy = {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Rnote", it))
+                    val report = "$it\nLow-latency ink: ${settings.lowLatencyInk}\nDouble tap in the system: " +
+                        "${PenDoubleTap.systemSetting(context)}\n\nLatest events:\n${PenLog.text}"
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Rnote", report))
                 },
                 onPickColor = { target, color ->
                     model.dialog = AppDialog.PickColor(target.title, color, target != PageColor.PAGE) { picked ->

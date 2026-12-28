@@ -12,9 +12,9 @@ import androidx.compose.ui.unit.IntSize
  * page). A Compose element without pointer input lets touches through; the
  * bars, the shade and the toasts float over the page, so they use this.
  *
- * The touch is consumed in the Final pass: the buttons inside the element
- * still handle it first (a consumed down would not click), and the page
- * below, which gets the touch only after that pass, never sees it.
+ * Taking part in the pointer input is enough for that: Compose gives a touch only to the
+ * topmost of overlapping siblings. Nothing may be consumed here. A button inside gives up
+ * its click when a movement is consumed, and a pen always moves a little during a tap.
  */
 internal fun Modifier.keepTouches(): Modifier = this then KeepTouchesElement
 
@@ -29,9 +29,7 @@ private object KeepTouchesElement : ModifierNodeElement<KeepTouchesNode>() {
 }
 
 private class KeepTouchesNode : androidx.compose.ui.Modifier.Node(), PointerInputModifierNode {
-    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        if (pass == PointerEventPass.Final) pointerEvent.changes.forEach { it.consume() }
-    }
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {}
 
     override fun onCancelPointerInput() {}
 }

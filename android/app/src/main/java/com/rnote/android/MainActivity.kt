@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -23,10 +24,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.rnote.android.app.AppHolder
 import com.rnote.android.app.AppRoot
 import com.rnote.android.app.AppSettings
+import com.rnote.android.app.PenDoubleTap
 import com.rnote.android.app.ScreenOrientation
 import com.rnote.android.app.VolumeKeyAction
 import com.rnote.android.app.print
 import com.rnote.android.canvas.CanvasView
+import com.rnote.android.canvas.PenLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -38,6 +41,8 @@ class MainActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         holder.answered(it.data?.data.takeIf { _ -> it.resultCode == RESULT_OK })
     }
+
+    private val doubleTap = PenDoubleTap(this) { model.penDoubleTap() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,8 +97,25 @@ class MainActivity : ComponentActivity() {
         fileOf(intent)?.let(holder::use)
     }
 
+    /** The start and end of every contact as the system sends it, before anything here handles it. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) {
+            val tools = (0 until event.pointerCount).joinToString { "${event.getPointerId(it)}:${event.getToolType(it)}" }
+            PenLog.add("${event.eventTime} system ${MotionEvent.actionToString(event.action)} device ${event.deviceId} tools $tools flags ${event.flags}")
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        doubleTap.listen(hasFocus)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val down = event.action == KeyEvent.ACTION_DOWN
+        // Never what is typed, only keys that Android does not know
+        if (down && event.keyCode > KeyEvent.getMaxKeyCode()) PenLog.add("${event.eventTime} key ${event.keyCode}")
+        if (doubleTap.key(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (model.settings.state.value.volumeKeys == VolumeKeyAction.NONE) return super.dispatchKeyEvent(event)
             if (down) model.volumeKey(up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP)
@@ -113,6 +135,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        doubleTap.listen(false)
         holder.hidden()
         super.onStop()
     }

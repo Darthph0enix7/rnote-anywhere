@@ -112,14 +112,32 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
     private val track = ArrayDeque<DoubleArray>()
     private var cancelGlide = {}
 
-    private val log = ArrayDeque<String>()
-
     /** The latest events and what was made of them, for finding problems with a tablet. */
-    val logText get() = log.joinToString("\n")
+    val logText get() = PenLog.text
 
-    private fun note(text: String) {
-        log.addLast(text)
-        if (log.size > LOG_SIZE) log.removeFirst()
+    private fun note(text: String) = PenLog.add(text)
+
+    private var repeated = ""
+    private var repeats = 0
+    private var longestPause = 0.0
+    private var lastTime = 0.0
+
+    /** Movements are only counted, so that the log reaches back over many strokes. */
+    private fun record(e: PointerEvent, p: Pointer) {
+        val kind = "${e.action} ${p.tool} ${p.id} of ${e.pointers.size}" +
+            (if (e.primaryButton) " button 1" else "") + (if (e.secondaryButton) " button 2" else "") + (if (e.canceled) " canceled" else "")
+        val pause = e.time - lastTime
+        lastTime = e.time
+        if (kind == repeated && (e.action == Action.MOVE || e.action == Action.HOVER)) {
+            repeats++
+            longestPause = maxOf(longestPause, pause)
+            return
+        }
+        if (repeats > 0) note("  and $repeats more, longest pause ${longestPause.toInt()} ms")
+        repeated = kind
+        repeats = 0
+        longestPause = 0.0
+        note("%.0f %s at %.1f %.1f pressure %.3f".format(java.util.Locale.ROOT, e.time, kind, p.x, p.y, p.pressure))
     }
 
     /** Ends all gestures and drops an unfinished stroke. */
@@ -133,10 +151,7 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
 
     fun handle(e: PointerEvent) {
         val p = e.pointers.getOrNull(e.changed) ?: return
-        note("%.0f %s %s %d of %d %.1f %.1f %.3f %s%s%s".format(
-            java.util.Locale.ROOT, e.time, e.action, p.tool, p.id, e.pointers.size, p.x, p.y, p.pressure,
-            if (e.primaryButton) "1" else "", if (e.secondaryButton) "2" else "", if (e.canceled) " canceled" else "",
-        ))
+        record(e, p)
         if (e.modifiers != modifiers) {
             modifiers = e.modifiers
             target.setModifiers(modifiers)
@@ -153,7 +168,12 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
             }
             Action.UP -> up(e, p, e.canceled)
             Action.CANCEL -> {
-                for (each in e.pointers) up(e, each, true)
+                // It ends everything. Compose reports it as a finger, even if the pen was drawing.
+                panning = null
+                if (drawing?.tool == Tool.FINGER) {
+                    drawing = null
+                    target.penDiscard()
+                } else finish()
                 endTouch()
             }
             Action.HOVER -> hover(e, p)
@@ -424,6 +444,5 @@ class PointerInput(private val target: InputTarget, private val timers: Timers) 
         const val INERTIA_MS = 325.0
         /** Slower than this, in dp per ms, the page stands still. */
         const val MIN_SPEED = 0.05
-        const val LOG_SIZE = 600
     }
 }
