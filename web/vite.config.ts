@@ -10,6 +10,8 @@ const server = {
   host: '0.0.0.0',
   port: PORT,
   strictPort: true,
+  // the interface may be opened through a proxy on a private hostname
+  allowedHosts: true,
 };
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
