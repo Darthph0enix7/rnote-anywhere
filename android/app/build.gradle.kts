@@ -16,8 +16,8 @@ android {
         // Must match API in tools/engine/build-android.sh
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Lets builds of several branches be installed side by side: -PappSuffix=.ui
         applicationIdSuffix = providers.gradleProperty("appSuffix").orNull
