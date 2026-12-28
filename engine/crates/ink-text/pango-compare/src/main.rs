@@ -1,7 +1,7 @@
 //! Pango reference for ink-text: lays the shared test cases out with the same settings that
 //! upstream Rnote gets through piet-cairo, and prints JSON.
 //!
-//! Setup mirrors `engine/spikes/text/src/pango_backend.rs`:
+//! A comparison with the Pango layout of the upstream desktop app:
 //! PangoLayout on a PangoCairo font map, `InsertHyphens(false)`, `WrapMode::WordChar`, no
 //! ellipsize, absolute font size, weights mapped to the nearest Pango weight, alignment mapped
 //! `start -> Left`, `end -> Right`, `center -> Center`, `fill -> Left + justify`. Base direction

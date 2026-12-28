@@ -1,4 +1,4 @@
-// Motion shared by the interface. The values are those of desktop, see docs/web-v2/MOTION.md.
+// Motion shared by the interface. The values are those of desktop, see docs/web/MOTION.md.
 
 import { prefersReducedMotion } from './platform';
 

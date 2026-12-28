@@ -27,7 +27,7 @@
   // What the page showed last time, kept for the lifetime of the page: when
   // the sidebar opens again (or the Workspace tab is switched back to) the
   // strip, the folder head and the list are there in the first frame, and the
-  // store is asked for fresh data in the background (docs/web-v2/MOTION.md:
+  // store is asked for fresh data in the background (docs/web/MOTION.md:
   // content is there from the first frame). Nothing here is trusted to act on:
   // every action goes to the store with the ids it names, and a late answer
   // is dropped when it is not for the folder that is shown now.

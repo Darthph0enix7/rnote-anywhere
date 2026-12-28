@@ -11,7 +11,7 @@ The portable core: documents, tools, geometry and file format. It is compiled to
 - No Cairo, Pango, GLib or GTK. Drawing is recorded as commands (`ink-compose/src/scene.rs`) and replayed by the platform.
 - The engine never reads a clock. Callers pass the time in (`ink-compose/src/time.rs`).
 - Dependency versions match upstream. `Cargo.lock` started as a copy of the upstream lockfile.
-- Intended behaviour changes against upstream are listed in `docs/web-v2/DIVERGENCES.md`.
+- Intended behaviour changes against upstream are listed in `docs/web/DIVERGENCES.md`.
 
 ## Commands
 

@@ -8,7 +8,7 @@ import { extname, join } from 'node:path';
 import { chromium } from 'playwright';
 
 const DIST = process.env.SCREENSHOT_DIST ?? 'dist';
-const OUT = process.env.SCREENSHOT_OUT ?? '../docs/web-v2/screenshots';
+const OUT = process.env.SCREENSHOT_OUT ?? '../docs/web/screenshots';
 const PORT = 8399;
 
 const TYPES = {

@@ -163,7 +163,7 @@ probe instantiating only the FontDb is 448,217 raw / 110,023 gzip. So shaping an
 
 ## Intended differences from upstream
 
-Record in `docs/web-v2/DIVERGENCES.md`:
+Record in `docs/web/DIVERGENCES.md`:
 - Unhinted (fractional) glyph advances, so widths differ up to 5% from Pango's rounded advances.
 - Trailing spaces hang (CSS) before a forced break where Pango counts them in the width.
 - Colour emoji are drawn as boxes until a colour glyph renderer exists.

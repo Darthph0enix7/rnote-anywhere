@@ -8,7 +8,7 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /**
- * Times and curves of the interface, the same as `docs/web-v2/MOTION.md` and
+ * Times and curves of the interface, the same as `docs/web/MOTION.md` and
  * `web/src/ui/motion.ts` (which takes them from desktop Rnote).
  */
 object RnoteMotion {
