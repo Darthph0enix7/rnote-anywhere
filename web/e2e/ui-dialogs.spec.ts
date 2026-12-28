@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const PDFS = `${ROOT}/../docs/legacy-web/examples`;
+const PDFS = `${ROOT}/../misc/examples`;
 
 const id = (page: Page, name: string) => page.getByTestId(name);
 

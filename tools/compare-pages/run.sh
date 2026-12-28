@@ -21,7 +21,7 @@ NODE="$(command -v node || echo "${HOME}/.nvm/versions/node/v22.22.3/bin/node")"
 
 cd "${ROOT}"
 if [ "$#" -eq 0 ]; then
-    set -- docs/legacy-web/examples/example.rnote misc/file-tests/*.rnote
+    set -- misc/examples/example.rnote misc/file-tests/*.rnote
 fi
 
 mkdir -p "${OUT}/reference" "${OUT}/ours"

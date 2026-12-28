@@ -103,7 +103,7 @@ const timing = {
 describe('buildReport', () => {
   const input = {
     generatedAt: '2026-12-24T15:00:00.000Z',
-    url: 'http://serverlocal:8231/probe.html',
+    url: 'http://localhost:8231/probe.html',
     readout,
     buttonLog: [
       {

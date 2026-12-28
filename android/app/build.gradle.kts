@@ -37,7 +37,7 @@ android {
     // The fonts the web app has as well
     sourceSets.getByName("main").assets.directories.add("../../engine/crates/ink-text/fonts")
     // The fixtures of the engine
-    sourceSets.getByName("androidTest").assets.directories.addAll(listOf("../../misc/file-tests", "../../docs/legacy-web/examples"))
+    sourceSets.getByName("androidTest").assets.directories.addAll(listOf("../../misc/file-tests", "../../misc/examples"))
 }
 
 /** The pen sounds of upstream as mono files, as in the web app. */

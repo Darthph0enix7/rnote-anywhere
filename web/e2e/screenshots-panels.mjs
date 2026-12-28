@@ -4,11 +4,13 @@
 // It serves the build itself on its own port (never 8231 or 8232).
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const DIST = process.env.SCREENSHOT_DIST ?? '/home/adam/rnote/engine/target/check/ui-build';
-const OUT = process.env.SCREENSHOT_OUT ?? '/home/adam/rnote/engine/target/check/ui';
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const DIST = process.env.SCREENSHOT_DIST ?? resolve(ROOT, 'engine/target/check/ui-build');
+const OUT = process.env.SCREENSHOT_OUT ?? resolve(ROOT, 'engine/target/check/ui');
 const PORT = 8398;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf' };
 const server = createServer((req, res) => {
@@ -167,7 +169,7 @@ for (const size of SIZES) {
     for (const [file, name] of [['encrypted.pdf', 'dialog-import-pdf-password'], ['text.pdf', 'dialog-import-pdf']]) {
       await id('app-menu-toggle').click();
       const [chooser] = await Promise.all([page.waitForEvent('filechooser'), id('menu-import').click()]);
-      await chooser.setFiles('/home/adam/rnote/engine/crates/ink-pdf/tests/fixtures/' + file);
+      await chooser.setFiles(resolve(ROOT, 'engine/crates/ink-pdf/tests/fixtures', file));
       await page.waitForSelector('[data-dialog="import-pdf-dialog"]', { timeout: 15000 });
       await page.waitForTimeout(500);
       await shot(name);

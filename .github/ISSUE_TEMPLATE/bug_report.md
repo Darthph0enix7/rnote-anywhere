@@ -1,38 +1,25 @@
 ---
 name: Bug report
-about: Create a report to help us improve
-title: ''
-labels: ''
-assignees: ''
+about: Something does not work as it does on the desktop app
+labels: bug
 ---
 
-**Describe the bug**  
-A clear and concise description of what the bug is.
+**App**
+- [ ] Android
+- [ ] Web
 
-**To Reproduce**  
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '...'
-3. Scroll down to '...'
-4. See error
+**Version**
+Android: the version from Settings and the APK name. Web: the commit or the address you used.
 
-**Expected behavior**  
-A clear and concise description of what you expected to happen.
+**Device**
+On Android: the tablet, the Android or HarmonyOS version and the stylus. Web: the browser and system.
 
-**Console Output**  
-Run the app in the terminal with `flatpak --env=RUST_LOG=rnote=debug --env=RUST_BACKTRACE=1 run com.github.flxzt.rnote`
-and post the output.
+**What happened**
+What you did, what you expected and what happened instead. Screenshots help.
 
-**Screenshots**  
-If applicable, add screenshots to help explain your problem.
+**Pen problems on Android**
+Open Settings > Pen Test, reproduce the problem, press Copy and paste the text here:
 
-**Desktop (please complete the following information):**  
- - OS: [e.g. Fedora 42, Windows 11 25H2, ...]
- - App Version: [e.g. Rnote v0.14.2]
- - Installation Source: [e.g. Flatpak, Archlinux Community Repo, ...]
- - Desktop Environment: [e.g. Gnome 50.0]
- - Display Server: [e.g. Wayland or X11]
- - Input Source: [e.g. Mouse and Keyboard, On-Screen-Tablet, External Graphics Tablet, ...]
+```
 
-**Additional context**  
-Add any other context about the problem here.
+```

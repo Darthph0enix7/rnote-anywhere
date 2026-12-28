@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
-const EXAMPLE = fileURLToPath(new URL('../../docs/legacy-web/examples/example.rnote', import.meta.url));
+const EXAMPLE = fileURLToPath(new URL('../../misc/examples/example.rnote', import.meta.url));
 
 const id = (page: Page, name: string) => page.locator(`[data-testid="${name}"]`);
 const stage = (page: Page) => page.locator('[data-active="true"] [data-testid="stage"]');

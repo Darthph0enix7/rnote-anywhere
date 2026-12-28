@@ -39,7 +39,7 @@ directory and builds from there. The whole repository (including `.git`,
 The wrapper builds the image automatically on first use. To build manually:
 
 ```bash
-cd /home/adam/rnote && tools/rnote-cli/rnote-cli.sh --version
+cd rnote && tools/rnote-cli/rnote-cli.sh --version
 ```
 
 ## Use the wrapper

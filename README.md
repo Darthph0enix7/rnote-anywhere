@@ -1,238 +1,86 @@
-<div align="center">
-<img src="https://raw.githubusercontent.com/flxzt/rnote/main/crates/rnote-ui/data/icons/scalable/apps/rnote.svg" width="300"></img>
-</div><br><br><br>
+<p align="center">
+  <img src="crates/rnote-ui/data/icons/scalable/apps/rnote.svg" width="128" alt="The Rnote logo">
+</p>
 
-<div align="center">
-    <a href="https://github.com/flxzt/rnote/actions/workflows/ci.yml">
-        <img alt="CI"src="https://github.com/flxzt/rnote/actions/workflows/ci.yml/badge.svg"></img>
-    </a>
-    <a href="https://liberapay.com/flxzt/donate">
-        <img alt="Donate using Liberapay" src="https://raw.githubusercontent.com/flxzt/rnote/main/misc/assets/liberapay-donate-button.svg" width="60" height="20">
-    </a>
-</div>
+# Rnote for the web and Android
 
+Rnote is an open source vector based drawing app for sketching, handwritten notes and for annotating documents and pictures. It is made for tablets and stylus input.
 
-# Rnote
+This repository is an independent port of Rnote to the web browser and to Android. It follows the original desktop app: the same file format, the same pens, shapes, colors and settings, and the same look of the interface. You can start a note on your computer, keep writing on a tablet and pick it up again in the browser. The notes stay plain `.rnote` files.
 
-> Sketch and take handwritten notes.  
-
-Rnote is an open-source vector-based drawing app for sketching, handwritten notes and to annotate documents and pictures.
-It is targeted at students, teachers and those who own a drawing tablet and provides features like Pdf and picture import and export,
-an infinite canvas and an adaptive UI for big and small screens.
-
-Written in Rust and GTK4.
-
-**Features**
-
-- Adaptive UI focused on stylus input
-- Pressure-sensitive stylus input with different and configurable stroke styles
-- Create many different shapes with the shape tool
-- Move, rotate, resize and modify existing content with the selection tool
-- Different document expansion layouts ( fixed pages, continuous vertical, infinite in every direction, .. )
-- Customizable background colors, patterns, sizes
-- Customizable page format
-- (Optional) pen sounds
-- Reconfigurable stylus button shortcuts
-- An integrated workspace browser for quick access to related files
-- Drag & Drop, clipboard support
-- Pdf, Bitmap and Svg image import
-- Documents can be exported to Svg, Pdf and Xopp. Document pages and selections to Svg, Png and Jpeg.
-- Save and load the documents in the native `.rnote` file format
-- Tabs to work on multiple documents at the same time
-- Autosave, printing
-- CLI for automation
-
-**Disclaimer**
-
-The file format is still unstable. It might change and break compatibility between versions.
-
-## Website
-
-Rnote has a project website: [rnote.flxzt.net](https://rnote.flxzt.net/)
-
-## Installation
-
-### Linux
-
-Download the official flatpak on Flathub [here](https://flathub.org/apps/details/com.github.flxzt.rnote).
-
-<div align="start">
-<a href='https://flathub.org/apps/details/com.github.flxzt.rnote'><img width="250" alt='Download on Flathub' src='https://raw.githubusercontent.com/flxzt/rnote/main/misc/assets/flathub-badge.svg'/></a>
-</div><br>
-
-### MacOS
-
-Thanks to [dehesselle](https://gitlab.com/dehesselle) the app is available on MacOS as an app bundle.  
-Check out the [repository](https://gitlab.com/dehesselle/rnote_macos), the latest release can be downloaded [here](https://gitlab.com/dehesselle/rnote_macos/-/releases/permalink/latest).
-
-<div align="start">
-<a href='https://gitlab.com/dehesselle/rnote_macos/-/releases/permalink/latest'><img width="150" alt='Download MacOS app bundle' src='https://raw.githubusercontent.com/flxzt/rnote/main/misc/assets/rnote-macos-app-bundle-badge.png'/></a>
-</div><br>
-
-### Windows
-
-Download the Windows installer from the latest release which can be found [here](https://github.com/flxzt/rnote/releases/latest).
-
-<div align="start">
-<a href='https://github.com/flxzt/rnote/releases/latest'><img width="250" alt='Download Windows installer' src='https://raw.githubusercontent.com/flxzt/rnote/main/misc/assets/windows-installer-badge.svg'/></a>
-</div><br>
-
-Install using [Winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/f/flxzt/rnote):
-
-```
-winget install flxzt.rnote
-```
-
-### Downgrading
-
-Because the file format still is unstable, downgrading to a specific version might be necessary.
-
-List all available past versions on flathub:
-
-```bash
-flatpak remote-info --log flathub com.github.flxzt.rnote
-```
-
-Pick the commit from the desired version and downgrade with:
-
-```bash
-sudo flatpak update --commit=<commit-hash> com.github.flxzt.rnote 
-```
-
-After downgrading, the flatpak version can be pinned or unpinned with:
-
-```
-$ flatpak mask com.github.flxzt.rnote
-$ flatpak mask --remove com.github.flxzt.rnote
-```
-
-To update to the latest version again, unpin and run `flatpak update`.
-
-## CLI
-
-In addition to the UI, a CLI tool is available, providing basic handling of .rnote files for automation.
-It is included in the flatpak.
-To execute it, run:
-
-```bash
-flatpak run --command=rnote-cli com.github.flxzt.rnote help
-```
+The original Rnote for Linux, Windows and macOS is maintained by flxzt and its contributors at [flxzt/rnote](https://github.com/flxzt/rnote). The project website is [rnote.flxzt.net](https://rnote.flxzt.net). This port is not an official part of the upstream project and is not endorsed by the upstream maintainers.
 
 ## Screenshots
 
-![overview](./crates/rnote-ui/data/screenshots/overview.png)  
-![selection](./crates/rnote-ui/data/screenshots/selection.png)  
-![typewriter](./crates/rnote-ui/data/screenshots/typewriter.png)  
-![focus-mode](./crates/rnote-ui/data/screenshots/focus-mode.png)  
-![workspaces](./crates/rnote-ui/data/screenshots/workspaces.png)  
-![document-settings](./crates/rnote-ui/data/screenshots/document-settings.png)  
-![action-shortcuts](./crates/rnote-ui/data/screenshots/action-shortcuts.png)  
+| Android | Web |
+| --- | --- |
+| <img src="docs/android/screenshots/android-main.png" width="420" alt="The Android app"> | <img src="docs/web/screenshots/1280x800-light-main.png" width="420" alt="The web app on a desktop browser"> |
+| <img src="docs/android/screenshots/android-brush-config.png" width="420" alt="The brush configuration in the Android app"> | <img src="docs/web/screenshots/390x844-light-main.png" width="140" alt="The web app on a phone"> |
 
-## Pitfalls & Known Issues
+## The apps
 
-* The app does not work properly on X11 -  
-    X11 is unsupported: stylus and touch input support is known to be sometimes spotty, and upstream support (GTK4 UI
-    toolkit and desktop environments) will decrease over time (from lower maintenance, depreciation to removal)
-    so successfully fixing X11-related issues for users isn't feasible anymore.
+### Android
 
-* Drag & Drop not working -  
-    Make sure Rnote has permissions to the locations you are dragging files from. Can be granted in Flatseal (a Flatpak permissions manager)
+The Android app is a native app written in Kotlin with Jetpack Compose. It is made for tablets and a stylus and runs on Android 10 (API 29) and newer. It does not need Google services.
 
-* Odd location for current file -  
-    When the directory displayed in the header title is something like `/run/user/1000/../`, rnote does not have permissions to access the directory. Again, granting them in Flatseal fixes this issue.
+- Pen, eraser, shapes, typewriter, selector and the tools pen, with pressure, pen side buttons and the actions they can be given
+- Gestures, touch drawing and palm handling: contacts of a palm are ignored so they cannot trigger undo or switch the pen
+- Notes in tabs, workspaces and folders, saving dialogs, automatic saving and recovery of unsaved work
+- Opening `.rnote` files and files handed over from other apps, importing PDFs and images, exporting pages as PDF, SVG, PNG or JPEG, and printing
+- Import of Xournal++ notes
+- The settings of the desktop app, the pen configuration popovers, pen sounds, cursors, themes and the left handed layout
+- A pen test that reports pressure, tilt, buttons and the latest pen events, for tablets whose pen behaves in its own way
 
-* Stylus buttons move canvas / are not functional -  
-    Make sure that `libinput` and `libwacom` are installed and loaded.
+### Web
 
-* While hovering with the stylus, other input events are blocked in some regions of the screen -  
-    Supposed to be palm rejection, but might be undesirable. If there is a left- / righthanded system tablet setting, make sure it is set correctly. Rnote can't disable this unfortunately. ( discussed in issue [#329](https://github.com/flxzt/rnote/issues/329) )
+The web app runs in a browser on a computer, a tablet and a phone. It is the same editor with a mouse, a finger or a stylus.
 
-* One of the stylus buttons shortcut mapping does not work as intended -  
-On some devices one stylus button is mapped to a dedicated "Eraser" mode (which is the back-side on other styli). The buttons in the shortcuts settings could then be inconsistent ( the secondary / upper button is actually the primary / lower button , or reverse ). To change the tool that is mapped to this "Eraser" mode, do the following:  
-    * Hover over the canvas, and press and hold the button that is suspected to be mapped to the "Eraser" mode
-    * Switch to the desired pen style while keeping the button pressed
-    * When releasing the pressed button, it should switch back to the previous pen style
-    * The pen style in the "Eraser" mode should now be remembered
+- Notes, tabs, workspaces, pages and the page panel, all pens and their settings
+- Import and export, opening and saving notes, PDF import
+- Light and dark themes, keyboard shortcuts
+- It can be built and hosted on any static web server, see [BUILDING.md](BUILDING.md)
 
-## Translations
+## How it is made
 
-<a href="https://hosted.weblate.org/engage/rnote/">
-<img src="https://hosted.weblate.org/widgets/rnote/-/repo/multi-auto.svg" alt="Translation status" />
-</a><br><br>
+The two apps share their engine, so a note looks the same in both of them and on the desktop app.
 
-If you want to start contributing by translating, take a look into the [translations section](./CONTRIBUTING.md#Translations)
-of the CONTRIBUTING document.
+- `engine/` holds a new Rust engine, derived from the engine and composition crates of Rnote 0.14.2. It does not use GTK, GLib, Cairo or Pango. Everything it draws reaches an app as a list of plain numbers, which the app replays with its own canvas. It is compiled to a shared library for Android and to WebAssembly for the browser.
+- `web/` is the web app, Svelte 5 and TypeScript, with a Canvas 2D renderer.
+- `android/` is the Android app, Kotlin and Jetpack Compose, with a tiled renderer on hardware canvases.
+- `crates/` holds the unchanged sources of the original desktop Rnote 0.14.2, kept as the reference for behavior and look.
+- `tools/` holds the scripts that build and test the engine and the apps, and `docs/` holds the documentation.
 
-## Fonts
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the full picture and [docs/README.md](docs/README.md) for all documents.
 
-The following fonts are bundled with the application:
+## Download and install
 
-- [Grape Nuts](https://fonts.google.com/specimen/Grape+Nuts): Grape Nuts is a simple handwritten casual font.
-- [OpenDyslexic-Regular](https://github.com/antijingoist/opendyslexic): OpenDyslexic is a typeface designed against some
-    common symptoms of dyslexia.
-- [TT2020Base-Regular](https://github.com/ctrlcctrlv/TT2020): TT2020 is an advanced, open source, hyperrealistic,
-    multilingual typewriter font for a new decade.
-- [Virgil](https://virgil.excalidraw.com/): The font that powers Excalidraw.
+### Android
 
-## File Format
+Download `rnote-android-0.1.3.apk` from the [latest release](https://github.com/Darthph0enix7/rnote-v2/releases/latest). Copy it to the tablet, open it in the browser downloads or the file manager and allow the installation from that app. With a computer at hand you can also run `adb install rnote-android-0.1.3.apk`.
 
-The `.rnote` file format is a gzipped json file.
+The APK is signed with an Android development key, so it installs by hand and can be updated from one build to the next as long as that key stays the same. It is not a Play Store build. An update built with another key has to be installed after uninstalling the app, which removes the notes stored inside the app. Notes in workspaces on shared storage are not touched.
 
-So far breaking changes in the format happened in versions:
+Android 10 (API 29) or newer is needed. HarmonyOS 3 runs Android apps, so tablets with it can install the app. Do not update a Huawei tablet to HarmonyOS NEXT, it has no Android support.
 
-- `v0.2.0`
-- `v0.3.0`
-- `v0.4.0`
-- `v0.5.0`
+### Web
 
-To be able to open and export older files that are incompatible with the newest version, look under **Installation** /**Downgrading** to install older versions of Rnote.
+There is no hosted copy in this repository. Build the app and put the contents of `web/dist` on any static web server. The steps are in [BUILDING.md](BUILDING.md).
 
-## License
+## Building and testing
 
-Rnote is available under GPL-3.0-or-later. See the LICENSE file for more info.
+Everything needed to build the engine, the web app and the Android app, and to run their tests, is described in [BUILDING.md](BUILDING.md).
 
-    Copyright (C) 2023  The Rnote Authors
+## Contributing
 
-    This program is free software: you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation, either version 3 of the License, or
-    (at your option) any later version.
-
-    This program is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
-
-    You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+Issues, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). The port will be presented to the upstream maintainers; the draft of that message and the channels for it are in [docs/UPSTREAM.md](docs/UPSTREAM.md).
 
 ## Credits
 
-- A huge thanks to the contributors, translators and to all that donated. You are the ones that help keep the project going!
-- [Freesound](https://freesound.org/) is the source for the pen sounds. The individual sounds are credited in `sounds/Licenses.md`
-- [Rough.js](https://roughjs.com/) provides the algorithms for implementation of Rnote's rough shapes.
-- [Pizarra](https://pizarra.categulario.xyz/en/) is an innovative drawing app with advanced shaping and featuring an infinite zoom. It is a great inspiration of the architecture of Rnote. Go check it out!
+- Rnote by flxzt and its contributors. The name, the logo and the desktop sources in `crates/` come from the original project.
+- The engine is derived from the Rnote engine and composition crates.
+- The fonts in `engine/crates/ink-text/fonts` are Noto Sans CJK, Noto Emoji, OpenDyslexic, Source Sans 3, Source Code Pro and others, each under its own font license.
+- The pen and tool icons are the icons of Rnote, adapted for the web and Android interfaces.
 
+## License
 
-## Community
-
-If you have any questions or want to start a general discussion, open a topic in the [Github Discussions](https://github.com/flxzt/rnote/discussions) section.
-
-There are also two Matrix chat rooms:
-- for users: [#rnote:matrix.org](https://matrix.to/#/#rnote:matrix.org)
-- for developers: [#rnote-dev:matrix.org](https://matrix.to/#/#rnote-dev:matrix.org)
-
-## Drawings Created With Rnote
-
-If you have drawn something cool in Rnote and want to share it, submit a PR to add it here. :)  
-
-<div align="center" spacing="20px">
-        <img alt="Pikachu" src="https://raw.githubusercontent.com/flxzt/rnote/main/misc/drawings/pikachu.png" height="400">
-        <img alt="Love" src="https://raw.githubusercontent.com/flxzt/rnote/main/misc/drawings/love.png" height="400">
-        <img alt="Suits" src="https://raw.githubusercontent.com/flxzt/rnote/main/misc/drawings/suits.png" height="400">
-        <img alt="Nature's cat" src="https://raw.githubusercontent.com/flxzt/rnote/main/misc/drawings/natureza_gato.png" height="400">
-</div><br>
-
-## Building
-
-Build instructions for Linux are documented in [BUILDING.md](./BUILDING.md) and for other platforms [here](./misc/building)
+Rnote is available under the GPL-3.0-or-later, and so is this port. See [LICENSE](LICENSE).

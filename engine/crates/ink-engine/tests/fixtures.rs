@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 const FIXTURES: [&str; 5] = [
-    "docs/legacy-web/examples/example.rnote",
+    "misc/examples/example.rnote",
     "misc/file-tests/v0-5-5-test.rnote",
     "misc/file-tests/v0-5-13-test.rnote",
     "misc/file-tests/v0-6-0-test.rnote",
