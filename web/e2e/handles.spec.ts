@@ -185,7 +185,7 @@ test('the distribution of the dots is used for new strokes', async ({ context })
   if (await id(page, 'brush-style-textured').isVisible()) await id(page, 'brush-style-textured').click();
   await page.keyboard.press('Escape');
   await id(page, 'settings-options').click();
-  await id(page, 'brush-texture-dots').click();
+  await id(page, 'brush-texture-select').selectOption('dots');
   await id(page, 'distribution-select').selectOption('ReverseExponential');
   await page.keyboard.press('Escape');
   await drag(page, [-50, 0], [50, 0]);

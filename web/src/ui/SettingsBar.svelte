@@ -13,9 +13,11 @@ import {
   ROUGH_FILLS, CONSTRAINT_RATIOS, TEXT_ALIGNMENTS, SELECTOR_STYLES, ERASER_STYLES,
   clampNumber, parseNumber, roundTo, ERASER_WIDTH_MIN, ERASER_WIDTH_MAX,
   STROKE_WIDTH_MIN, STROKE_WIDTH_MAX, DENSITY_MIN, DENSITY_MAX, DOTS_DISTRIBUTIONS, FONT_SIZE_MIN, FONT_SIZE_MAX,
+  HIGHLIGHT_OPACITY_MIN, HIGHLIGHT_OPACITY_MAX, HACHURE_ANGLE_MIN, HACHURE_ANGLE_MAX,
 } from './pens';
 import { withConfig, brushOptionsFor, shaperConfig, type ShaperView } from './penconfig';
 import { SHAPE_ICON } from './penicons';
+import SpinRow from './settings/SpinRow.svelte';
 import EmojiPicker from './EmojiPicker.svelte';
 import { duration, STACK_EASE, STACK_MS } from './motion';
 import Icon from './Icon.svelte';
@@ -395,7 +397,58 @@ const shapeGroups = $derived(SHAPE_GROUPS);
 const brushStyles = $derived(BRUSH_STYLES);
 const shapeLabelNow = $derived(shapeLabel(shaper.builder_type));
 const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?.label ?? 'Brush');
+
+// ---- Labels of the desktop configuration panels ---------------------------------
+// The labels of the pressure curves as desktop names them (brushpage.ui).
+const PRESSURE_CURVE_NAMES: Record<PressureCurve, string> = {
+  const: 'Constant',
+  linear: 'Linear',
+  sqrt: 'Square root',
+  cbrt: 'Cubic root',
+  pow2: 'Quadratic Parabola',
+  pow3: 'Cubic Parabola',
+};
+const pressureCurveOptions = PRESSURE_CURVES.map((c) => ({ id: c.id, label: PRESSURE_CURVE_NAMES[c.id] }));
+// Desktop's subtitles of the path modelling choices (brushpage.ui).
+const PATH_MODEL_HINTS: Record<'simple' | 'curved' | 'modeled', string> = {
+  simple: 'Produces line segments from the raw input.',
+  curved: 'Produces smooth, curved segments.',
+  modeled: 'Produces a modeled path with physics based algorithms. Results in the best looking handwriting.',
+};
+const SHAPER_STYLE_HINTS: Record<'smooth' | 'rough', string> = {
+  smooth: 'Draw clean, smooth shapes',
+  rough: 'Draw rough, hand-drawn shapes',
+};
+
+const distributionOptions = DOTS_DISTRIBUTIONS.map((d) => ({ id: d.id, label: d.label }));
 </script>
+
+<!-- Rows of the configuration popovers, after the desktop preference cards:
+     a switch row, a combo row (title, subtitle, current value and a chevron),
+     and spin rows made of a cell with minus and plus (SpinRow.svelte). -->
+{#snippet switchRow(testid: string, title: string, subtitle: string, checked: boolean, onToggle: (on: boolean) => void)}
+  <label class="boxed-row">
+    <span class="texts">
+      <span class="title">{title}</span>
+      {#if subtitle}<span class="subtitle">{subtitle}</span>{/if}
+    </span>
+    <input class="switch" type="checkbox" role="switch" aria-label={title} title={title} {checked} data-testid={testid} onchange={(e) => onToggle((e.currentTarget as HTMLInputElement).checked)} />
+  </label>
+{/snippet}
+
+{#snippet comboRow(title: string, subtitle: string, value: string, testid: string, label: string, options: { id: string; label: string; testid?: string }[], onChange: (id: string) => void)}
+  <label class="boxed-row combo-row">
+    <span class="texts"><span class="title">{title}</span><span class="subtitle">{subtitle}</span></span>
+    <span class="combo">
+      <select class="combo-select" aria-label={label} title={title} data-testid={testid} {value} onchange={(e) => onChange((e.currentTarget as HTMLSelectElement).value)}>
+        {#each options as option (option.id)}
+          <option value={option.id} data-testid={option.testid}>{option.label}</option>
+        {/each}
+      </select>
+      <span class="combo-caret" aria-hidden="true"><Icon name="chevronDown" size={16} /></span>
+    </span>
+  </label>
+{/snippet}
 
 <div class="sb-anchor" class:flipped={ui.prefs.v.leftHanded}>
   <div class="settings-bar floating chrome" role="region" aria-label="{toolTitle} settings" data-testid="settings-bar" data-tool={tool} bind:this={bar}>
@@ -730,11 +783,11 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
       <div class="pop-head"><h3>Brush Styles</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-      <div class="choice-col" role="radiogroup" aria-label="Brush style">
+      <div class="boxed" role="radiogroup" aria-label="Brush style">
         {#each brushStyles as s (s.id)}
-          <button class="choice" class:on={brush.style === s.id} type="button" role="radio" aria-checked={brush.style === s.id} data-testid="brush-style-{s.id}" onclick={() => setBrushStyle(s.id)}>
-            <Icon name="pen-brush-style-{s.id}" size={22} />
-            <span class="choice-text"><span class="choice-name">{s.label}</span><span class="choice-hint">{s.hint}</span></span>
+          <button class="boxed-row choice-row" class:on={brush.style === s.id} type="button" role="radio" aria-checked={brush.style === s.id} data-testid="brush-style-{s.id}" onclick={() => setBrushStyle(s.id)}>
+            <span class="choice-icon"><Icon name="pen-brush-style-{s.id}" size={22} /></span>
+            <span class="texts"><span class="title">{s.label}</span><span class="subtitle">{s.hint}</span></span>
             <span class="choice-mark">{#if brush.style === s.id}<Icon name="check" size={16} />{/if}</span>
           </button>
         {/each}
@@ -746,14 +799,18 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
       {#each shapeGroups as group (group.title)}
-        <div class="sub-label">{group.title}</div>
-        <div class="shape-grid" role="radiogroup" aria-label={group.title}>
-          {#each group.items as item (item.id)}
-            <button class="shape-btn" class:on={shaper.builder_type === item.id} type="button" role="radio" aria-checked={shaper.builder_type === item.id} aria-label={item.label} title={item.label} data-testid="shape-{item.id}" onclick={() => setShape(item.id)}>
-              <Icon name={SHAPE_ICON[item.id] ?? 'shapebuilder-line'} size={22} />
-            </button>
-          {/each}
-        </div>
+        <section class="sb-section">
+          <h4 class="section-title">{group.title}</h4>
+          <div class="boxed">
+            <div class="shape-grid" role="radiogroup" aria-label={group.title}>
+              {#each group.items as item (item.id)}
+                <button class="shape-btn" class:on={shaper.builder_type === item.id} type="button" role="radio" aria-checked={shaper.builder_type === item.id} aria-label={item.label} title={item.label} data-testid="shape-{item.id}" onclick={() => setShape(item.id)}>
+                  <Icon name={SHAPE_ICON[item.id] ?? 'shapebuilder-line'} size={22} />
+                </button>
+              {/each}
+            </div>
+          </div>
+        </section>
       {/each}
     </div>
   {:else if pop === 'config' && tool === 'brush'}
@@ -761,39 +818,37 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
       <div class="pop-head"><h3>Brush Configuration</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-      <div class="sub-label">Path Modelling</div>
-      <div class="choice-col" role="radiogroup" aria-label="Path modelling">
-        {#each PATH_MODELS as p (p.id)}
-          <button class="choice" class:on={brush.builder_type === p.id} type="button" role="radio" aria-checked={brush.builder_type === p.id} data-testid="brush-builder-{p.id}" onclick={() => setBuilder(p.id)}>
-            <span class="choice-text"><span class="choice-name">{p.label}</span><span class="choice-hint">{p.hint}</span></span>
-            <span class="choice-mark">{#if brush.builder_type === p.id}<Icon name="check" size={16} />{/if}</span>
-          </button>
-        {/each}
-      </div>
-      <div class="sub-label">Solid Style</div>
-      <div class="chips" role="radiogroup" aria-label="Pressure curve">
-        {#each PRESSURE_CURVES as c (c.id)}
-          <button class="chip" class:on={brushCurve === c.id} type="button" role="radio" aria-checked={brushCurve === c.id} title={c.hint} data-testid="brush-curve-{c.id}" onclick={() => setCurve(c.id)}>{c.label}</button>
-        {/each}
-      </div>
-      <p class="hint">{PRESSURE_CURVES.find((c) => c.id === brushCurve)?.hint}</p>
+      <section class="sb-section">
+        <h4 class="section-title">Path Modelling</h4>
+        <div class="boxed" role="radiogroup" aria-label="Path modelling">
+          {#each PATH_MODELS as p (p.id)}
+            <button class="boxed-row choice-row" class:on={brush.builder_type === p.id} type="button" role="radio" aria-checked={brush.builder_type === p.id} data-testid="brush-builder-{p.id}" onclick={() => setBuilder(p.id)}>
+              <span class="texts"><span class="title">{p.label}</span><span class="subtitle">{PATH_MODEL_HINTS[p.id]}</span></span>
+              <span class="choice-mark">{#if brush.builder_type === p.id}<Icon name="check" size={16} />{/if}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+      <section class="sb-section">
+        <h4 class="section-title">Solid Style</h4>
+        <div class="boxed">
+          {@render comboRow('Pressure Curve', 'Choose a pressure curve', brushCurve, 'brush-curve-select', 'Pressure Curve', pressureCurveOptions, (id) => setCurve(id as PressureCurve))}
+        </div>
+      </section>
       {#if brush.style === 'textured'}
-        <div class="sub-label">Textured Style</div>
-        <div class="chips" role="radiogroup" aria-label="Texture">
-          <button class="chip" class:on={brush.texture === 'dots'} type="button" role="radio" aria-checked={brush.texture === 'dots'} data-testid="brush-texture-dots" onclick={() => setTexture('dots')}>Dots</button>
-          <button class="chip" class:on={brush.texture === 'bristles'} type="button" role="radio" aria-checked={brush.texture === 'bristles'} data-testid="brush-texture-bristles" onclick={() => setTexture('bristles')}>Bristles</button>
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="density">Density <span data-testid="density-value">{roundTo(brush.textured_options.density, 1)}</span></label>
-          <input id="density" class="range" type="range" min={DENSITY_MIN} max={DENSITY_MAX} step="0.1" value={brush.textured_options.density} data-testid="density-range" oninput={(e) => setDensity(Number((e.currentTarget as HTMLInputElement).value))} />
-        </div>
-        <div class="field-row">
-          <label class="field-label" for="distribution">Dots Distribution</label>
-          <select id="distribution" class="input" title="Stroke Dots Position Distribution" value={brush.textured_options.distribution} data-testid="distribution-select" onchange={(e) => setDistribution((e.currentTarget as HTMLSelectElement).value as (typeof DOTS_DISTRIBUTIONS)[number]['id'])}>
-            {#each DOTS_DISTRIBUTIONS as d (d.id)}<option value={d.id}>{d.label}</option>{/each}
-          </select>
-        </div>
-        <p class="hint">The density is the amount of dots per 10x10 area. Density and distribution only affect the dots texture.</p>
+        <section class="sb-section">
+          <h4 class="section-title">Textured Style</h4>
+          <div class="boxed">
+            <div class="boxed-row">
+              <span class="texts"><span class="title">Density</span><span class="subtitle">The density is the amount of dots per 10x10 area</span></span>
+              <span class="spin-host" data-testid="density-value">
+                <SpinRow value={brush.textured_options.density} min={DENSITY_MIN} max={DENSITY_MAX} step={0.1} digits={1} label="Density" testid="density-range" onChange={setDensity} />
+              </span>
+            </div>
+            {@render comboRow('Stroke Dots Position Distribution', 'Choose a dots position probability distribution', brush.textured_options.distribution, 'distribution-select', 'Stroke Dots Position Distribution', distributionOptions, (id) => setDistribution(id as (typeof DOTS_DISTRIBUTIONS)[number]['id']))}
+            {@render comboRow('Texture', 'Choose the brush texture', brush.texture, 'brush-texture-select', 'Texture', [{ id: 'dots', label: 'Dots', testid: 'brush-texture-dots' }, { id: 'bristles', label: 'Bristles', testid: 'brush-texture-bristles' }], (id) => setTexture(id as 'dots' | 'bristles'))}
+          </div>
+        </section>
       {/if}
     </div>
   {:else if pop === 'config' && tool === 'shaper'}
@@ -801,76 +856,77 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
       <div class="pop-head"><h3>Shape Configuration</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-      <div class="sub-label">Shaper Style</div>
-      <div class="choice-col" role="radiogroup" aria-label="Shaper style">
-        <button class="choice" class:on={shaper.style === 'smooth'} type="button" role="radio" aria-checked={shaper.style === 'smooth'} data-testid="shaper-style-smooth" onclick={() => setShaperStyle('smooth')}>
-          <Icon name="pen-shaper-style-smooth" size={22} />
-          <span class="choice-text"><span class="choice-name">Smooth</span></span>
-          <span class="choice-mark">{#if shaper.style === 'smooth'}<Icon name="check" size={16} />{/if}</span>
-        </button>
-        <button class="choice" class:on={shaper.style === 'rough'} type="button" role="radio" aria-checked={shaper.style === 'rough'} data-testid="shaper-style-rough" onclick={() => setShaperStyle('rough')}>
-          <Icon name="pen-shaper-style-rough" size={22} />
-          <span class="choice-text"><span class="choice-name">Rough</span></span>
-          <span class="choice-mark">{#if shaper.style === 'rough'}<Icon name="check" size={16} />{/if}</span>
-        </button>
-      </div>
-      <div class="sub-label">Highlighting</div>
-      <label class="switch-row">
-        <span class="switch-text"><span class="choice-name">Highlight-Mode</span><span class="choice-hint">Fade active color</span></span>
-        <input type="checkbox" role="switch" checked={shaper.highlight_mode} data-testid="highlight-mode" onchange={(e) => setHighlightMode((e.currentTarget as HTMLInputElement).checked)} />
-      </label>
-      <div class="field-row">
-        <label class="field-label" for="highlight-opacity">Highlight-Opacity <span data-testid="highlight-opacity-value">{Math.round(shaper.highlight_opacity * 100)}%</span></label>
-        <input id="highlight-opacity" class="range" type="range" min="0" max="100" step="1" value={Math.round(shaper.highlight_opacity * 100)} data-testid="highlight-opacity" oninput={(e) => setHighlightOpacity(Number((e.currentTarget as HTMLInputElement).value))} />
-      </div>
+      <section class="sb-section">
+        <h4 class="section-title">Shaper Style</h4>
+        <div class="boxed" role="radiogroup" aria-label="Shaper style">
+          <button class="boxed-row choice-row" class:on={shaper.style === 'smooth'} type="button" role="radio" aria-checked={shaper.style === 'smooth'} data-testid="shaper-style-smooth" onclick={() => setShaperStyle('smooth')}>
+            <span class="choice-icon"><Icon name="pen-shaper-style-smooth" size={22} /></span>
+            <span class="texts"><span class="title">Smooth</span><span class="subtitle">{SHAPER_STYLE_HINTS.smooth}</span></span>
+            <span class="choice-mark">{#if shaper.style === 'smooth'}<Icon name="check" size={16} />{/if}</span>
+          </button>
+          <button class="boxed-row choice-row" class:on={shaper.style === 'rough'} type="button" role="radio" aria-checked={shaper.style === 'rough'} data-testid="shaper-style-rough" onclick={() => setShaperStyle('rough')}>
+            <span class="choice-icon"><Icon name="pen-shaper-style-rough" size={22} /></span>
+            <span class="texts"><span class="title">Rough</span><span class="subtitle">{SHAPER_STYLE_HINTS.rough}</span></span>
+            <span class="choice-mark">{#if shaper.style === 'rough'}<Icon name="check" size={16} />{/if}</span>
+          </button>
+        </div>
+      </section>
+      <section class="sb-section">
+        <h4 class="section-title">Highlighting</h4>
+        <div class="boxed">
+          {@render switchRow('highlight-mode', 'Highlight-Mode', 'Fade active color', shaper.highlight_mode, setHighlightMode)}
+          <div class="boxed-row">
+            <span class="texts"><span class="title">Highlight-Opacity</span><span class="subtitle">Modify the highlight opacity (%)</span></span>
+            <span class="spin-host" data-testid="highlight-opacity-value">
+              <SpinRow value={Math.round(shaper.highlight_opacity * 100)} min={HIGHLIGHT_OPACITY_MIN} max={HIGHLIGHT_OPACITY_MAX} step={1} digits={0} label="Highlight-Opacity" testid="highlight-opacity" onChange={setHighlightOpacity} />
+            </span>
+          </div>
+        </div>
+      </section>
       {#if shaper.style === 'smooth'}
-        <div class="sub-label">Smooth Style</div>
-        <div class="chips" role="radiogroup" aria-label="Line cap">
-          {#each LINE_CAPS as cap (cap.id)}
-            <button class="chip" class:on={shaper.smooth_options.line_cap === cap.id} type="button" role="radio" aria-checked={shaper.smooth_options.line_cap === cap.id} data-testid="shaper-cap-{cap.id}" onclick={() => setLineCap(cap.id)}>{cap.label}</button>
-          {/each}
-        </div>
-        <div class="chips" role="radiogroup" aria-label="Line style">
-          {#each LINE_STYLES as st (st.id)}
-            <button class="chip" class:on={shaper.smooth_options.line_style === st.id} type="button" role="radio" aria-checked={shaper.smooth_options.line_style === st.id} data-testid="shaper-line-{st.id}" onclick={() => setLineStyle(st.id)}>{st.label}</button>
-          {/each}
-        </div>
+        <section class="sb-section">
+          <h4 class="section-title">Smooth Style</h4>
+          <div class="boxed">
+            {@render comboRow('Line Cap', 'Choose a line cap', shaper.smooth_options.line_cap, 'shaper-cap-select', 'Line Cap', LINE_CAPS.map((c) => ({ id: c.id, label: c.label, testid: `shaper-cap-${c.id}` })), setLineCap)}
+            {@render comboRow('Line Style', 'Choose a line style', shaper.smooth_options.line_style, 'shaper-line-select', 'Line Style', LINE_STYLES.map((s) => ({ id: s.id, label: s.label, testid: `shaper-line-${s.id}` })), setLineStyle)}
+          </div>
+        </section>
       {:else}
-        <div class="sub-label">Rough Style</div>
-        <div class="chips" role="radiogroup" aria-label="Fill style">
-          {#each ROUGH_FILLS as f (f.id)}
-            <button class="chip" class:on={shaper.rough_options.fill_style === f.id} type="button" role="radio" aria-checked={shaper.rough_options.fill_style === f.id} data-testid="shaper-fill-{f.id}" onclick={() => setFillStyle(f.id)}>{f.label}</button>
+        <section class="sb-section">
+          <h4 class="section-title">Rough Style</h4>
+          <div class="boxed">
+            {@render comboRow('Fill Style', 'Choose a fill style', shaper.rough_options.fill_style, 'shaper-fill-select', 'Fill Style', ROUGH_FILLS.map((f) => ({ id: f.id, label: f.label, testid: `shaper-fill-${f.id}` })), setFillStyle)}
+            <div class="boxed-row">
+              <span class="texts"><span class="title">Hachure Angle</span><span class="subtitle">Set the angle of hachure fills</span></span>
+              <span class="spin-host" data-testid="hachure-value">
+                <SpinRow value={Math.round(toDegrees(shaper.rough_options.hachure_angle))} min={HACHURE_ANGLE_MIN} max={HACHURE_ANGLE_MAX} step={2} digits={0} label="Hachure Angle" testid="hachure-range" onChange={setHachure} />
+              </span>
+            </div>
+          </div>
+        </section>
+      {/if}
+      <section class="sb-section">
+        <h4 class="section-title">Constraints</h4>
+        <div class="boxed">
+          {@render switchRow('constraints-enabled', 'Enabled', 'Hold Ctrl to temporarily enable/disable constraints when this switch is off/on', shaper.constraints.enabled, setConstraints)}
+          {#each CONSTRAINT_RATIOS as r (r.id)}
+            <label class="boxed-row ratio-row">
+              <span class="texts"><span class="title">{r.label}</span></span>
+              <input class="switch" type="checkbox" role="switch" aria-label={r.label} title={r.label} checked={shaper.constraints.ratios.includes(r.id)} data-testid="constraint-{r.id}" onchange={() => toggleRatio(r.id)} />
+            </label>
           {/each}
         </div>
-        <div class="field-row">
-          <label class="field-label" for="hachure">Hachure Angle <span data-testid="hachure-value">{Math.round(toDegrees(shaper.rough_options.hachure_angle))}°</span></label>
-          <input id="hachure" class="range" type="range" min="-180" max="180" step="2" value={Math.round(toDegrees(shaper.rough_options.hachure_angle))} data-testid="hachure-range" oninput={(e) => setHachure(Number((e.currentTarget as HTMLInputElement).value))} />
-        </div>
-      {/if}
-      <div class="sub-label">Constraints</div>
-      <label class="switch-row">
-        <span class="switch-text"><span class="choice-name">Enabled</span><span class="choice-hint">Hold Ctrl to temporarily enable/disable constraints when this switch is off/on</span></span>
-        <input type="checkbox" role="switch" checked={shaper.constraints.enabled} data-testid="constraints-enabled" onchange={(e) => setConstraints((e.currentTarget as HTMLInputElement).checked)} />
-      </label>
-      <div class="chips" role="group" aria-label="Constraint ratios">
-        {#each CONSTRAINT_RATIOS as r (r.id)}
-          <button class="chip" class:on={shaper.constraints.ratios.includes(r.id)} type="button" aria-pressed={shaper.constraints.ratios.includes(r.id)} data-testid="constraint-{r.id}" onclick={() => toggleRatio(r.id)}>{r.label}</button>
-        {/each}
-      </div>
+      </section>
     </div>
   {:else if pop === 'config' && tool === 'tools'}
     <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-config" role="dialog" aria-label="Vertical-Space Tool Configuration">
       <div class="pop-head"><h3>Vertical-Space Tool Configuration</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-      <label class="switch-row">
-        <span class="switch-text"><span class="choice-name">Limit movement to Vertical Page Borders</span><span class="choice-hint">Only select elements that are inside or below the page selected, not ones on the left/right</span></span>
-        <input type="checkbox" role="switch" checked={tools.verticalspace_tool_config.limit_movement_vertical_borders} data-testid="vs-limit-vertical" onchange={(e) => setVerticalLimit('limit_movement_vertical_borders', (e.currentTarget as HTMLInputElement).checked)} />
-      </label>
-      <label class="switch-row">
-        <span class="switch-text"><span class="choice-name">Limit movement to Horizontal Page Borders</span><span class="choice-hint">Only select elements between the current position and the next horizontal border below</span></span>
-        <input type="checkbox" role="switch" checked={tools.verticalspace_tool_config.limit_movement_horizontal_borders} data-testid="vs-limit-horizontal" onchange={(e) => setVerticalLimit('limit_movement_horizontal_borders', (e.currentTarget as HTMLInputElement).checked)} />
-      </label>
+      <div class="boxed">
+        {@render switchRow('vs-limit-vertical', 'Limit movement to Vertical Page Borders', 'Only select elements that are inside or below the page selected, not ones on the left/right', tools.verticalspace_tool_config.limit_movement_vertical_borders, (on) => setVerticalLimit('limit_movement_vertical_borders', on))}
+        {@render switchRow('vs-limit-horizontal', 'Limit movement to Horizontal Page Borders', 'Only select elements between the current position and the next horizontal border below', tools.verticalspace_tool_config.limit_movement_horizontal_borders, (on) => setVerticalLimit('limit_movement_horizontal_borders', on))}
+      </div>
     </div>
   {:else if pop === 'emoji' && tool === 'typewriter'}
     <div class="sb-pop sb-wide" data-popover data-testid="settings-pop-emoji" role="dialog" aria-label="Emoji">
@@ -884,27 +940,32 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
       <div class="pop-head"><h3>Font</h3>
         <button class="sb-icon pop-close" type="button" aria-label="Close" onclick={() => (pop = null)}><Icon name="close" size={16} /></button>
       </div>
-      <div class="field-row">
-        <label class="field-label" for="tt-font">Font</label>
-        <select id="tt-font" class="input" data-testid="font-select" value={style.font_family} onchange={(e) => setFont((e.currentTarget as HTMLSelectElement).value)}>
-          {#each canvasFonts as f (f)}
-            <option value={f}>{f}</option>
-          {/each}
-        </select>
+      <div class="boxed">
+        {@render comboRow('Font', 'Choose a font', style.font_family, 'font-select', 'Font', canvasFonts.map((f) => ({ id: f, label: f })), setFont)}
+        <div class="boxed-row">
+          <span class="texts"><span class="title">Or type a font name</span></span>
+          <input id="tt-font-text" class="input row-input" type="text" autocomplete="off" spellcheck="false" aria-label="Or type a font name" bind:value={fontText} data-testid="font-input" onchange={() => { if (fontText.trim()) setFont(fontText.trim()); }} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fontText.trim()) setFont(fontText.trim()); } }} />
+        </div>
       </div>
-      <div class="field-row">
-        <label class="field-label" for="tt-font-text">Or type a font name</label>
-        <input id="tt-font-text" class="input" type="text" autocomplete="off" spellcheck="false" bind:value={fontText} data-testid="font-input" onchange={() => { if (fontText.trim()) setFont(fontText.trim()); }} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (fontText.trim()) setFont(fontText.trim()); } }} />
-      </div>
-      <div class="preset-row">
-        {#each [12, 24, 32, 48, 72] as s (s)}
-          <button class="chip" class:on={style.font_size === s} type="button" data-testid="font-size-preset-{s}" onclick={() => setFontSize(s)}>{s}</button>
-        {/each}
-      </div>
-      <div class="field-row">
-        <label class="field-label" for="text-width">Text Width</label>
-        <input id="text-width" class="input input-num" type="text" inputmode="numeric" autocomplete="off" bind:value={twText} data-testid="text-width-input" onfocus={() => (twFocus = true)} onblur={() => { twFocus = false; commitTextWidth(); }} onchange={commitTextWidth} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTextWidth(); (e.currentTarget as HTMLInputElement).blur(); } }} />
-      </div>
+      <section class="sb-section">
+        <h4 class="section-title">Font Size</h4>
+        <div class="boxed">
+          <div class="boxed-row preset-row" role="group" aria-label="Font size presets">
+            {#each [12, 24, 32, 48, 72] as s (s)}
+              <button class="chip preset-chip" class:on={style.font_size === s} type="button" aria-label="{s} pt" aria-pressed={style.font_size === s} data-testid="font-size-preset-{s}" onclick={() => setFontSize(s)}>{s}</button>
+            {/each}
+          </div>
+        </div>
+      </section>
+      <section class="sb-section">
+        <h4 class="section-title">Text</h4>
+        <div class="boxed">
+          <div class="boxed-row">
+            <span class="texts"><span class="title">Text Width</span></span>
+            <input id="text-width" class="input row-input" type="text" inputmode="numeric" autocomplete="off" aria-label="Text Width" bind:value={twText} data-testid="text-width-input" onfocus={() => (twFocus = true)} onblur={() => { twFocus = false; commitTextWidth(); }} onchange={commitTextWidth} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTextWidth(); (e.currentTarget as HTMLInputElement).blur(); } }} />
+          </div>
+        </div>
+      </section>
     </div>
   {/if}
 </div>
@@ -1074,70 +1135,84 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     position: absolute;
     top: 0;
     left: calc(100% + 8px);
-    width: 280px;
-    max-height: min(70dvh, 560px);
+    width: 300px;
+    max-height: min(74dvh, 620px);
     overflow: auto;
-    padding: 10px;
-    border-radius: 14px;
+    padding: 12px;
+    border-radius: var(--radius-popover);
     background: var(--surface);
     color: var(--text);
     box-shadow: var(--shadow-2);
     border: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 12px;
     overscroll-behavior: contain;
   }
-  .sb-pop.sb-wide { width: 320px; }
+  .sb-pop.sb-wide { width: 340px; }
   .flipped .sb-pop { left: auto; right: calc(100% + 8px); }
-  .pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .pop-head h3 { margin: 0; font-size: 0.95rem; font-weight: 700; }
-  .sub-label { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim); margin-top: 4px; }
-  .choice {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 44px;
-    padding: 6px 10px;
-    border: 1px solid transparent;
-    border-radius: 10px;
+  .pop-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 34px; }
+  .pop-head h3 { margin: 0; font-size: 1.05rem; font-weight: 700; text-align: center; }
+  .pop-close { position: absolute; right: -2px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; }
+  .sb-section { display: flex; flex-direction: column; gap: 6px; }
+  .section-title { margin: 0; padding: 0 2px; font-size: 0.8rem; font-weight: 700; color: var(--text-dim); }
+  /* Cards and rows come from controls.css (.boxed, .boxed-row, .texts, .title, .subtitle,
+     .switch), like the settings panel of desktop Rnote. */
+  .sb-pop .boxed-row { gap: 10px; padding: 8px 12px; }
+  .choice-row { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
+  .choice-row:hover { background: var(--hover); }
+  .choice-row.on { background: var(--accent-soft); }
+  .choice-row.on:hover { background: var(--accent-soft); }
+  .choice-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; color: var(--text); }
+  .choice-mark { display: inline-flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; width: 20px; color: var(--accent-strong); }
+  .combo-row { cursor: pointer; }
+  .combo { position: relative; display: inline-flex; align-items: center; flex: 0 1 auto; max-width: 58%; min-width: 0; }
+  .combo-select {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: var(--control-height);
+    max-width: 100%;
+    min-width: 0;
+    padding: 4px 26px 4px 10px;
+    border: 0;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text);
     font: inherit;
+    font-size: 0.88rem;
+    text-align: right;
+    text-align-last: right;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
     cursor: pointer;
-    text-align: left;
+    transition: background var(--fast) var(--ease);
   }
-  .choice:hover { background: var(--hover); }
-  .choice.on { background: var(--accent-soft); border-color: var(--accent-line); }
-  .choice-col { display: flex; flex-direction: column; gap: 2px; }
-  .choice-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
-  .choice-name { font-size: 0.86rem; }
-  .choice-hint { display: block; font-size: 0.74rem; color: var(--text-dim); }
-  .choice-mark { margin-left: auto; color: var(--accent-strong); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .combo-select:hover { background: var(--hover); }
+  .combo-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .combo-caret { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; color: var(--text-dim); pointer-events: none; }
+  .row-input { flex: 0 1 auto; width: 9.5em; max-width: 55%; min-width: 0; min-height: var(--control-height); padding: 4px 10px; text-align: right; }
+  .spin-host { display: inline-flex; flex: 0 0 auto; }
+  .sb-pop .preset-row { flex-wrap: wrap; gap: 8px; cursor: default; }
   .chip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 36px;
-    padding: 4px 10px;
+    min-width: 44px;
+    min-height: 34px;
+    padding: 4px 12px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     background: var(--surface-2);
     color: var(--text);
     font: inherit;
-    font-size: 0.8rem;
+    font-size: 0.85rem;
     cursor: pointer;
+    transition: background var(--fast) var(--ease);
   }
+  .chip:hover { background: var(--hover); }
   .chip.on { background: var(--accent-soft); border-color: var(--accent-line); font-weight: 600; }
-  .field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .field-label { font-size: 0.8rem; color: var(--text-dim); flex: 1; min-width: 90px; }
-  .range { flex: 1; min-width: 80px; accent-color: var(--accent); min-height: 32px; }
-  .input-num { width: 74px; text-align: center; }
-  .preset-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .hint { margin: 0; font-size: 0.76rem; color: var(--text-dim); }
-  .shape-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .shape-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px; }
   .shape-btn {
     display: inline-flex;
     align-items: center;
@@ -1145,54 +1220,18 @@ const brushStyleLabel = $derived(BRUSH_STYLES.find((s) => s.id === brush.style)?
     min-width: 44px;
     min-height: 44px;
     padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--surface-2);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
     color: var(--text);
     cursor: pointer;
+    transition: background var(--fast) var(--ease);
   }
-  .shape-btn.on { background: var(--accent-soft); border-color: var(--accent-line); }
-  .switch-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 44px;
-    padding: 2px 4px;
-    border-radius: 9px;
-  }
-  .switch-row:hover { background: var(--hover); }
-  .switch-text { display: flex; flex-direction: column; min-width: 0; }
-  .switch-row input[type='checkbox'] {
-    position: relative;
-    width: 40px;
-    height: 24px;
-    min-width: 40px;
-    appearance: none;
-    -webkit-appearance: none;
-    background: var(--switch-bg);
-    border-radius: 999px;
-    cursor: pointer;
-    flex: 0 0 auto;
-    transition: background 120ms ease;
-    margin: 0;
-  }
-  .switch-row input[type='checkbox']::after {
-    content: '';
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-    transition: transform 140ms ease;
-  }
-  .switch-row input[type='checkbox']:checked { background: var(--accent); }
-  .switch-row input[type='checkbox']:checked::after { transform: translateX(16px); }
+  .shape-btn:hover { background: var(--hover); }
+  .shape-btn.on { background: var(--accent-soft); }
+  .ratio-row { min-height: 44px; }
   @media (prefers-reduced-motion: reduce) {
-    .switch-row input[type='checkbox'], .switch-row input[type='checkbox']::after { transition: none; }
+    .combo-select, .chip, .shape-btn { transition: none; }
   }
   /* A phone: the bar folds into a slim horizontal row below the colour bar and scrolls sideways. */
   @media (max-width: 560px) {

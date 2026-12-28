@@ -170,13 +170,13 @@ test.describe('settings bar', () => {
     await closePop(page);
     await openPop(page, 'options');
     await id(page, 'brush-builder-curved').click();
-    await id(page, 'brush-curve-sqrt').click();
-    await id(page, 'brush-texture-bristles').click();
+    await id(page, 'brush-curve-select').selectOption('sqrt');
+    await id(page, 'brush-texture-select').selectOption('bristles');
     c = await config(page);
     expect(c['pens_config'].brush_config.builder_type).toBe('curved');
     expect(c['pens_config'].brush_config.textured_options.pressure_curve).toBe('sqrt');
     expect(c['pens_config'].brush_config.texture).toBe('bristles');
-    await id(page, 'density-range').fill('12.5');
+    await setNumber(page, 'density-range', '12.5');
     c = await config(page);
     expect(c['pens_config'].brush_config.textured_options.density).toBe(12.5);
     await closePop(page);
@@ -201,23 +201,23 @@ test.describe('settings bar', () => {
     expect((await config(page))['pens_config'].shaper_config.smooth_options.stroke_width).toBe(4.2);
 
     await openPop(page, 'options');
-    await id(page, 'shaper-cap-rounded').click();
-    await id(page, 'shaper-line-dotted').click();
+    await id(page, 'shaper-cap-select').selectOption('rounded');
+    await id(page, 'shaper-line-select').selectOption('dotted');
     let c = await config(page);
     expect(c['pens_config'].shaper_config.smooth_options.line_cap).toBe('rounded');
     expect(c['pens_config'].shaper_config.smooth_options.line_style).toBe('dotted');
-    await id(page, 'shaper-cap-straight').click();
+    await id(page, 'shaper-cap-select').selectOption('straight');
     c = await config(page);
     expect(c['pens_config'].shaper_config.smooth_options.line_cap).toBe('straight');
     expect(c['pens_config'].shaper_config.smooth_options.line_style).toBe('solid');
-    await id(page, 'constraint-three_to_two').click();
-    await id(page, 'constraint-golden').click();
+    await id(page, 'constraint-three_to_two').check();
+    await id(page, 'constraint-golden').check();
     await id(page, 'constraints-enabled').check();
     c = await config(page);
     expect(c['pens_config'].shaper_config.constraints.enabled).toBe(true);
     expect(c['pens_config'].shaper_config.constraints.ratios).toEqual(expect.arrayContaining(['one_to_one', 'three_to_two', 'golden']));
     await id(page, 'highlight-mode').check();
-    await id(page, 'highlight-opacity').fill('70');
+    await setNumber(page, 'highlight-opacity', '70');
     c = await config(page);
     expect(c['pens_config'].shaper_config.highlight_mode).toBe(true);
     expect(c['pens_config'].shaper_config.highlight_opacity).toBe(0.7);
@@ -226,11 +226,11 @@ test.describe('settings bar', () => {
     await openPop(page, 'options');
     await id(page, 'shaper-style-rough').click();
     for (const fill of ['solid', 'hachure', 'zig_zag', 'zig_zag_line', 'crosshatch', 'dots', 'dashed']) {
-      await id(page, `shaper-fill-${fill}`).click();
+      await id(page, 'shaper-fill-select').selectOption(fill);
       c = await config(page);
       expect(c['pens_config'].shaper_config.rough_options.fill_style).toBe(fill);
     }
-    await id(page, 'hachure-range').fill('-30');
+    await setNumber(page, 'hachure-range', '-30');
     c = await config(page);
     expect(c['pens_config'].shaper_config.rough_options.hachure_angle).toBeCloseTo((-30 * Math.PI) / 180, 2);
     await closePop(page);
