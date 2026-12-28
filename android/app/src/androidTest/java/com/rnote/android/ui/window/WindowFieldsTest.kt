@@ -12,6 +12,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -132,7 +133,7 @@ class WindowFieldsTest {
         rule.showWindow(windowState(tool = "brush").copy(config = textured), calls, CanvasSpy(), motion = false)
         rule.onNodeWithTag("settings-options").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("distribution-select").performClick()
+        rule.onNodeWithTag("distribution-select").performScrollTo().performClick()
         rule.waitForIdle()
         val menu = rule.onAllNodesWithTag("distribution-select-menu", useUnmergedTree = true)[0].fetchSemanticsNode()
         val field = rule.onNodeWithTag("distribution-select").fetchSemanticsNode()
