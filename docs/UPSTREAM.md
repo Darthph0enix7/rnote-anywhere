@@ -77,6 +77,12 @@ Post in the developer room (#rnote-dev:matrix.org) once; do not paste it into bo
 >
 > still early and unofficial, with the logo's red ink stroke for now. i would love to hear what you think. if the name or logo should be different, tell me and i will change them. @flxzt @Doublonmousse
 
+## Draft: reply when someone recommends the GTK Android route
+
+> yea, thanks! i checked the gtk 4 build and i agree it's the cleanest route for upstream. i'll still keep maintaining the custom versions though, since gtk 4 won't support older android devices, and i think even the core app should be installable on its own, while android and mobile in general need fundamentally different native features, feel and optimizations. so i'm keeping this as an independent project, and both routes can just exist for anyone who wants or needs one. happy to share whatever is useful!
+>
+> also maybe just maybe an ios version one day. i don't have any ios devices, but friends and others keep saying a good goodnotes alternative is needed, and for ios a port route like this would be needed anyway. just saying :)
+
 ## After the message
 
 - Answer questions in the same thread and keep the tone of the original project.
